@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"alloy/internal/mcpproxy"
+	"alloy/internal/mcpwire"
 	"alloy/internal/nodesession"
 	"alloy/internal/providerproxy"
 	"alloy/internal/providerwire"
@@ -32,6 +34,8 @@ type Server struct {
 	providers map[string]*providerproxy.Gateway
 	clients   map[[32]byte]clientBinding
 	setups    map[string]providerSetup
+	mcps      map[string]*mcpproxy.Gateway
+	mcpSetups map[string]mcpSetup
 }
 
 // New creates an instance without opening sockets, starting goroutines, reading
@@ -61,8 +65,8 @@ func (s *Server) Ready() <-chan struct{} {
 // Startup and serving errors are returned to the caller. Run shuts down its
 // listener and joins its serving goroutine before returning.
 //
-// The server exposes only explicitly registered provider connections to clients
-// with provider grants. Anonymous local sessions remain handshake-only; names
+// The server exposes only explicitly registered native connections to clients
+// with matching grants. Anonymous local sessions remain handshake-only; names
 // alone are not authenticated identities. There are no administrative endpoints.
 func (s *Server) Run(ctx context.Context) error {
 	s.mu.Lock()
@@ -74,13 +78,13 @@ func (s *Server) Run(ctx context.Context) error {
 
 	if s.loggingIn {
 		s.mu.Unlock()
-		return errors.New("provider login is in progress")
+		return errors.New("connection login is in progress")
 	}
 
 	s.started = true
 
 	s.mu.Unlock()
-	defer s.closeProviders()
+	defer s.closeGateways()
 
 	if ctx.Err() != nil {
 		return nil
@@ -116,6 +120,8 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) error {
 	mux.Handle("GET "+nodesession.Path, sessions)
 	mux.HandleFunc("GET "+providerwire.Prefix+"{provider}", s.providerHandler)
 	mux.HandleFunc(providerwire.Prefix+"{provider}/http/{path...}", s.providerHandler)
+	mux.HandleFunc("GET "+mcpwire.Prefix+"{mcp}", s.mcpHandler)
+	mux.HandleFunc(mcpwire.Prefix+"{mcp}/http", s.mcpHandler)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
@@ -170,11 +176,15 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) error {
 	}
 }
 
-func (s *Server) closeProviders() {
+func (s *Server) closeGateways() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for _, gateway := range s.providers {
+		gateway.Close()
+	}
+
+	for _, gateway := range s.mcps {
 		gateway.Close()
 	}
 }

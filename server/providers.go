@@ -16,12 +16,14 @@ import (
 	"alloy/provider"
 )
 
-// Client binds a protected Alloy token to an explicit set of provider grants.
+// Client binds a protected Alloy token to explicit native connection grants.
 // The token must contain at least 32 non-whitespace ASCII characters; generate
 // it randomly and pass it through protected configuration, never command args.
 type Client struct {
 	Token     string `json:"-"`
 	Providers []string
+	// MCP grants connection-wide access, including future upstream features.
+	MCP []string
 	// A zero expiry lasts until revocation or process exit.
 	ExpiresAt time.Time
 }
@@ -37,6 +39,7 @@ func (c Client) GoString() string {
 type clientBinding struct {
 	name      string
 	providers map[string]bool
+	mcp       map[string]bool
 	expiresAt time.Time
 }
 
@@ -132,7 +135,7 @@ func (s *Server) providerSetups() (map[string]providerSetup, error) {
 	return setups, nil
 }
 
-// CheckAuth checks registered managed providers without opening a listener or
+// CheckAuth checks registered provider/MCP credentials without opening a listener or
 // starting a login. Run also performs this preflight automatically.
 func (s *Server) CheckAuth(ctx context.Context) error {
 	s.mu.Lock()
@@ -140,6 +143,11 @@ func (s *Server) CheckAuth(ctx context.Context) error {
 	setups := make(map[string]providerSetup, len(s.setups))
 	for name, setup := range s.setups {
 		setups[name] = setup
+	}
+
+	mcpChecks := make(map[string]func(context.Context) error, len(s.mcpSetups))
+	for name, setup := range s.mcpSetups {
+		mcpChecks[name] = setup.check
 	}
 
 	s.mu.Unlock()
@@ -152,10 +160,18 @@ func (s *Server) CheckAuth(ctx context.Context) error {
 		}
 	}
 
+	for name, check := range mcpChecks {
+		if check != nil {
+			if err := check(ctx); err != nil {
+				return fmt.Errorf("MCP %q is not ready: %w", name, err)
+			}
+		}
+	}
+
 	return nil
 }
 
-// AddClient registers a named client and its provider grants before Run.
+// AddClient registers a named client and its provider/MCP grants before Run.
 // Tokens are stored as hashes, never returned by discovery or used upstream.
 func (s *Server) AddClient(name string, config Client) error {
 	if err := nodesession.ValidateName(name); err != nil {
@@ -203,12 +219,21 @@ func (s *Server) AddClient(name string, config Client) error {
 		s.clients = make(map[[32]byte]clientBinding)
 	}
 
-	s.clients[digest] = clientBinding{name: name, providers: grants, expiresAt: config.ExpiresAt}
+	mcpGrants := make(map[string]bool, len(config.MCP))
+	for _, name := range config.MCP {
+		if s.mcps[name] == nil {
+			return errors.New("client requests an unregistered MCP connection")
+		}
+
+		mcpGrants[name] = true
+	}
+
+	s.clients[digest] = clientBinding{name: name, providers: grants, mcp: mcpGrants, expiresAt: config.ExpiresAt}
 
 	return nil
 }
 
-// RevokeClient prevents new authenticated sessions and provider requests.
+// RevokeClient prevents new authenticated sessions and provider/MCP requests.
 // It does not undo or cancel requests already admitted, or disconnect the
 // handshake-only session, which carries no provider authority itself.
 func (s *Server) RevokeClient(name string) bool {

@@ -32,7 +32,7 @@ type Config struct {
 	// for example http://127.0.0.1:8080. Remote access is not supported yet.
 	ServerURL string
 	// ClientToken is a protected Alloy credential, never an upstream API key.
-	// Empty permits only an anonymous handshake, not provider access.
+	// Empty permits only an anonymous handshake, not provider/MCP access.
 	ClientToken string `json:"-"`
 }
 

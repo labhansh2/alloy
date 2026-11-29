@@ -1,0 +1,82 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"alloy/internal/mcpproxy"
+	"alloy/internal/mcpwire"
+	"alloy/internal/nodesession"
+	"alloy/mcp"
+)
+
+type mcpSetup struct {
+	check func(context.Context) error
+}
+
+// AddMCP registers one native Streamable HTTP upstream before Run. This does
+// not grant access or inspect its catalog. No processes or login flows start.
+func (s *Server) AddMCP(name string, config mcp.Config) error {
+	if err := nodesession.ValidateName(name); err != nil || name == "." || name == ".." {
+		return errors.New("invalid MCP name")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.started || s.loggingIn {
+		return errors.New("MCP connections must be registered before Run")
+	}
+
+	if s.mcps[name] != nil {
+		return errors.New("MCP connection already registered")
+	}
+
+	gateway, err := mcpproxy.New(config)
+	if err != nil {
+		return err
+	}
+
+	if s.mcps == nil {
+		s.mcps = make(map[string]*mcpproxy.Gateway)
+		s.mcpSetups = make(map[string]mcpSetup)
+	}
+
+	s.mcps[name] = gateway
+	s.mcpSetups[name] = mcpSetup{check: config.CheckAuth}
+
+	return nil
+}
+
+func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Origin") != "" {
+		http.Error(w, "browser MCP access is not supported", http.StatusForbidden)
+		return
+	}
+
+	name := r.PathValue("mcp")
+
+	s.mu.Lock()
+	client, ok := s.clientLocked(r)
+	allowed := client.mcp[name]
+	gateway := s.mcps[name]
+	s.mu.Unlock()
+
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if !allowed || gateway == nil {
+		http.Error(w, "MCP access denied", http.StatusForbidden)
+		return
+	}
+
+	if r.URL.Path == mcpwire.AccessPath(name) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	gateway.ServeHTTP(w, r, client.name)
+}
