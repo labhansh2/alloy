@@ -13,6 +13,7 @@ import (
 
 type mcpSetup struct {
 	check func(context.Context) error
+	login func(context.Context, mcp.LoginOptions) error
 }
 
 // AddMCP registers one native Streamable HTTP upstream before Run. This does
@@ -44,7 +45,7 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 	}
 
 	s.mcps[name] = gateway
-	s.mcpSetups[name] = mcpSetup{check: config.CheckAuth}
+	s.mcpSetups[name] = mcpSetup{check: config.CheckAuth, login: config.Login}
 
 	return nil
 }

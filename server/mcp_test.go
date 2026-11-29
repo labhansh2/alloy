@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"alloy/mcp"
+	"alloy/provider"
 )
 
 func TestMCPRegistrationAndAuthorization(t *testing.T) {
@@ -96,6 +97,60 @@ func TestMCPRegistrationAndAuthorization(t *testing.T) {
 	}
 }
 
+func TestLoginIncludesMCPAndCollectsSetupFailures(t *testing.T) {
+	srv := New()
+
+	var logins []string
+
+	if err := srv.AddMCP("notes", mcp.Config{
+		URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil },
+		CheckAuth: func(context.Context) error { return errors.New("notes setup required") },
+		Login: func(_ context.Context, options mcp.LoginOptions) error {
+			if options.Method != "browser" {
+				t.Error("MCP login lost method selection")
+			}
+			logins = append(logins, "mcp")
+			if err := srv.AddMCP("during-login", mcp.Config{}); err == nil {
+				t.Error("registration during login accepted")
+			}
+			return errors.New("notes login failed")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.AddProvider("models", provider.Config{
+		BaseURL: "https://example.com/v1", Auth: func(*http.Request) error { return nil },
+		CheckAuth: func(context.Context) error { return errors.New("model key required") },
+		Login: func(context.Context, provider.LoginOptions) error {
+			logins = append(logins, "provider")
+			return errors.New("models login failed")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.CheckAuth(context.Background()); err == nil || !strings.Contains(err.Error(), "notes setup required") || !strings.Contains(err.Error(), "model key required") {
+		t.Fatalf("preflight hid missing setup: %v", err)
+	}
+
+	if err := srv.Login(context.Background(), provider.LoginOptions{Method: "browser"}); err == nil || !strings.Contains(err.Error(), "notes login failed") || !strings.Contains(err.Error(), "models login failed") {
+		t.Fatalf("login hid setup failures: %v", err)
+	}
+
+	if strings.Join(logins, ",") != "mcp,provider" {
+		t.Fatalf("login sequence: %v", logins)
+	}
+
+	if srv.Addr() != "" {
+		t.Fatal("login started the server")
+	}
+
+	if err := srv.AddClient("after-login", Client{Token: strings.Repeat("a", 32)}); err != nil {
+		t.Fatal("login did not release setup guard")
+	}
+}
+
 func TestMCPPreflight(t *testing.T) {
 	srv := New()
 	if err := srv.AddMCP("notes", mcp.Config{
@@ -117,5 +172,22 @@ func TestMCPPreflight(t *testing.T) {
 	case <-srv.Ready():
 		t.Fatal("failed server became ready")
 	default:
+	}
+}
+
+func TestMCPLoginWithoutInteractiveFlowReportsKeyRequirements(t *testing.T) {
+	srv := New()
+	if err := srv.AddMCP("remote", mcp.Config{
+		URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil },
+		CheckAuth: func(context.Context) error {
+			return errors.New("set REMOTE_MCP_TOKEN from https://example.com/settings/tokens")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	err := srv.Login(context.Background(), LoginOptions{Method: "browser"})
+	if err == nil || !strings.Contains(err.Error(), "mcp/remote") || !strings.Contains(err.Error(), "REMOTE_MCP_TOKEN") {
+		t.Fatalf("missing key guidance: %v", err)
 	}
 }

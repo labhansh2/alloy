@@ -13,6 +13,7 @@ import (
 	"alloy/internal/nodesession"
 	"alloy/internal/providerproxy"
 	"alloy/internal/providerwire"
+	"alloy/mcp"
 	"alloy/provider"
 )
 
@@ -47,6 +48,10 @@ type providerSetup struct {
 	check func(context.Context) error
 	login func(context.Context, provider.LoginOptions) error
 }
+
+// LoginOptions selects explicit integration setup. This alias preserves
+// existing provider.LoginOptions callers while supporting MCP-only servers.
+type LoginOptions = provider.LoginOptions
 
 // AddProvider registers a fixed-upstream native HTTP connection before Run.
 // Registration grants no client access. Provider credentials stay server-side.
@@ -85,10 +90,10 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 	return nil
 }
 
-// Login runs the registered providers' explicit authentication setup. It must
+// Login runs registered provider and MCP explicit authentication setup. It must
 // be invoked before Run, typically behind an application's --login flag.
-func (s *Server) Login(ctx context.Context, options provider.LoginOptions) error {
-	setups, err := s.providerSetups()
+func (s *Server) Login(ctx context.Context, options LoginOptions) error {
+	setups, err := s.loginSetups()
 	if err != nil {
 		return err
 	}
@@ -106,30 +111,49 @@ func (s *Server) Login(ctx context.Context, options provider.LoginOptions) error
 
 	sort.Strings(names)
 
+	var failures []error
+
 	for _, name := range names {
-		if login := setups[name].login; login != nil {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
+
+		if login := setups[name]; login != nil {
 			if err := login(ctx, options); err != nil {
-				return err
+				failures = append(failures, fmt.Errorf("%s: %w", name, err))
 			}
 		}
 	}
 
-	return nil
+	return errors.Join(failures...)
 }
 
-func (s *Server) providerSetups() (map[string]providerSetup, error) {
+func (s *Server) loginSetups() (map[string]func(context.Context, provider.LoginOptions) error, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.started || s.loggingIn {
-		return nil, errors.New("provider login must happen before Run")
+		return nil, errors.New("connection login must happen before Run")
 	}
 
 	s.loggingIn = true
 
-	setups := make(map[string]providerSetup, len(s.setups))
+	setups := make(map[string]func(context.Context, provider.LoginOptions) error, len(s.setups)+len(s.mcpSetups))
 	for name, setup := range s.setups {
-		setups[name] = setup
+		setups["provider/"+name] = setup.login
+		if setup.login == nil && setup.check != nil {
+			setups["provider/"+name] = func(ctx context.Context, _ provider.LoginOptions) error { return setup.check(ctx) }
+		}
+	}
+
+	for name, setup := range s.mcpSetups {
+		if setup.login != nil {
+			setups["mcp/"+name] = func(ctx context.Context, options provider.LoginOptions) error {
+				return setup.login(ctx, mcp.LoginOptions{Method: options.Method})
+			}
+		} else if setup.check != nil {
+			setups["mcp/"+name] = func(ctx context.Context, _ provider.LoginOptions) error { return setup.check(ctx) }
+		}
 	}
 
 	return setups, nil
@@ -152,10 +176,12 @@ func (s *Server) CheckAuth(ctx context.Context) error {
 
 	s.mu.Unlock()
 
+	var failures []error
+
 	for name, setup := range setups {
 		if setup.check != nil {
 			if err := setup.check(ctx); err != nil {
-				return fmt.Errorf("provider %q is not ready: %w", name, err)
+				failures = append(failures, fmt.Errorf("provider %q is not ready: %w", name, err))
 			}
 		}
 	}
@@ -163,12 +189,12 @@ func (s *Server) CheckAuth(ctx context.Context) error {
 	for name, check := range mcpChecks {
 		if check != nil {
 			if err := check(ctx); err != nil {
-				return fmt.Errorf("MCP %q is not ready: %w", name, err)
+				failures = append(failures, fmt.Errorf("MCP %q is not ready: %w", name, err))
 			}
 		}
 	}
 
-	return nil
+	return errors.Join(failures...)
 }
 
 // AddClient registers a named client and its provider/MCP grants before Run.
