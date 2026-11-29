@@ -1,4 +1,4 @@
-// Command node makes one native OpenAI request through an Alloy server.
+// Command node lists native Notion MCP tools and makes one native OpenAI request.
 package main
 
 import (
@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"alloy/node"
 	"alloy/provider/openai"
 
 	"github.com/joho/godotenv"
+	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	native "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 )
@@ -46,7 +48,44 @@ func run() error {
 		return err
 	}
 
+	if err := listNotionTools(ctx, n); err != nil {
+		return err
+	}
+
 	return callModel(ctx, n)
+}
+
+func listNotionTools(ctx context.Context, n *node.Node) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+
+	connection, err := n.MCP(ctx, "notion")
+	if err != nil {
+		return err
+	}
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "alloy-alpha", Version: "1"}, nil)
+
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: connection.URL(), HTTPClient: connection.HTTPClient(),
+		DisableStandaloneSSE: true, MaxRetries: -1,
+	}, &mcp.ClientSessionOptions{ProtocolVersion: "2026-07-28"})
+	if err != nil {
+		return err
+	}
+	defer session.Close()
+
+	fmt.Println("Notion MCP tools (through Alloy):")
+
+	for tool, err := range session.Tools(ctx, nil) {
+		if err != nil {
+			return err
+		}
+
+		fmt.Println("-", tool.Name)
+	}
+
+	return nil
 }
 
 func callModel(ctx context.Context, n *node.Node) error {

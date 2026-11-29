@@ -9,7 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"alloy/provider"
+	"alloy/credentials"
+	"alloy/mcp/notion"
 	"alloy/provider/openai"
 	"alloy/server"
 
@@ -27,7 +28,7 @@ func run() error {
 		return err
 	}
 
-	login := flag.Bool("login", false, "log in to OpenAI in the browser, then exit")
+	login := flag.Bool("login", false, "set up Notion and OpenAI authentication, then exit")
 
 	flag.Parse()
 
@@ -39,13 +40,23 @@ func run() error {
 		return err
 	}
 
+	store, err := credentials.NewStore(credentials.Namespace{Server: "alpha", Integration: "mcp.notion", Account: "default"})
+	if err != nil {
+		return err
+	}
+
+	if err := srv.AddMCP("notion", notion.MCP(store)); err != nil {
+		return err
+	}
+
 	if *login {
-		return srv.Login(ctx, provider.LoginOptions{Method: "browser"})
+		return srv.Login(ctx, server.LoginOptions{Method: "browser"})
 	}
 
 	if err := srv.AddClient("minimal-node", server.Client{
 		Token:     os.Getenv("ALLOY_CLIENT_TOKEN"),
 		Providers: []string{"openai"},
+		MCP:       []string{"notion"},
 	}); err != nil {
 		return err
 	}
