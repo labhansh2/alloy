@@ -6,7 +6,7 @@ The core idea is:
 
 > Approve a runner and a capability profile once. Automatically provision individual nodes within that boundary, while checking access on every operation.
 
-This is a proposed design, not implemented security functionality. It complements [the security model](security.md), [node structure](node-structure.md), and [server structure](server-structure.md). Configuration examples are illustrative, not a finalized schema or protocol.
+This is a proposed design, not implemented security functionality. It complements [the security model](../security.md), [nodes](../node.md), and [servers](../server.md). Configuration examples are illustrative, not a finalized schema or protocol.
 
 Runner profiles and container execution below are candidate mechanisms, not a decision about how all nodes must run. SDK, CLI, and Alloy MCP access also need explicit client roles and permissions; agent-facing skills are guidance, not authorization. See [design status](../private/design-status.md).
 

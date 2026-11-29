@@ -31,7 +31,7 @@ go run . -login
 
 The fixed login method is `browser` for eligible ChatGPT-plan access. To explicitly save an API key instead, change that call's method to `token`; input is hidden. Login exits after setup and stores credentials outside the repository. Normal startup never opens a browser.
 
-Alternatively, export `OPENAI_API_KEY` in the server's environment when no managed login is saved. Never put an upstream secret in source. See [OpenAI setup](../../docs/server-structure.md#openai-login-and-the-minimal-example) for eligibility, storage, and request constraints.
+Alternatively, export `OPENAI_API_KEY` in the server's environment when no managed login is saved. Never put an upstream secret in source. See [OpenAI setup](../../docs/server.md#openai-login-and-the-minimal-example) for eligibility, storage, and request constraints.
 
 ## Run
 

@@ -1,8 +1,10 @@
-# What should a node look like in each language?
+# Nodes
 
 A node is **an ordinary, reusable, connectable program**. A registered set of handlers with an optional lifecycle is a useful authoring style, not the definition of every node. Preserve the plain-function examples below while leaving exact APIs, required metadata, and execution modes open.
 
 **Status: a minimal Go connection/lifecycle SDK is implemented; the remaining authoring patterns are proposals.** Existing applications, watchers, connectors, agents, and user-built frontends should be able to participate without turning every internal function into an Alloy handler. The [vision](vision.md) takes precedence where earlier sketches prescribe a mandatory manifest, runner, or SDK-owned main loop.
+
+See the [current SDK specification](sdk.md) for consolidated implemented contracts, limits, and native-client compatibility. Future enrollment/helper proposals do not change the current loopback-only transport.
 
 ## Implemented first slice: standalone Go node
 
@@ -29,7 +31,7 @@ The current session transport is an internal WebSocket connection, not part of t
 
 With a server-approved `ClientToken`, `n.Provider(ctx, "openai")` checks access and returns native client settings: `connection.BaseURL()` and `connection.Token()`. Feed these into a compatible native SDK or HTTP client; the upstream key stays on the server. This access check is a separate authenticated HTTP request and does not require `Run`. Every subsequent gateway request rechecks authorization, so a previously obtained connection does not bypass revocation. The settings retain the client's existing grants, rather than minting a narrower token.
 
-For OpenAI, `client := openai.Client(connection)` from `alloy/provider/openai` returns the native SDK configured with the Alloy connection. A one-shot request needs neither `n.Run` nor lifecycle/transport goroutines. See [provider setup and login](server-structure.md#openai-login-and-the-minimal-example). The connection itself has no background lifecycle; callers own native requests, streams, and cleanup. Anonymous nodes cannot obtain provider access. Browser/OAuth login happens only on the server; upstream credentials never need to be copied to the node.
+For OpenAI, `client := openai.Client(connection)` from `alloy/provider/openai` returns the native SDK configured with the Alloy connection. A one-shot request needs neither `n.Run` nor lifecycle/transport goroutines. See [provider setup and login](server.md#openai-login-and-the-minimal-example). The connection itself has no background lifecycle; callers own native requests, streams, and cleanup. Anonymous nodes cannot obtain provider access. Browser/OAuth login happens only on the server; upstream credentials never need to be copied to the node.
 
 Run the examples in separate terminals:
 
@@ -40,6 +42,8 @@ go run ./examples/alpha/node -server http://127.0.0.1:PORT
 ```
 
 The alpha server registers OpenAI, so complete its login setup first. Both alpha examples read `ALLOY_CLIENT_TOKEN` from their environment; use their `.env.example` templates to configure the same protected random token on each side. The alpha node makes one inference call and exits; the long-lived session API above remains available to other programs. A bare `server.New()` in other programs still needs no provider or account.
+
+Provider access is native-compatible access **through the server**, not a direct connection to the upstream. Request/response content traverses the gateway. A native inference SDK helper does not establish Codex SDK compatibility or authorize local shell/filesystem tools; see [current harness limitations](sdk.md#harnesses-not-yet-supported-integrations).
 
 ### One node concept, optional declarative metadata
 

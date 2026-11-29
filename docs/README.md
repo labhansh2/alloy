@@ -1,27 +1,33 @@
 # Alloy documentation
 
-Start with the [product vision](vision.md). Root-level documents describe architecture, core design, and the public research index; [prototype guides](#prototypes) record experiments and verified findings, not a production feature contract. Private planning documents are intentionally excluded from this public documentation index.
+Start with [vision](vision.md) for the purpose of Alloy, [architecture](architecture.md) for the broad design, or [SDK](sdk.md) for what is implemented today. Proposed behavior is explicitly labeled; a command or diagram in a proposal is not an available product feature. Private planning documents are excluded from this index.
 
-## Architecture and design
+## Core documents
 
-1. [Product and architecture](architecture.md): boundaries, developer experience, jobs, transports, and existing code.
-2. [Security and resources](security.md): identities, enrollment, vault, authorization, and threat model.
-3. [Runtime and deployment](runtime.md): Go/Python/TypeScript, registration, lifecycle, deployment, and embedded devices.
-4. [Delivery roadmap and research](research/roadmap-research.md): milestones, acceptance tests, benchmarks, alternatives, and primary sources.
-5. [Node structure](node-structure.md): handler-based node projects, language sketches, and connection lifecycle.
-6. [Server structure](server-structure.md): server projects, Go composition, capabilities, node bindings, and webhook routing.
-7. [Authentication and sandboxing](research/auth-and-sandboxing.md): paired runners, reusable approvals, per-node credentials, execution isolation, and resource enforcement.
-8. [Deployment research](research/deployment-research.md): server versus node hosting, existing-system integrations, platform constraints, and optional cloud onboarding.
+Each topic has a primary home; related documents link there rather than repeat its detailed contract:
 
-These are proposed designs. Broader release and transport plans are not requirements for the current memory-backed prototype.
+1. [Vision](vision.md): product goals, intended experience, and non-goals.
+2. [Architecture](architecture.md): current-state overview, system boundaries, and broad architectural proposals.
+3. [SDK](sdk.md): implemented Go contracts, request flow, authentication, limits, and compatibility.
+4. [Server](server.md): SDK-authored server composition, provider setup, and proposed server capabilities.
+5. [Node](node.md): ordinary connected programs, current Go usage, and future authoring patterns.
+6. [Runtime](runtime.md): proposed background servers/helpers, local resource access, enrollment, process lifetime, environments, and hosting.
+7. [CLI](cli.md): proposed command-line lifecycle, key generation, machine authorization, and diagnostics workflows.
+8. [Security](security.md): current trust boundaries and proposed identities, delegation, credential lifecycle, and acceptance gates.
+
+The current SDK is local and Go-only. A general Alloy CLI, helpers, remote enrollment, and workload credential issuance are not implemented. Package documentation owns detailed [provider integration examples](../provider/README.md) and [credential-storage contracts](../credentials/README.md); the [alpha example](../examples/alpha/README.md) provides a runnable workflow.
+
+## Research
+
+- [Roadmap and delivery research](research/roadmap-research.md): milestones, acceptance tests, benchmarks, alternatives, and primary sources.
+- [Authentication and sandboxing](research/auth-and-sandboxing.md): runner/profile experiments, per-node credentials, and execution isolation.
+- [Deployment research](research/deployment-research.md): platform constraints, existing-system integrations, and optional cloud onboarding.
 
 ## Prototypes
 
-The public Go server SDK is described in [server structure](server-structure.md#implemented-first-slice). The [minimal Go node](node-structure.md#implemented-first-slice-standalone-go-node) provides local sessions and direct provider access. [OpenAI setup](server-structure.md#openai-login-and-the-minimal-example) supports explicit browser login for eligible ChatGPT-plan usage or API-key entry, while the node uses the native SDK. [Gemini and Anthropic](../provider/README.md) also support server-provisioned API keys and native SDK clients. Provider grants and Alloy client tokens remain separate from upstream login. YAML, event handlers, remote enrollment, and universal OAuth support are not implemented by this slice.
+These guides preserve experiments and findings, not a claim of current SDK or production feature support:
 
 - [Shared prototype server](prototype/prototype-server.md)
 - [Events prototype](prototype/events-prototype.md)
 - [Codex prototype](prototype/codex-prototype.md)
 - [Browse/MCP prototype](prototype/browse-mcp-prototype.md)
-
-These notes preserve the experiments' original scope and limitations. They are not evidence that the intended SDK, CLI, Alloy MCP interface, skills, or production security model are complete.

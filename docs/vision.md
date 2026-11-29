@@ -36,7 +36,7 @@ We are not building a first-party web, TUI, mobile, or desktop interface yet. Us
 
 ## A server as the system's shared foundation
 
-A [server project](server-structure.md) brings together the tooling, configuration, resources, and access policy for an Alloy instance. Start with one local server as the common coordination point, then let connected programs extend the system across environments.
+A [server project](server.md) brings together the tooling, configuration, resources, and access policy for an Alloy instance. Start with one local server as the common coordination point, then let connected programs extend the system across environments.
 
 The server provides a place to declare and make approved access available to:
 
@@ -57,7 +57,7 @@ Authentication is provider-specific. A technical proxy experiment does not estab
 
 ## Nodes are ordinary, connectable programs
 
-Keep the [existing node direction](node-structure.md): reusable, connectable units of execution, written in the language and structure appropriate to their job. A node can be:
+Keep the [existing node direction](node.md): reusable, connectable units of execution, written in the language and structure appropriate to their job. A node can be:
 
 - A routine that runs once or on a schedule.
 - A long-running watcher, worker, or service connector.

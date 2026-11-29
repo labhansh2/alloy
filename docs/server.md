@@ -1,4 +1,4 @@
-# What should an Alloy server project look like?
+# Servers
 
 The server is **a small composition root for your personal intelligent system**: configure shared capabilities, approve access, connect nodes, and start the runtime.
 
@@ -9,7 +9,9 @@ In other words:
 - Nodes contain application behavior. The server does not need to contain every capability's logic or import every node's implementation.
 - Go is the selected initial server SDK language; future language support remains open. Nodes remain ordinary programs in their own languages and environments.
 
-This complements [the node structure](node-structure.md) and [the product vision](vision.md).
+This complements [nodes](node.md) and [the product vision](vision.md). Detailed implemented contracts live in [SDK](sdk.md); terminal workflows live in [CLI](cli.md), rather than defining separate server behavior here.
+
+**Reading guide:** [Current SDK specification](sdk.md) is the authoritative consolidated description of implemented public contracts and limitations. The implemented sections below explain authoring/setup; everything after the explicit design-sketch boundary is proposed, not shipped functionality. The opening description includes the server's intended responsibilities, not a claim that event routing or a general resource registry exists today.
 
 ## Implemented first slice
 
@@ -22,7 +24,7 @@ err := srv.Run(ctx)
 
 Run the OpenAI example with `go run ./examples/alpha/server` after the authentication setup below. No Alloy CLI, mux, or protocol setup is needed in user code. `New` has no external side effects; `Run` checks managed provider auth before opening an available loopback port, reports its URL, and owns shutdown. It never starts browser login implicitly. Cancel the context to stop. Each instance runs once, even on startup failure; create another instance to retry. Optional `Ready()` and `Addr()` expose startup completion and the bound address.
 
-The server also supports local [node sessions](node-structure.md#implemented-first-slice-standalone-go-node) and the provider connections below. Anonymous sessions remain handshake-only; names alone grant no capabilities. There is no event transport, administrative endpoint, persistent identity/state, or protocol selection. It does not yet replace the richer prototype server. The example prints its bound URL so a separately launched node can connect.
+The server also supports local [node sessions](node.md#implemented-first-slice-standalone-go-node) and the provider connections below. Anonymous sessions remain handshake-only; names alone grant no capabilities. There is no event transport, administrative endpoint, persistent identity/state, or protocol selection. It does not yet replace the richer prototype server. The example prints its bound URL so a separately launched node can connect.
 
 ## Implemented provider connections
 
@@ -44,6 +46,10 @@ if err := srv.AddClient("minimal-node", server.Client{
 The imports are `alloy/provider/openai`, `alloy/server`, and `os`. On the node, `connection, err := n.Provider(ctx, "openai")` checks access and `client := openai.Client(connection)` configures the **native OpenAI SDK**. Use `client.Responses` or other supported native APIs directly—no Alloy inference wrapper, hand-written HTTP transport, goroutine, or idle node session is required for a single request. Generic clients can still use `BaseURL()`, `Token()`, and `HTTPClient()`.
 
 The returned token is the client's Alloy credential with its existing grants—not the upstream key or a newly narrowed per-provider token. Every gateway request checks grants, expiry, and revocation independently of the WebSocket session. Node names remain descriptive; authenticated client identity comes from the token.
+
+The current execution path is **node native SDK → Alloy gateway → upstream provider**, with responses returning through Alloy. The model executes at the provider, while application code runs on the node. The server sees request/response content and is an availability/bandwidth dependency. It buffers bounded request bodies before forwarding and flushes streamed responses immediately. No latency benchmark has been established. Raising the server-side timeout alone does not raise the separate one-minute timeout of `Connection.HTTPClient()`; see [gateway behavior](sdk.md#native-http-gateway-behavior).
+
+Native SDK support preserves provider APIs, not guaranteed compatibility with every SDK feature. OpenAI's Codex SDK is a separate, unvalidated harness integration; there is no current Codex setup helper or Alloy TypeScript node SDK. See [harness support status](sdk.md#harnesses-not-yet-supported-integrations).
 
 Other HTTP services can still use `provider.Config{BaseURL: ..., Auth: ...}`. `provider.Authenticator` is a concurrent-safe request callback and `provider.BearerToken` supplies static bearer auth. Optional `CheckAuth` and `Login` callbacks let integrations own setup; `Run` performs auth preflight, while explicit `srv.Login(ctx, provider.LoginOptions{Method: ...})` invokes login before `Run`. These hooks do not normalize provider inference APIs.
 
@@ -249,6 +255,8 @@ For `gh`, `aws`, or another CLI, distinguish an Alloy-mediated operation on an a
 
 The intended trust model distinguishes a user's primary machine from a purpose-bound job. A primary-machine helper may be authorized for a broad collection of user-approved capabilities, while each node/process still receives only its explicit grants. A Lambda, CI job, or one-purpose server node should instead authenticate as its own workload and receive only the task's grants. Prefer platform workload identity or OIDC exchange for short-lived credentials; a unique revocable, narrowly scoped, expiring key is a fallback, never a shared human credential. This is a design direction: the current SDK uses operator-provisioned bearer tokens and implements neither device helper nor workload-identity exchange. See [security principals and vault design](security.md#human-authorized-devices-and-purpose-bound-workloads).
 
+Portable workload credentials and SSH-provisioned helpers should share the same server-enforced delegation rules. Permission to use a capability does not itself permit issuing credentials or enrolling another machine. See [CLI onboarding workflows](cli.md), [delegation policy](security.md#proposed-interactive-key-issuance-and-delegation), and [helper runtime/enrollment](runtime.md#proposed-ssh-assisted-helper-enrollment). These flows are unimplemented; direct target-to-original-server access is the planned default.
+
 ### Illustrative registration categories
 
 An illustrative registration fragment, assuming `srv` and the adapters have already been constructed:
@@ -388,9 +396,7 @@ Alloy should emit internal server/node events through an optional injected `*slo
 
 SDK-based server construction is part of the intended user journey, not merely an advanced escape hatch. A small Go-coded composition root is one candidate for testing the primitives. Users or their coding agents can assemble custom adapters without waiting for a large declarative schema.
 
-A stock server executable loading declarative setup is another possible convenience, not a selected default or an obligation to implement both paths. If offered, it should assemble the same runtime and enforce the same checks. A source file is not a running server identity; how the CLI builds, starts, and identifies SDK-authored servers remains open.
-
-This is an incremental path, not a commitment to implement both entry points immediately. The current prototype commands remain demonstrations rather than the server API shown here.
+A stock executable loading declarative setup remains an optional convenience over the same runtime and authorization checks, not a selected default. Source files are not running server identities. Launch, status, and instance-selection sketches belong in [CLI](cli.md#proposed-server-and-node-workflows); process lifetime and supervision belong in [runtime](runtime.md#background-server-and-helper-processes). Existing prototype commands remain demonstrations rather than the proposed server interface.
 
 ## Interactive authentication during server setup
 

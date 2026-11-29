@@ -1,18 +1,43 @@
-# Node runtime, environments and deployment
+# Runtime, helpers and deployment
 
-**Status: candidate runtime design.** The [vision](vision.md) preserves ordinary connected programs and starts with an SDK-authored local server. Exact node execution, required manifests, runner behavior, language release order, storage, and transport choices below are proposals, not settled requirements. existing applications need not surrender their lifecycle to Alloy.
+**Status: candidate runtime design.** The [vision](vision.md) preserves ordinary connected programs and starts with an SDK-authored local server. Exact node execution, required manifests, runner behavior, language release order, storage, and transport choices below are proposals unless a direction is explicitly selected; none of the helper/enrollment flows below are implemented. Existing applications need not surrender their lifecycle to Alloy. See [current SDK specification](sdk.md) for the implemented local slice.
 
 See [deployment research](research/deployment-research.md) for current platform constraints and the proposed local-first, optional cloud-deployment experience. Embedded SDK integrations remain part of their user's existing deployment; standalone nodes and the Alloy server have separate hosting requirements. This document's broader runtime and durability plans are proposals, not prerequisites for the current prototype.
 
+This document owns process lifetime, helper/local-resource behavior, provisioning, environments, and hosting. Command syntax and terminal interactions belong in [CLI](cli.md); grants and delegation rules belong in [security](security.md).
+
+## Background server and helper processes
+
+**Proposed behavior, not implemented supervision.** Separate these roles even if packaging eventually lets one process perform more than one:
+
+- **Authoritative server:** owns configured capabilities, upstream authentication, and access policy. Its availability is required for server-mediated operations.
+- **Machine helper:** maintains that machine's approved connection to the selected server and offers explicitly supported local integration surfaces. It is not automatically another authoritative server, an administrator, or a host runner.
+- **Host runner:** optionally starts/supervises deliberately assigned nodes. Installing a helper must not implicitly give it permission to execute arbitrary projects.
+- **Local node/application:** ordinary code on the machine, with its own lifecycle and explicit permissions. It may use a helper integration or a direct authorized server connection where supported; helper installation must not make every local program privileged.
+
+A server or helper could run in the foreground or as an explicitly installed background service. Exact service manager, startup persistence, process discovery, readiness, restart, and shutdown mechanisms remain open. A terminal/CLI exit must not ambiguously leave an unmanaged process behind. Status should distinguish process-running, connected, authenticated, and capability-ready states.
+
+### Local resource access and streaming
+
+A helper may offer local-facing MCP, a credential-helper interface, or a provider-specific proxy for approved remote capabilities. The interface should show the selected server/account and avoid repeatedly hand-configuring every supported local tool. Endpoint discovery and native configuration changes need explicit approval; interfaces and transports are not selected yet.
+
+- **Local interface is not local execution:** an inference request may travel through the helper to the authoritative server and provider, while the harness, tools, and workspace stay on the local machine. Other resources must identify their own execution host.
+- **Preserve supported streaming:** a future helper should relay output incrementally, propagate cancellation/disconnection, and respect deadlines/backpressure rather than buffer a whole response. This is an acceptance direction, not universal protocol/stream compatibility. Current gateway behavior is specified in [SDK](sdk.md#native-http-gateway-behavior).
+- **No ambient local authority:** sharing a machine or loopback port must not grant all helper capabilities to all local processes. Local authentication/permissions and per-consumer grant enforcement need design.
+- **Credential brokering is integration-specific:** prefer keeping upstream secrets at the server. Where native tools require local credentials, any scoped credential materialization must be explicit; local process/user access remains a threat boundary.
+- **Disconnection is visible:** an offline helper/server or denied/revoked grant must surface as unavailable/denied, not silently switch accounts, bypass the server, or claim offline remote access. Reconnection, buffering, and recovery semantics remain open.
+
+This helper-to-local-application path is separate from enrollment: by default, a remotely provisioned target helper connects to the original server, not through the primary machine that provisioned it.
+
 ## Definition, installation and execution
 
-`nodes add` is a control-plane registration, not permission to execute arbitrary code immediately. It validates manifest and name, resolves path relative to the node project, previews code identity and requested capabilities, obtains approval, and records a binding. For self-managed remote nodes, the project remains on its host; installation/starting and enrollment are separate. A server-hosted runner may install and start a node only when the operator explicitly assigns it. Prefer content-addressed artifacts/digests and signed releases for remote distribution; do not assume a path on the server exists on another machine.
+Proposed registration reviews a node definition and requested capabilities, resolves project-local paths, obtains approval, and records a binding; it is not permission to execute code immediately. Manifests are optional metadata, not a required node format. For self-managed remote nodes, the project remains on its host; installation/starting and enrollment are separate. A server-hosted runner may install and start a node only when the operator explicitly assigns it. Prefer content-addressed artifacts/digests and signed releases for remote distribution; do not assume a path on the server exists on another machine. See [CLI registration sketches](cli.md#proposed-server-and-node-workflows).
 
 Node lifecycle: `registered → installed → starting → ready → draining → stopped`, with `failed` and `offline` conditions. A healthy process is not necessarily connected or ready. Runner reports PID/process identity, node/instance version, last heartbeat, last error and selected transport. Server stores desired state separately from observations. Restart with bounded backoff; stop starts draining, stops new leases, waits a grace period, then terminates and lets unfinished leases expire. On restart, recover durable jobs, not ephemeral state. Set CPU/memory/process limits where the OS supports them; document that process separation alone is not a security sandbox.
 
 ## Language support
 
-All SDKs implement the same versioned wire protocol, errors, identity, event/ack contract, cancellation, resource API and conformance fixtures. Go is first for server and embedded nodes; Python and TypeScript are supervised independent processes. Release independently versioned packages with a declared compatibility matrix and generated protocol bindings. Publish install instructions and examples; dependency locking and provenance are part of each node project.
+Future SDKs should share versioned protocol semantics, errors, identity, cancellation, supported resource/event contracts, and conformance fixtures. Only the local Go SDK exists today; supervised Python/TypeScript and embedded Go execution below are proposals. Release independently versioned packages with a declared compatibility matrix and generated bindings where appropriate. Publish install instructions and examples; dependency locking and provenance are part of each node project.
 
 - **Go**: server can embed trusted Go nodes in the same binary. For supervised nodes build a binary at install time with pinned Go toolchain/modules or use a prebuilt platform artifact. Go source cannot be dynamically loaded as arbitrary portable plugins; source changes require rebuilding/restarting the host binary or running an external process.
 - **Python**: use project metadata, lockfile and a per-project virtual environment; `uv` is a promising optional managed installer for Python versions and dependencies. Allow existing venvs/system Python where compatible. Lock native dependencies and validate wheel/platform availability; sandboxing and offline caches are separate concerns.
@@ -25,7 +50,7 @@ Runner detects OS/architecture, installs approved pinned runtime/artifacts into 
 1. **Same Go server process**: explicitly linked node, channel adapter, trusted with full process memory. Fastest plausible path, subject to measurement and configured durability.
 2. **Same machine, separate process**: local socket to server; node may have its own environment and OS account. File/socket permissions plus application auth; process may still access anything its OS identity permits.
 3. **Different machines**: node initiates authenticated TLS to a reachable server; it can be self-hosted, run as a service, container or managed by a deliberately installed host runner. It uses a server-issued per-instance credential and independent runtime.
-4. **Project-local**: `.agents/nodes/<name>/` contains manifest, code and lockfiles. The binding belongs to the server/user configuration outside that repository; do not commit enrollment material. Repo-provided code and dependency scripts are untrusted until reviewed.
+4. **Project-local**: an optional layout such as `.agents/nodes/<name>/` contains code, lockfiles, and any declarative metadata. The binding belongs to the server/user configuration outside that repository; do not commit enrollment material. Repo-provided code and dependency scripts are untrusted until reviewed.
 5. **Raspberry Pi**: a supported Linux architecture can run the normal SDK/runner if prebuilt binaries, dependencies and resources support it. Start with Linux arm64; test real hardware, network interruption and power loss. 32-bit ARM is a separate support decision.
 6. **Arduino/microcontrollers**: not equivalent to Linux, Python/Node or a Go process. Memory, architecture, connectivity, TLS and clocks vary considerably. Future gateway maps a minimal authenticated MQTT or device-specific protocol onto Alloy subjects and policies; devices use firmware-specific clients, not the full SDK. Choose one board and connectivity profile, test secure provisioning and limits before promising support. MQTT QoS is not an end-to-end exactly-once side-effect guarantee.
 
@@ -38,6 +63,44 @@ A user's primary machine may run an optional Alloy helper linked to a selected r
 Short-lived jobs and one-purpose nodes should use separate workload identities, not a primary-machine identity. Prefer cloud/CI workload identity or OIDC token exchange; use a unique expiring, revocable, narrowly granted key only when federation is unavailable. Neither a helper nor workload federation is implemented by this prototype; exact identity, grant, and credential-exchange APIs remain open. See [the security model](security.md#human-authorized-devices-and-purpose-bound-workloads).
 
 **Future design work:** distinguish server/node source and artifact revisions, SDK/protocol compatibility, capability configuration, credential references, and runtime-state/schema versions. Deployment, upgrade, migration, backup, and rollback must account for these separately; one version number or a Git rollback cannot restore all state or undo external actions. Exact mechanisms remain open and are not prerequisites for the first provider connection.
+
+### Proposed SSH-assisted helper enrollment
+
+**Status: selected product direction, not implemented.** An authorized machine provisions a helper on another machine. SSH goes **to the target being authorized**, not to the original Alloy server to retrieve upstream secrets.
+
+The provisioning machine may be the original server host or a primary user machine running an Alloy instance with explicit permission to delegate the selected capabilities. Access to SSH and authority to grant Alloy access are separate approvals.
+
+```mermaid
+sequenceDiagram
+    participant A as Authorized provisioning machine
+    participant B as Target machine / helper
+    participant S as Original Alloy server
+    A->>S: Request enrollment within delegation policy
+    S-->>A: Approve bounded enrollment
+    A->>B: SSH: provision/configure helper and arrange enrollment
+    B->>S: Enroll with verified server identity
+    S-->>B: Distinct target identity and approved grants
+    Note over A: May go offline after setup
+    B->>S: Direct authenticated capability requests
+```
+
+The diagram expresses logical responsibilities, not a selected credential-exchange protocol or mandatory call ordering. If the server host provisions the target, A and S may be the same machine.
+
+1. Select the original server, SSH target, configured accounts/capabilities, and intended grants. Confirm any installation or changes to an existing target helper.
+2. Verify both target SSH identity and the provisioning principal's server-side delegation authority. Do not treat SSH possession as Alloy administration.
+3. Through the approved SSH connection, install/start or configure a target helper and arrange protected enrollment. Do not copy the primary machine's identity or upstream credentials to it.
+4. Give the target a distinct revocable identity and grants approved by the original server. The target independently verifies that server's identity; SSH alone does not secure its later server connection.
+5. **Connect the target directly to the original server by default.** After setup, the provisioning machine is not in the request path and may go offline without removing the target's access, subject to the target's own credential/grant validity and renewal policy.
+
+Routing through the primary machine may be offered as an explicit optional choice later. It would make that machine a runtime dependency and must disclose availability, trust, and credential-handling implications. Do not select it silently when direct connectivity fails. Direct access requires a reachable server and secure remote transport, neither supplied by the current loopback-only SDK; network exposure/tunnels require deliberate configuration.
+
+SSH is a provisioning channel, not the steady-state authorization system or an implicit general remote shell capability for nodes. The helper still manages credentials; it does not make credentials unnecessary. Local processes must not inherit unrestricted helper authority merely by sharing the target machine.
+
+Open details include enrollment exchange, supported OS/install artifacts, SSH implementation, helper discovery/update and supervision, secure credential storage/renewal, partial-failure cleanup, and optional intermediary routing. Reusing existing SSH tools/configuration is a possible implementation, not yet a chosen built-in SSH stack. See [delegation and key issuance](security.md#proposed-interactive-key-issuance-and-delegation).
+
+Terminal selection/approval and setup reporting belong in the [CLI workflow](cli.md#proposed-ssh-assisted-machine-authorization); the diagram above defines the intended runtime relationship rather than duplicating a command specification.
+
+### Other packaging proposals
 
 Ship a single server/CLI executable where feasible, plus language SDK packages; optionally an OCI image and system service templates. Server state lives in a configurable user-owned data directory separate from source/config. Provide explicit backup/restore for server ID, CA, configuration, durable state and vault recovery; test restores on a separate machine while avoiding two active copies with the same identity. Add `doctor`, status, structured logs/metrics and upgrade/migration checks. Do not collect telemetry by default without an explicit privacy decision.
 

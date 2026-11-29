@@ -2,6 +2,8 @@
 
 Alloy manages access and server-side authentication without translating inference APIs. A provider registration is a named upstream connection, not a model catalog or an agent harness.
 
+**Implemented scope:** see the [current SDK specification](../docs/sdk.md) for the complete request path, authorization, lifecycle, buffering/timeouts, and support boundaries. The native SDK runs on the node, requests/responses pass through the Alloy gateway, and the upstream provider runs the model. Codex SDK support, interactive credential issuance, and remote helper enrollment are not implemented by these integrations.
+
 ## Package boundaries
 
 - `alloy/provider`: public configuration, connection settings, and authentication helpers. Custom integrations return `provider.Config` and may supply their own `Auth`, `CheckAuth`, and `Login` callbacks.
@@ -94,7 +96,7 @@ The application chooses `model` from those available to its upstream account and
 - Anthropic's SDK sends the Alloy bearer token and its normal API-version header; the gateway replaces authentication with the server's `x-api-key`.
 - HTTP retries are disabled for the demonstrated Gemini Models and Anthropic Messages methods. Callers still own cancellation, streaming cleanup, and application retry policy. Other native SDK services have not been compatibility-tested.
 - This is not Vertex AI, Google ADC/workload identity, Claude subscription OAuth, or a Claude Code/Antigravity harness integration. Gemini Live/WebSocket sessions and resumable upload compatibility are not implemented or promised.
-- Existing gateway limits still apply: provider-wide grants, bounded request bodies and stream duration, no protocol upgrades or redirects. See [server structure](../docs/server-structure.md#implemented-provider-connections).
+- Existing gateway limits still apply: provider-wide grants, bounded request bodies and stream duration, no protocol upgrades or redirects. See [server structure](../docs/server.md#implemented-provider-connections).
 
 ## Custom API-key services
 
