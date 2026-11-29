@@ -63,7 +63,7 @@ Register `google.Provider()` from `alloy/provider/google` for the Gemini Develop
 
 ### OpenAI login and the minimal example
 
-The alpha server registers OpenAI and reuses existing managed credentials. Its only flag is `-login`, which performs explicit login and exits:
+The alpha server registers OpenAI and Notion's hosted MCP and reuses managed credentials at normal startup. Its only flag is `-login`, which performs explicit setup for both connections sequentially and exits:
 
 ```sh
 go run ./examples/alpha/server -login
@@ -81,11 +81,21 @@ go run ./examples/alpha/server
 go run ./examples/alpha/node -server http://127.0.0.1:PORT
 ```
 
-The node hardcodes provider `openai`, model `gpt-6-luna`, and its prompt directly in `examples/alpha/node/main.go`; the selected model must be available to the active account. It always makes one native SDK streaming Responses call and exits after `response.completed`; interrupted, failed, and incomplete streams are errors. It sends array input and `store: false`, omitting `max_output_tokens` to match the ChatGPT-plan preview contract. API-key usage and ChatGPT plan usage have different billing/limits. The gateway does not rewrite requests to meet these constraints; native callers must follow the selected authentication mode's contract.
+The node first lists Notion MCP tools through Alloy using the native MCP client, without invoking them or sending Notion content to the model. It then uses hardcoded provider `openai`, model `gpt-6-luna`, and its prompt in `examples/alpha/node/main.go`; the selected model must be available to the active account. The one native SDK streaming Responses call exits after `response.completed`; interrupted, failed, and incomplete streams are errors. It sends array input and `store: false`, omitting `max_output_tokens` to match the ChatGPT-plan preview contract. API-key usage and ChatGPT plan usage have different billing/limits. The gateway does not rewrite requests to meet these constraints; native callers must follow the selected authentication mode's contract.
 
 The only command-line options are server `-login` and node `-server`. Both programs load an optional `.env` from the working directory without overriding exported variables. The node also accepts `ALLOY_SERVER_URL` as the default for `-server`; provider, model, prompt, and client name remain hardcoded. The OpenAI integration supports its server-only `OPENAI_API_KEY` fallback. The node needs no upstream credentials. See the [alpha README](../examples/alpha/README.md) for the minimal workflow.
 
-Automated tests cover mock OAuth callbacks, signed identity validation, scope/account rejection, refresh rotation, encrypted storage, and mock inference. A manual minimal-server/node run also returned successful inference using existing server credentials; the active authentication method was not inspected, so this does not establish live browser-login validation or universal account eligibility. Official references checked 2026-11-27: [registration/sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [refresh and accounts](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), and [preview request constraints](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+Automated tests cover mock OAuth callbacks, signed identity validation, scope/account rejection, refresh rotation, encrypted storage, and mock inference. An earlier manual minimal-server/node run returned successful inference without inspecting the authentication method. A subsequent [alpha run on 2026-11-29](../examples/alpha/README.md#live-validation-2026-11-29) explicitly completed Notion and ChatGPT browser authorization, persisted credentials, listed live Notion tools through Alloy, and completed native OpenAI streaming inference. This validates the tested local accounts/workspace, not universal login eligibility or all provider/MCP features. Official OpenAI references checked 2026-11-27: [registration/sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [refresh and accounts](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), and [preview request constraints](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+
+## Implemented MCP connections
+
+`srv.AddMCP(name, mcp.Config{URL, Auth, ...})` registers one fixed Streamable HTTP upstream. `server.Client.MCP` grants native, connection-wide access, including future upstream tools/features. `n.MCP(ctx, name)` returns the Alloy endpoint, existing Alloy credential, and an authenticated HTTP client for a native MCP SDK. It needs no node session; another harness or application can use its own native endpoint/bearer settings instead.
+
+The server forwards native MCP messages without cataloguing tools or wrapping calls. It replaces session IDs with client-bound gateway IDs, rechecks grants on every HTTP exchange, applies server-owned upstream authentication, and bounds requests, streams, concurrency, and session mappings. Optional `CheckAuth` runs at startup; normal traffic never triggers interactive login. This is separate from a future administrative Alloy MCP server.
+
+The URL can point to an existing remote HTTPS deployment (including Vercel) or a server-local HTTP loopback service; registering it does not host or launch the upstream process. Optional `mcp.Config.Login` participates in explicit `srv.Login(ctx, server.LoginOptions{Method: "browser"})`. The alpha example uses `notion.MCP(store)` from `alloy/mcp/notion` for Notion-hosted MCP: browser consent, encrypted namespaced storage, and serialized refresh, or a server-only dedicated `NOTION_MCP_TOKEN` on eligible plans. This is not an ordinary Notion integration key. See [alpha authentication and native discovery](../examples/alpha/README.md) and [Notion's precise auth contract](sdk.md#notion-upstream-authentication).
+
+See [native MCP usage](../mcp/README.md) and the [complete SDK contract](sdk.md#native-mcp-connection-gateway). This slice supports Streamable HTTP only, not stdio bridging, legacy HTTP+SSE, browser access, downstream OAuth, per-tool filtering, or automatic application configuration. It does not promote the tools-only prototype into the public SDK. General capability descriptors, discovery, and the other registration categories below remain proposals.
 
 **All remaining layouts, APIs, configuration fields, and commands below are design sketches, not implemented interfaces.** Start with explicit primitives; do not build a polished SDK just to reproduce these examples.
 
@@ -211,7 +221,7 @@ func NewServer() (*server.Server, error) {
 
 The helper functions are normal project code. They register definitions before startup; they should not start unmanaged background tasks or execute repository-supplied node code merely by discovering it. The initial setup is memory-backed: no database or durable queue is implied.
 
-The configuration APIs in this sketch are illustrative. Only the instance/lifecycle API and `AddProvider` / `AddClient` registrations documented above are implemented.
+The configuration APIs in this sketch are illustrative. Only the instance/lifecycle API and `AddProvider` / `AddMCP` / `AddClient` registrations documented above are implemented.
 
 ## Shared capabilities are configured once
 
@@ -400,7 +410,7 @@ A stock executable loading declarative setup remains an optional convenience ove
 
 ## Interactive authentication during server setup
 
-OpenAI implements explicit login through `srv.Login`; the alpha server selects it with `-login`, as described above. Generalizing this experience to other services, remote browsers, and mediated callbacks remains future work; each integration must use its own supported flow.
+OpenAI and Notion implement explicit login through `srv.Login`; the alpha server selects setup for both with `-login`, as described above. Registered MCPs can supply typed login/check callbacks, and named failures are collected rather than stopping at the first missing credential. Connections without a login callback use their check callback to surface key/setup guidance. Generalizing built-in integrations to other services, remote browsers, and mediated callbacks remains future work; each integration must use its own supported flow.
 
 The intended outcome is that the user completes each required authentication flow during setup rather than configuring every service through a separate manual process. This is not necessarily one authentication across unrelated services: each service may require its own consent, account, or login flow. After successful authorization, the server could retain credentials in protected host storage, refresh tokens when supported, and use service-specific authentication logic when making requests.
 

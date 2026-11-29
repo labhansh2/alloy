@@ -27,6 +27,12 @@ return n.Run(ctx)
 
 The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports only HTTP URLs with a literal loopback IP and explicit port; it rejects remote hosts, redirects, proxies from environment configuration, and browser-origin sessions. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. There are no events, application handlers, or durable node registration yet; remote connections require a separate secure design.
 
+### Use a registered MCP connection
+
+With an explicit `server.Client.MCP` grant, `n.MCP(ctx, "notes-work")` checks access independently of `n.Run` and returns `connection.URL()`, `Token()`, and `HTTPClient()` for an ordinary MCP Streamable HTTP client. Use native tools, resources, prompts, and supported protocol features directly; there is no Alloy tool-call API. The token retains the client's grants and is not the upstream credential. Every new HTTP exchange checks expiry/revocation, including those in an existing MCP session. Access approval does not assert upstream readiness.
+
+Existing harnesses and agent UIs can use the gateway URL and Alloy bearer token through their own configuration without an Alloy node session. Browser-origin and OAuth-only onboarding, stdio bridging, and legacy HTTP+SSE are not implemented. See [native usage](../mcp/README.md) and [transport, session, and limit contracts](sdk.md#native-mcp-connection-gateway).
+
 ### Use a registered provider
 
 With a server-approved `ClientToken`, `n.Provider(ctx, "openai")` checks access and returns native client settings: `connection.BaseURL()` and `connection.Token()`. Feed these into a compatible native SDK or HTTP client; the upstream key stays on the server. This access check is a separate authenticated HTTP request and does not require `Run`. Every subsequent gateway request rechecks authorization, so a previously obtained connection does not bypass revocation. The settings retain the client's existing grants, rather than minting a narrower token.
