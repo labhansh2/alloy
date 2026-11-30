@@ -15,6 +15,17 @@
 
 Only the Go node/server SDK is implemented. The separate [prototype guides](README.md#prototypes) do not establish support in this SDK.
 
+### internal implementation boundaries
+
+Public SDK packages own registration contracts; forwarding engines receive smaller internal configs instead of importing those public facades. Internal packages are grouped by responsibility:
+
+- `internal/mcp/proxy` and `internal/mcp/wire`: native MCP forwarding, session enforcement, and shared routes.
+- `internal/provider/proxy` and `internal/provider/wire`: native provider forwarding and shared routes.
+- `internal/httpauth`: protocol-neutral bearer/API-key validation, header application, and lazy environment-key resolution.
+- `internal/credentialstore` and `internal/nodesession`: encrypted storage/locking and the optional node handshake. Experiments remain under `internal/prototype`.
+
+`server.AddMCP` and `server.AddProvider` explicitly map public registration configs into forwarding-only settings. Login and preflight hooks stay in server setup. Architecture and registration tests protect these boundaries and their transport-limit mappings; native protocols, grants, and public registration APIs remain unchanged.
+
 ## Server construction and lifetime
 
 1. `server.New()` constructs an instance without sockets, goroutines, credential reads, or file writes.
