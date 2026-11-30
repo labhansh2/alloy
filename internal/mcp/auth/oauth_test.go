@@ -1,4 +1,4 @@
-package notion
+package auth
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,7 +20,6 @@ import (
 	"time"
 
 	"alloy/credentials"
-	"alloy/mcp"
 )
 
 type memoryStore struct {
@@ -75,7 +75,7 @@ type oauthMock struct {
 	redirect       string
 }
 
-func newTestManager(t *testing.T) (*manager, *memoryStore, *oauthMock) {
+func newTestManager(t *testing.T) (*Manager, *memoryStore, *oauthMock) {
 	t.Helper()
 
 	store := &memoryStore{}
@@ -176,10 +176,16 @@ func newTestManager(t *testing.T) (*manager, *memoryStore, *oauthMock) {
 	}))
 	t.Cleanup(remote.Close)
 	origin = remote.URL
-	m := newManager(store)
-	m.origin, m.endpoint = origin, origin+"/mcp"
-	m.client = &http.Client{Transport: originTransport{origin: origin, base: http.DefaultTransport}, Timeout: 5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("no redirects") }}
+
+	m, err := New(Config{
+		URL: origin + "/mcp", Store: store, Scopes: []string{"default"},
+		TokenEnv: "EXAMPLE_MCP_TOKEN", IntrospectionURL: origin + "/introspect",
+		IdentityFields: []string{"user_id", "workspace_id"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	m.env = func(string) string { return "" }
 	m.output = func(string) {}
 	m.browser = func(ctx context.Context, link string) error {
@@ -238,7 +244,7 @@ func newTestManager(t *testing.T) (*manager, *memoryStore, *oauthMock) {
 	return m, store, mock
 }
 
-func expire(t *testing.T, m *manager, store *memoryStore) {
+func expire(t *testing.T, m *Manager, store *memoryStore) {
 	t.Helper()
 
 	if err := store.WithRecord(context.Background(), func(record credentials.Record) error {
@@ -255,7 +261,7 @@ func expire(t *testing.T, m *manager, store *memoryStore) {
 
 func TestBrowserLoginReuseAndSerializedRefresh(t *testing.T) {
 	m, store, mock := newTestManager(t)
-	if err := m.check(context.Background()); err == nil || !strings.Contains(err.Error(), "NOTION_MCP_TOKEN") {
+	if err := m.Check(context.Background()); err == nil || !strings.Contains(err.Error(), "explicit server login") {
 		t.Fatal("missing setup guidance")
 	}
 
@@ -263,11 +269,11 @@ func TestBrowserLoginReuseAndSerializedRefresh(t *testing.T) {
 		t.Fatal("preflight started login")
 	}
 
-	if err := m.login(context.Background(), mcp.LoginOptions{Method: "browser"}); err != nil {
+	if err := m.Login(context.Background(), "browser"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.login(context.Background(), mcp.LoginOptions{Method: "browser"}); err != nil {
+	if err := m.Login(context.Background(), "browser"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -281,7 +287,7 @@ func TestBrowserLoginReuseAndSerializedRefresh(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			r, _ := http.NewRequest("POST", m.endpoint, nil)
-			if err := m.authenticate(r); err != nil {
+			if err := m.Authenticate(r); err != nil {
 				t.Error(err)
 			}
 
@@ -302,14 +308,14 @@ func TestBrowserLoginReuseAndSerializedRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if saved.Token.RefreshToken != "refresh-two" || saved.WorkspaceID != "workspace-one" {
+	if saved.Token.RefreshToken != "refresh-two" || saved.Identity["workspace_id"] != "workspace-one" {
 		t.Fatal("rotation or identity was lost")
 	}
 }
 
 func TestInvalidGrantRequiresExplicitReauthorizationAndRetainsRegistration(t *testing.T) {
 	m, store, mock := newTestManager(t)
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -317,7 +323,7 @@ func TestInvalidGrantRequiresExplicitReauthorizationAndRetainsRegistration(t *te
 	mock.invalidGrant.Store(true)
 
 	for range 2 {
-		if err := m.check(context.Background()); err == nil || strings.Contains(err.Error(), "secret") {
+		if err := m.Check(context.Background()); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Fatal("terminal refresh not surfaced safely")
 		}
 	}
@@ -328,7 +334,7 @@ func TestInvalidGrantRequiresExplicitReauthorizationAndRetainsRegistration(t *te
 
 	mock.wrongWorkspace.Store(true)
 
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err == nil || !strings.Contains(err.Error(), "workspace changed") {
+	if err := m.Login(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "identity changed") {
 		t.Fatalf("identity change accepted: %v", err)
 	}
 
@@ -338,7 +344,7 @@ func TestInvalidGrantRequiresExplicitReauthorizationAndRetainsRegistration(t *te
 
 	mock.wrongWorkspace.Store(false)
 
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -353,7 +359,7 @@ func TestRejectsIssuerAndMissingPKCE(t *testing.T) {
 				mock.noPKCE.Store(true)
 			}
 
-			if err := m.login(context.Background(), mcp.LoginOptions{}); err == nil {
+			if err := m.Login(context.Background(), ""); err == nil {
 				t.Fatal("unsafe login accepted")
 			}
 
@@ -374,33 +380,39 @@ func TestRejectsIssuerAndMissingPKCE(t *testing.T) {
 }
 
 func TestEnvironmentTokenAndStorageFailures(t *testing.T) {
-	m := newManager(nil)
-	m.output = func(string) {}
-
-	m.env = func(string) string { return "dedicated-mcp-token" }
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err != nil {
+	m, err := New(Config{URL: "https://resource.example/mcp", Store: &memoryStore{},
+		TokenEnv: "EXAMPLE_MCP_TOKEN",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	r, _ := http.NewRequest("POST", endpoint, nil)
-	if err := m.authenticate(r); err != nil || r.Header.Get("Authorization") != "Bearer dedicated-mcp-token" {
+	m.output = func(string) {}
+
+	m.env = func(string) string { return "dedicated-mcp-token" }
+	if err := m.Login(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	r, _ := http.NewRequest("POST", m.endpoint, nil)
+	if err := m.Authenticate(r); err != nil || r.Header.Get("Authorization") != "Bearer dedicated-mcp-token" {
 		t.Fatal("environment token not applied")
 	}
 
 	r, _ = http.NewRequest("POST", "https://attacker.example/mcp", nil)
-	if err := m.authenticate(r); err == nil {
+	if err := m.Authenticate(r); err == nil {
 		t.Fatal("credentials sent outside endpoint")
 	}
 
 	m.env = func(string) string { return "bad token" }
-	if err := m.check(context.Background()); err == nil {
+	if err := m.Check(context.Background()); err == nil {
 		t.Fatal("invalid environment token accepted")
 	}
 
 	m, store, mock := newTestManager(t)
 	store.failSave = true
 
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err == nil {
+	if err := m.Login(context.Background(), ""); err == nil {
 		t.Fatal("storage failure ignored")
 	}
 
@@ -410,7 +422,7 @@ func TestEnvironmentTokenAndStorageFailures(t *testing.T) {
 
 	store.failLoad = true
 
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err == nil {
+	if err := m.Login(context.Background(), ""); err == nil {
 		t.Fatal("read failure ignored")
 	}
 }
@@ -420,7 +432,7 @@ func TestBrowserCancellationRetainsRegistration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	m.browser = func(context.Context, string) error { cancel(); return nil }
-	if err := m.login(ctx, mcp.LoginOptions{}); !errors.Is(err, context.Canceled) {
+	if err := m.Login(ctx, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
 
@@ -436,7 +448,7 @@ func TestBrowserCancellationRetainsRegistration(t *testing.T) {
 
 func TestRefreshedTokenIsNotUsedIfPersistenceFails(t *testing.T) {
 	m, store, _ := newTestManager(t)
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -444,7 +456,7 @@ func TestRefreshedTokenIsNotUsedIfPersistenceFails(t *testing.T) {
 	store.failSave = true
 
 	r, _ := http.NewRequest("POST", m.endpoint, nil)
-	if err := m.authenticate(r); err == nil || r.Header.Get("Authorization") != "" {
+	if err := m.Authenticate(r); err == nil || r.Header.Get("Authorization") != "" {
 		t.Fatal("unpersisted rotation was used")
 	}
 }
@@ -454,7 +466,7 @@ func TestCorruptRecordsAndForeignOriginsFailClosed(t *testing.T) {
 	store.data = []byte(`{"config":{"ClientID":"do-not-overwrite"}}`)
 	before := string(store.data)
 
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err == nil {
+	if err := m.Login(context.Background(), ""); err == nil {
 		t.Fatal("corrupt record accepted")
 	}
 
@@ -470,17 +482,140 @@ func TestCorruptRecordsAndForeignOriginsFailClosed(t *testing.T) {
 
 func TestExplicitLoginRecoversRevokedButUnexpiredToken(t *testing.T) {
 	m, _, mock := newTestManager(t)
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 
 	mock.inactive.Store(true)
 
-	if err := m.login(context.Background(), mcp.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 
 	if mock.registrations.Load() != 1 || mock.exchanges.Load() != 2 {
 		t.Fatal("explicit setup did not recover revoked credentials using existing registration")
+	}
+}
+
+func TestPreRegisteredClientWithSeparateIssuer(t *testing.T) {
+	var (
+		resourceURL string
+		issuedToken atomic.Bool
+	)
+
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base := "http://" + r.Host
+
+		w.Header().Set("Content-Type", "application/json")
+
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server/team":
+			fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"response_types_supported":["code"],"code_challenge_methods_supported":["S256"]}`, base+"/team", base+"/authorize", base+"/token")
+		case "/token":
+			if err := r.ParseForm(); err != nil {
+				t.Error(err)
+			}
+
+			if r.Form.Get("client_id") != "existing-client" || r.Form.Get("resource") != resourceURL || r.Form.Get("code_verifier") == "" {
+				t.Error("exchange lost client, resource, or PKCE binding")
+			}
+
+			issuedToken.Store(true)
+			io.WriteString(w, `{"access_token":"existing-client-access","token_type":"Bearer","expires_in":3600}`)
+		default:
+			t.Errorf("unexpected issuer request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer issuer.Close()
+
+	resource := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/oauth-protected-resource/team/tools" {
+			t.Errorf("unexpected resource request: %s", r.URL.Path)
+			http.NotFound(w, r)
+
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, resourceURL, issuer.URL+"/team")
+	}))
+	defer resource.Close()
+
+	resourceURL = resource.URL + "/team/tools"
+
+	unapproved, err := New(Config{URL: resourceURL, Store: &memoryStore{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := unapproved.Login(context.Background(), "browser"); err == nil || !strings.Contains(err.Error(), "set Issuer") {
+		t.Fatalf("unapproved cross-origin issuer: %v", err)
+	}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	redirect := "http://" + listener.Addr().String() + "/oauth/callback"
+	listener.Close()
+
+	store := &memoryStore{}
+
+	m, err := New(Config{
+		URL: resourceURL, Store: store, Issuer: issuer.URL + "/team",
+		ClientID: "existing-client", RedirectURL: redirect, Scopes: []string{"tools:read"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.output = func(string) {}
+
+	m.browser = func(ctx context.Context, link string) error {
+		u, err := url.Parse(link)
+		if err != nil {
+			return err
+		}
+
+		q := u.Query()
+		if q.Get("redirect_uri") != redirect || q.Get("scope") != "tools:read" || q.Get("code_challenge_method") != "S256" {
+			t.Error("authorization request did not use configured public client settings")
+		}
+
+		query := url.Values{"state": {q.Get("state")}, "code": {"test-code"}}
+
+		response, err := http.Get(redirect + "?" + query.Encode())
+		if err != nil {
+			return err
+		}
+
+		response.Body.Close()
+
+		if response.StatusCode != http.StatusOK {
+			t.Errorf("callback status: %d", response.StatusCode)
+		}
+
+		return nil
+	}
+	if err := m.Login(context.Background(), "browser"); err != nil {
+		t.Fatal(err)
+	}
+
+	request, _ := http.NewRequest(http.MethodPost, resourceURL, nil)
+	if err := m.Authenticate(request); err != nil || !issuedToken.Load() ||
+		request.Header.Get("Authorization") != "Bearer existing-client-access" {
+		t.Fatalf("expected configured OAuth client bearer token: %v", err)
+	}
+
+	// A record cannot be used for a second endpoint on the same origin.
+	other, err := New(Config{URL: resource.URL + "/other", Store: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := other.Check(context.Background()); err == nil {
+		t.Fatal("credential record accepted for a different resource")
 	}
 }

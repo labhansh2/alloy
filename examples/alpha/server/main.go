@@ -10,7 +10,7 @@ import (
 	"syscall"
 
 	"alloy/credentials"
-	"alloy/mcp/notion"
+	"alloy/mcp"
 	"alloy/provider/openai"
 	"alloy/server"
 
@@ -40,12 +40,22 @@ func run() error {
 		return err
 	}
 
-	store, err := credentials.NewStore(credentials.Namespace{Server: "alpha", Integration: "mcp.notion", Account: "default"})
+	store, err := credentials.NewStore(credentials.Namespace{Server: "alpha", Integration: "mcp.oauth.notion", Account: "default"})
 	if err != nil {
 		return err
 	}
 
-	if err := srv.AddMCP("notion", notion.MCP(store)); err != nil {
+	notion, err := mcp.OAuth(mcp.OAuthConfig{
+		URL: "https://mcp.notion.com/mcp", Store: store,
+		Scopes: []string{"default"}, TokenEnv: "NOTION_MCP_TOKEN",
+		IntrospectionURL: "https://mcp.notion.com/introspect",
+		IdentityFields:   []string{"user_id", "workspace_id"},
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := srv.AddMCP("notion", notion); err != nil {
 		return err
 	}
 
@@ -59,6 +69,16 @@ func run() error {
 		MCP:       []string{"notion"},
 	}); err != nil {
 		return err
+	}
+
+	if mcpCallToken := os.Getenv("ALLOY_MCP_CALL_TOKEN"); mcpCallToken != "" {
+		if err := srv.AddClient("mcp-call", server.Client{
+			Token:     mcpCallToken,
+			Providers: []string{"openai"},
+			MCP:       []string{"notion"},
+		}); err != nil {
+			return err
+		}
 	}
 
 	return srv.Run(ctx)

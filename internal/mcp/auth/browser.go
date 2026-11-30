@@ -1,4 +1,4 @@
-package notion
+package auth
 
 import (
 	"context"
@@ -10,15 +10,21 @@ import (
 	"net/url"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 )
 
 func validRedirect(value string) bool {
 	u, err := url.Parse(value)
+	if err != nil {
+		return false
+	}
 
-	return err == nil && u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != "" &&
-		u.Path == "/oauth/callback" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
+	port, err := strconv.Atoi(u.Port())
+
+	return err == nil && port > 0 && port <= 65535 && u.Scheme == "http" && u.Host == "127.0.0.1:"+strconv.Itoa(port) &&
+		u.EscapedPath() == "/oauth/callback" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
 }
 
 type callbackResult struct {
@@ -26,7 +32,7 @@ type callbackResult struct {
 	err  error
 }
 
-func (m *manager) authorize(ctx context.Context, listener net.Listener, state, link string, requireIssuer bool) (string, error) {
+func (m *Manager) authorize(ctx context.Context, listener net.Listener, state, link, issuer string, requireIssuer bool) (string, error) {
 	result := make(chan callbackResult, 1)
 
 	var mu sync.Mutex
@@ -55,8 +61,8 @@ func (m *manager) authorize(ctx context.Context, listener net.Listener, state, l
 		consumed = true
 
 		if q.Get("error") != "" || len(q["code"]) != 1 || q.Get("code") == "" || len(q["iss"]) > 1 ||
-			(requireIssuer && q.Get("iss") != m.origin) || (q.Get("iss") != "" && q.Get("iss") != m.origin) {
-			result <- callbackResult{err: errors.New("Notion browser authorization failed or returned an unexpected issuer")}
+			(requireIssuer && q.Get("iss") != issuer) || (q.Get("iss") != "" && q.Get("iss") != issuer) {
+			result <- callbackResult{err: errors.New("MCP OAuth browser authorization failed or returned an unexpected issuer")}
 
 			http.Error(w, "authorization failed", http.StatusBadRequest)
 
@@ -74,7 +80,7 @@ func (m *manager) authorize(ctx context.Context, listener net.Listener, state, l
 
 	defer func() { _ = server.Close(); <-done }()
 
-	m.output("Notion: authorize workspace access in your browser. If it does not open, visit:\n" + link)
+	m.output("MCP OAuth: authorize access in your browser. If it does not open, visit:\n" + link)
 
 	browserCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	if err := m.browser(browserCtx, link); err != nil {
@@ -89,7 +95,7 @@ func (m *manager) authorize(ctx context.Context, listener net.Listener, state, l
 	case <-ctx.Done():
 		return "", ctx.Err()
 	case <-done:
-		return "", errors.New("Notion login callback server stopped")
+		return "", errors.New("MCP OAuth login callback server stopped")
 	}
 }
 
