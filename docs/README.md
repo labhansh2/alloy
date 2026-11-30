@@ -15,7 +15,7 @@ Each topic has a primary home; related documents link there rather than repeat i
 7. [CLI](cli.md): proposed command-line lifecycle, key generation, machine authorization, and diagnostics workflows.
 8. [Security](security.md): current trust boundaries and proposed identities, delegation, credential lifecycle, and acceptance gates.
 
-The current SDK is local and Go-only. A general Alloy CLI, helpers, remote enrollment, and workload credential issuance are not implemented. Package documentation owns detailed [provider integration examples](../provider/README.md), [native MCP gateway usage](../mcp/README.md), and [credential-storage contracts](../credentials/README.md); the [alpha example](../examples/alpha/README.md) provides a runnable workflow.
+The current SDK is Go-only and local by default, with [explicit MCP-only HTTPS tunnels](../tunnel/README.md) for native remote consumers. A general Alloy CLI, helpers, remote enrollment, and workload credential issuance are not implemented. Package documentation owns detailed [provider integration examples](../provider/README.md), [native MCP gateway usage](../mcp/README.md), and [credential-storage contracts](../credentials/README.md); the [alpha example](../examples/alpha/README.md) provides a runnable workflow.
 
 ## Research
 

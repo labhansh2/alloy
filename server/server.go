@@ -17,6 +17,7 @@ import (
 	"alloy/internal/nodesession"
 	providerproxy "alloy/internal/provider/proxy"
 	providerwire "alloy/internal/provider/wire"
+	"alloy/tunnel"
 )
 
 // ErrAlreadyRun means Run has already been called on this instance.
@@ -26,22 +27,25 @@ var ErrAlreadyRun = errors.New("alloy server instance has already run")
 // Its methods are safe to call concurrently; a Server must not be copied.
 // An instance can run only once, even if startup fails.
 type Server struct {
-	mu        sync.Mutex
-	started   bool
-	loggingIn bool
-	addr      string
-	ready     chan struct{}
-	providers map[string]*providerproxy.Gateway
-	clients   map[[32]byte]clientBinding
-	setups    map[string]providerSetup
-	mcps      map[string]*mcpproxy.Gateway
-	mcpSetups map[string]mcpSetup
+	mu          sync.Mutex
+	started     bool
+	loggingIn   bool
+	addr        string
+	ready       chan struct{}
+	providers   map[string]*providerproxy.Gateway
+	clients     map[[32]byte]clientBinding
+	setups      map[string]providerSetup
+	mcps        map[string]*mcpproxy.Gateway
+	mcpSetups   map[string]mcpSetup
+	tunnel      tunnel.Opener
+	tunnelURL   string
+	tunnelReady chan struct{}
 }
 
 // New creates an instance without opening sockets, starting goroutines, reading
 // credentials, or writing files. Call Run to start it.
 func New() *Server {
-	return &Server{ready: make(chan struct{})}
+	return &Server{ready: make(chan struct{}), tunnelReady: make(chan struct{})}
 }
 
 // Addr returns the bound local address, or an empty string before startup.
@@ -60,8 +64,9 @@ func (s *Server) Ready() <-chan struct{} {
 	return s.ready
 }
 
-// Run starts a loopback-only server on an available port and blocks until ctx
-// is canceled or serving fails. Cancellation is a normal stop and returns nil.
+// Run starts the local loopback server on an available port and blocks until
+// ctx is canceled or serving fails. EnableTunnel can additionally publish the
+// MCP-only surface through HTTPS. Cancellation is a normal stop and returns nil.
 // Startup and serving errors are returned to the caller. Run shuts down its
 // listener and joins its serving goroutine before returning.
 //
@@ -82,12 +87,17 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 
 	s.started = true
+	missingMCP := s.tunnel != nil && len(s.mcps) == 0
 
 	s.mu.Unlock()
 	defer s.closeGateways()
 
 	if ctx.Err() != nil {
 		return nil
+	}
+
+	if missingMCP {
+		return errors.New("an MCP tunnel requires at least one registered MCP connection")
 	}
 
 	if err := s.CheckAuth(ctx); err != nil {
@@ -110,7 +120,7 @@ func (s *Server) Run(ctx context.Context) error {
 	return s.serve(ctx, listener)
 }
 
-func (s *Server) serve(ctx context.Context, listener net.Listener) error {
+func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	sessions := nodesession.NewHandler(ctx)
 
 	sessions.Authenticate = s.authenticate

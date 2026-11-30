@@ -10,6 +10,7 @@
 - `mcp.OAuth`: generic upstream MCP OAuth configuration with browser login, locked credential persistence, and refresh.
 - `alloy/provider`: `Config`, authentication callbacks/helpers, and `Connection` settings; no universal inference API or model catalog.
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: server-side authentication integrations and native Go SDK configuration helpers.
+- `alloy/tunnel` and `alloy/tunnel/ngrok`: explicit MCP-only HTTPS publication and an installed-ngrok CLI adapter; see [tunnel lifecycle and usage](../tunnel/README.md).
 - `alloy/credentials`: opaque, locked credential records and a namespaced encrypted local store. Integration-specific login, refresh, identity, and entitlement rules are not part of this storage contract. See [credential storage](../credentials/README.md).
 - `internal/` packages implement protocols, gateway enforcement, and storage internals; they are not public extension APIs.
 
@@ -23,6 +24,7 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 - `internal/mcp/proxy` and `internal/mcp/wire`: MCP forwarding/session enforcement and shared route definitions.
 - `internal/provider/proxy` and `internal/provider/wire`: native provider forwarding and route definitions. Provider and MCP forwarding stay separate because their protocol and security requirements differ.
 - `internal/httpauth`: protocol-neutral bearer/API-key validation, header application, and lazy environment-key resolution. Public provider helpers delegate to it; provider integrations construct their own public configs.
+- `internal/tunnel/ngrok`: ngrok process startup announcements, cancellation, and cleanup, without public SDK dependencies.
 - `internal/credentialstore`: encrypted files, keyring access, and locking; `internal/nodesession` owns the optional node handshake/session transport. Experiments remain under `internal/prototype`.
 
 `server.AddMCP` and `server.AddProvider` translate public configs into forwarding-only configs; login/preflight hooks stay in server setup. Internal OAuth intentionally consumes the public `credentials.Store`/`Record` interfaces to support injected stores, but does not construct the default backend. Official MCP SDK helpers remain valid internal implementation dependencies. `internal/architecture` tests guard these import boundaries and the credential-contract exception. No public registration API, credential format, or native wire protocol is changed by this organization.
@@ -37,7 +39,7 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 
 `Ready()` closes once the listener is bound and serving is starting. It never closes on startup failure and stays closed after shutdown; observe the run result or context as well. `Addr()` is empty before binding and retains the last bound address afterward, so neither accessor is a continuing health check.
 
-The listener exposes a health check, node sessions, and registered provider/MCP routes. There are no administrative HTTP endpoints, durable client registry, event transport, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; distribute the URL returned by connection settings to native tools.
+The default local listener exposes a health check, node sessions, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish MCP routes through a separate loopback ingress; it never publishes the entire local listener. There are no administrative HTTP endpoints, durable client registry, event transport, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; distribute the URL returned by connection settings to native tools.
 
 ## Node configuration and optional session
 
@@ -139,6 +141,25 @@ Custom integrations use public `provider.Config`, `provider.APIKey`/`BearerToken
 - `Token()` is the existing Alloy client credential, retaining all its grants, not a newly narrowed token or upstream credential.
 - `HTTPClient()` adds that credential only to the exact configured endpoint, rejects redirects and environment proxies, and has no total timeout truncating SSE. Native clients and callers own cancellation, reconnection, and stream cleanup.
 
+Local MCP clients and hosted MCP consumers use different endpoint discovery paths; both are authorized by the node's existing Alloy client token. In either case, Alloy validates the token's grant and forwards the request to the configured upstream with server-owned credentials. The upstream MCP server—not Alloy or the inference provider—executes its tools.
+
+```mermaid
+flowchart LR
+    subgraph local[Local MCP execution]
+        C[Harness on node] -->|node.MCP: local Alloy URL + token| G[Alloy MCP gateway]
+        C -->|inference through Alloy| P[Alloy provider gateway]
+    end
+    G --> U[Upstream MCP server executes tools]
+    P --> I[Inference provider]
+
+    subgraph hosted[Hosted MCP execution]
+        H[Hosted inference API] -->|node.PublicMCP: HTTPS URL + same token| T[Alloy MCP tunnel]
+        H -->|inference through Alloy| A[Alloy API provider gateway]
+    end
+    T --> U
+    A --> J[Inference provider]
+```
+
 The access check is **not** an upstream probe, protocol initialization, readiness/liveness assertion, or capability catalog. It reveals no upstream credential. Existing applications, harnesses, and agent UIs may instead use their native MCP settings with the supplied URL and Alloy bearer token; no node session or Alloy tool invocation API is required. Clients must support custom bearer authentication; browser-origin requests and OAuth-only client onboarding are not supported.
 
 ### Protocol and session behavior
@@ -159,6 +180,14 @@ Grant expiry/revocation is rechecked on **every new HTTP exchange**, even within
 Tests exercise the official Go MCP SDK end-to-end with JSON and SSE responses against stateless upstreams, stateful protocol `2025-11-25`, and explicit protocol `2026-07-28`: initialization/discovery, native tools/calls, prompts, resources, dynamic tool catalogs, and revocation. A native URL-elicitation request/decline also exercises bidirectional traffic with the stateful protocol; no external browser is opened. Transport tests exercise session ownership/deletion/expiry, opaque extension forwarding, streaming/cancellation, admission limits, and credential/header/trailer separation. This does not establish universal harness compatibility or validate every sampling, elicitation, task, or resumption workflow.
 
 **Not implemented:** server-local stdio process ownership/bridging, local stdio helpers for clients, legacy HTTP+SSE transport, browser/CORS access, downstream OAuth discovery/authorization, automatic tool configuration, an administrative Alloy MCP server, or a common capability registry/discovery API. These require separate explicit slices; the old tools-only prototype is not the public gateway.
+
+### Explicit HTTPS exposure
+
+`srv.EnableTunnel(ngrok.Open)` from `alloy/tunnel/ngrok` opts into publishing native MCP access checks and HTTP routes. It must be configured before `Run` (not during an active login), performs no I/O at configuration time, and requires at least one registered MCP connection at startup. Normal credential preflight still runs before listeners or the tunnel are opened. The installed ngrok CLI and its account configuration are operator-owned.
+
+`Ready()` and `Addr()` retain local-listener meanings. `TunnelReady()` closes after a valid HTTPS origin is announced; also observe `Run`'s result/context for startup failure. `TunnelURL()` retains that origin after shutdown, not ongoing liveness; `PublicMCPURL(name)` returns a registered connection's complete native endpoint. Public endpoints require an explicitly granted Alloy bearer credential. `node.MCP` continues returning local settings. `node.PublicMCP(ctx, name)` discovers the published HTTPS endpoint through an authenticated grant check and returns it with the node's existing Alloy token. It fails if no tunnel is ready and does not create a narrowed token.
+
+The ingress excludes provider routes, health, and node sessions. Startup failure or unexpected tunnel exit stops both transports; cancellation closes active tunnel exchanges and reaps the owned process. No implicit installation, login, public token issuance, per-tool filtering, or remote node enrollment is added. TLS terminates at the tunnel provider, which can observe traffic; upstream credentials remain on Alloy's outgoing upstream hop. See [the tunnel guide](../tunnel/README.md) for provider contracts, examples, and hosted-model compatibility limits.
 
 ### Upstream MCP OAuth
 
@@ -186,12 +215,12 @@ This is a configuration-and-launch direction, not a commitment for Alloy to supe
 
 For Pi, Codex, and Claude Code, the current direction is to configure the harness on the node with Alloy-provided provider, MCP, and other applicable resource settings, so users can operate the harness in its normal environment. This is not yet a claim that each supports remote pairing or that every resource/configuration option is compatible. Assess each harness's supported configuration, authentication, remote/session model, and ability to restrict resource access before defining an adapter or promising support. Local harness tools and workspace access remain local to the machine running the harness unless an explicit, separately authorized mechanism is designed.
 
-| Harness | Proposal to assess | Current status |
-| --- | --- | --- |
-| OpenCode | Alloy-provisioned configuration and launch details for a server instance; remote local terminal/GUI clients pair with it. | Not implemented or validated; per-paired-client resource restrictions are open. |
-| Pi | Configure its provider/MCP and other resource settings on the node; user operates Pi normally there. | Not implemented or validated; remote sharing model is open. |
-| Codex | Configure Alloy resources for the node-side harness where its supported interfaces permit. | Not implemented or validated; SDK/CLI/app modes and compatibility need separate investigation. |
-| Claude Code | Configure Alloy resources for the node-side harness where its supported interfaces permit. | Not implemented or validated; supported configuration and remote access need separate investigation. |
+| Harness     | Proposal to assess                                                                                                        | Current status                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| OpenCode    | Alloy-provisioned configuration and launch details for a server instance; remote local terminal/GUI clients pair with it. | Not implemented or validated; per-paired-client resource restrictions are open.                      |
+| Pi          | Configure its provider/MCP and other resource settings on the node; user operates Pi normally there.                      | Not implemented or validated; remote sharing model is open.                                          |
+| Codex       | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Not implemented or validated; SDK/CLI/app modes and compatibility need separate investigation.       |
+| Claude Code | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Not implemented or validated; supported configuration and remote access need separate investigation. |
 
 OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. Its endpoint/key configuration knobs make Alloy gateway wiring a candidate, not a validated Alloy integration. The experimental Codex prototype is not evidence of current public SDK compatibility. Before claiming Codex support, verify selected endpoint/authentication instead of ambient login, HTTP Responses transport instead of unsupported upgrades, model/account entitlement, request size, and stream deadlines.
 

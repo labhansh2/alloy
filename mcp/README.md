@@ -65,6 +65,10 @@ Grant `"notes-work"` separately with `server.Client.MCP`. Run `srv.Login(ctx, se
 
 The [alpha example](../examples/alpha/README.md#notion-hosted-mcp) configures Notion using this same API. Its `NOTION_MCP_TOKEN` override must be a dedicated MCP token, not an ordinary Notion integration token. See the [SDK contract](../docs/sdk.md#upstream-mcp-oauth) for credential and trust boundaries.
 
+## Public HTTPS access
+
+The server can explicitly enable an [MCP-only tunnel](../tunnel/README.md) with `srv.EnableTunnel(ngrok.Open)`. Native remote clients use the printed HTTPS MCP endpoint and an Alloy bearer credential; upstream credentials stay server-side. Provider and node-session routes are not exposed. This changes reachability, not connection-wide grants or tool permissions. Default startup and `node.MCP` remain local. A bound node uses `node.PublicMCP(ctx, name)` to discover a ready public endpoint and reuse its existing Alloy token; it fails if tunneling is unavailable and does not narrow that credential's grants.
+
 ## Native Go client
 
 With a configured `*node.Node` and caller context, no `n.Run()` is needed:

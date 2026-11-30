@@ -83,7 +83,20 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.URL.Path == mcpwire.AccessPath(name) {
+		w.Header().Set("Cache-Control", "no-store")
+
+		if r.URL.Query().Get("public") == "true" {
+			endpoint, err := s.PublicMCPURL(name)
+			if err != nil {
+				http.Error(w, "MCP tunnel is not ready; enable a tunnel on the server", http.StatusServiceUnavailable)
+				return
+			}
+
+			w.Header().Set(mcpwire.EndpointHeader, endpoint)
+		}
+
 		w.WriteHeader(http.StatusNoContent)
+
 		return
 	}
 
