@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"alloy/credentials"
+	"alloy/examples/alpha/internal/eventdemo"
 	"alloy/mcp"
 	"alloy/provider"
 	"alloy/provider/openai"
@@ -40,6 +41,7 @@ func run() error {
 	defer stop()
 
 	srv := server.New()
+
 	if err := srv.AddProvider("openai", openai.Provider()); err != nil {
 		return err
 	}
@@ -116,5 +118,33 @@ func run() error {
 		}
 	}
 
+	if err := addEventClients(srv); err != nil {
+		return err
+	}
+
 	return srv.Run(ctx)
+}
+
+func addEventClients(srv *server.Server) error {
+	if path := os.Getenv("ALLOY_EVENT_STORE_PATH"); path != "" {
+		if err := srv.SetEventStorePath(path); err != nil {
+			return err
+		}
+	}
+
+	if token := os.Getenv("ALLOY_EVENT_PUBLISHER_TOKEN"); token != "" {
+		if err := srv.AddClient("event-publisher-node", server.Client{
+			Token: token, Events: server.EventGrants{Publish: []string{eventdemo.Subject}},
+		}); err != nil {
+			return err
+		}
+	}
+
+	if token := os.Getenv("ALLOY_EVENT_SUBSCRIBER_TOKEN"); token != "" {
+		return srv.AddClient("event-subscriber-node", server.Client{
+			Token: token, Events: server.EventGrants{Subscribe: []string{eventdemo.Subject}},
+		})
+	}
+
+	return nil
 }
