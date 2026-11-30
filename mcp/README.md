@@ -29,32 +29,41 @@ return srv.Run(ctx)
 
 The URL is an operator-selected endpoint, not a requirement to host your own server. It can point to a Vercel deployment, another existing HTTPS MCP server, or an explicitly configured literal-loopback HTTP service. Alloy hosts the gateway endpoint only; the upstream's operator still owns its deployment and process. No source code, tool wrappers, or server launch configuration is required to forward to a remote endpoint.
 
-The upstream token must be supported by that service; Alloy does not copy another application's login. `Auth` may instead be custom concurrent-safe code with service-specific refresh. Optional `CheckAuth` checks setup at startup; optional `Login(ctx, mcp.LoginOptions)` participates in explicit `srv.Login`, never ordinary requests. The gateway does not invent an OAuth flow for arbitrary services. Explicitly unauthenticated upstreams require a no-op callback. Do not store real tokens in source or command arguments.
+The upstream token must be supported by that service; Alloy does not copy another application's login. `Auth` may instead be custom concurrent-safe code with service-specific refresh. Optional `CheckAuth` checks setup at startup; optional `Login(ctx, mcp.LoginOptions)` participates in explicit `srv.Login`, never ordinary requests. Use the SDK’s OAuth configuration below for supported upstream OAuth servers. Explicitly unauthenticated upstreams require a no-op callback. Do not store real tokens in source or command arguments.
 
 Registration and grants are separate. A grant covers the **entire connection, including tools/features added later**, not just selected tools. Provider grants and MCP grants are independent.
 
-## Notion's hosted MCP
+## Register an OAuth-protected MCP endpoint
 
-The first-party `alloy/mcp/notion` integration configures `https://mcp.notion.com/mcp`, explicit browser OAuth, and server-side refresh. Provide an explicit encrypted credential namespace:
+Use the same gateway registration for OAuth. The SDK owns OAuth login, storage, and refresh; the application supplies settings, not protocol code:
 
 ```go
-// Imports: "alloy/credentials", "alloy/mcp/notion".
+// Imports: "alloy/credentials", "alloy/mcp".
 store, err := credentials.NewStore(credentials.Namespace{
-    Server: "home", Integration: "mcp.notion", Account: "work",
+    Server: "home", Integration: "mcp.oauth.notes", Account: "work",
 })
 if err != nil {
     return err
 }
-if err := srv.AddMCP("notion-work", notion.MCP(store)); err != nil {
+config, err := mcp.OAuth(mcp.OAuthConfig{
+    URL:   "https://mcp.example.com/tools",
+    Store: store,
+})
+if err != nil {
+    return err
+}
+if err := srv.AddMCP("notes-work", config); err != nil {
     return err
 }
 ```
 
-Grant `"notion-work"` separately with `server.Client.MCP`. Explicit `srv.Login(ctx, server.LoginOptions{Method: "browser"})` includes registered MCP login callbacks as well as providers. Notion reuses saved credentials when valid, otherwise prints/opens a browser authorization link. Normal startup and downstream requests cannot initiate browser login. OS-keyring-backed storage has no plaintext fallback; registration and rotating tokens remain server-side. Distinct server/account namespaces keep named connections separate, but are configuration labels rather than authenticated server identities.
+Grant `"notes-work"` separately with `server.Client.MCP`. Run `srv.Login(ctx, server.LoginOptions{Method: "browser"})` explicitly before startup to authorize; regular startup and requests reuse or refresh saved credentials without opening a browser. Use a separate store record for each resource and account.
 
-`NOTION_MCP_TOKEN` is an optional server-only alternative and takes precedence over saved OAuth. It must be a dedicated MCP token supported by the workspace's plan, **not an ordinary Notion integration token**. See [Notion's official requirements](https://developers.notion.com/guides/mcp/get-started-with-mcp). Environment-token setup checks syntax only; remote validity is established by actual requests.
+- **Discovery:** Alloy reads path-based protected-resource metadata and verifies the resource URL. Set `ResourceMetadataURL` if metadata lives elsewhere on that origin. A single same-origin advertised issuer needs no extra configuration. For an external or ambiguous issuer, explicitly set `Issuer` to the approved advertised URL.
+- **Public clients:** Alloy can register a public client dynamically when the issuer supports it. Alternatively, set `ClientID` and the exact registered `RedirectURL`, for example `http://127.0.0.1:8765/oauth/callback`. Authorization requires advertised S256 PKCE. Confidential clients, client-ID metadata documents, and arbitrary discovery redirects are outside this flow.
+- **Upstream policy:** Set `Scopes` when required. Optional `TokenEnv` names a server-only bearer override. Optional `IntrospectionURL` is an explicit-login status check for issuers that support public-client introspection. `IdentityFields` can pin upstream-supplied string fields on reauthorization; this is not OIDC identity verification.
 
-The [alpha server/node](../examples/alpha/README.md) demonstrates complete registration, `-login`, grants, and native discovery. The [SDK specification](../docs/sdk.md#notion-upstream-authentication) documents registration reuse, identity checks, refresh, and failure boundaries. No Notion process is hosted by Alloy, and this upstream login is not downstream OAuth authentication to Alloy.
+The [alpha example](../examples/alpha/README.md#notion-hosted-mcp) configures Notion using this same API. Its `NOTION_MCP_TOKEN` override must be a dedicated MCP token, not an ordinary Notion integration token. See the [SDK contract](../docs/sdk.md#upstream-mcp-oauth) for credential and trust boundaries.
 
 ## Native Go client
 
