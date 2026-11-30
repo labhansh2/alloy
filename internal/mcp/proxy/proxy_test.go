@@ -1,4 +1,4 @@
-package mcpproxy
+package proxy
 
 import (
 	"context"
@@ -10,17 +10,15 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"alloy/mcp"
 )
 
-func gateway(t *testing.T, handler http.HandlerFunc, configure func(*mcp.Config)) *Gateway {
+func gateway(t *testing.T, handler http.HandlerFunc, configure func(*Config)) *Gateway {
 	t.Helper()
 
 	upstream := httptest.NewServer(handler)
 	t.Cleanup(upstream.Close)
 
-	config := mcp.Config{URL: upstream.URL + "/native", Auth: func(r *http.Request) error {
+	config := Config{URL: upstream.URL + "/native", Auth: func(r *http.Request) error {
 		r.Header.Set("Authorization", "Bearer upstream")
 		return nil
 	}}
@@ -144,7 +142,7 @@ func TestSessionLimitsExpiryAndInvalidation(t *testing.T) {
 		}
 
 		w.Header().Set(sessionHeader, "upstream")
-	}, func(c *mcp.Config) { c.MaxSessions = 1 })
+	}, func(c *Config) { c.MaxSessions = 1 })
 
 	id := exchange(g, "alice", "POST", "", "").Header().Get(sessionHeader)
 	if w := exchange(g, "bob", "POST", "", ""); w.Code != 503 {
@@ -193,7 +191,7 @@ func TestTransportLimitsAndSanitizedFailures(t *testing.T) {
 
 	var calls atomic.Int32
 
-	g := gateway(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) }, func(c *mcp.Config) { c.MaxRequestBytes = 4 })
+	g := gateway(t, func(http.ResponseWriter, *http.Request) { calls.Add(1) }, func(c *Config) { c.MaxRequestBytes = 4 })
 	if w := exchange(g, "alice", "POST", "", "12345"); w.Code != 413 {
 		t.Fatal("body bound missing")
 	}
@@ -234,7 +232,7 @@ func TestStreamingConcurrencyAndCancellation(t *testing.T) {
 		w.(http.Flusher).Flush()
 		close(started)
 		<-r.Context().Done()
-	}, func(c *mcp.Config) { c.MaxConcurrentRequests = 1 })
+	}, func(c *Config) { c.MaxConcurrentRequests = 1 })
 
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.ServeHTTP(w, r, "alice") }))
 	defer local.Close()
@@ -272,20 +270,20 @@ func TestStreamingConcurrencyAndCancellation(t *testing.T) {
 
 func TestConfigValidation(t *testing.T) {
 	for _, target := range []string{"", "http://example.com/mcp", "https://user:password@example.com/mcp", "https://example.com/mcp?key=secret", "https://example.com/mcp#fragment", "https://example.com/../mcp", "https://example.com/%252e/mcp"} {
-		if _, err := New(mcp.Config{URL: target, Auth: func(*http.Request) error { return nil }}); err == nil {
+		if _, err := New(Config{URL: target, Auth: func(*http.Request) error { return nil }}); err == nil {
 			t.Errorf("invalid URL accepted: %s", target)
 		}
 	}
 
-	if _, err := New(mcp.Config{URL: "https://example.com/mcp"}); err == nil {
+	if _, err := New(Config{URL: "https://example.com/mcp"}); err == nil {
 		t.Fatal("implicit unauthenticated upstream accepted")
 	}
 
-	for _, configure := range []func(*mcp.Config){
-		func(c *mcp.Config) { c.Timeout = -1 }, func(c *mcp.Config) { c.MaxRequestBytes = -1 },
-		func(c *mcp.Config) { c.MaxConcurrentRequests = -1 }, func(c *mcp.Config) { c.MaxSessions = -1 }, func(c *mcp.Config) { c.SessionTTL = -1 },
+	for _, configure := range []func(*Config){
+		func(c *Config) { c.Timeout = -1 }, func(c *Config) { c.MaxRequestBytes = -1 },
+		func(c *Config) { c.MaxConcurrentRequests = -1 }, func(c *Config) { c.MaxSessions = -1 }, func(c *Config) { c.SessionTTL = -1 },
 	} {
-		config := mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }}
+		config := Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }}
 		configure(&config)
 
 		if _, err := New(config); err == nil {
@@ -349,7 +347,7 @@ func TestNativeNonRedirectStatusAndTimeout(t *testing.T) {
 	g = gateway(t, func(_ http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
-	}, func(c *mcp.Config) { c.Timeout = 20 * time.Millisecond })
+	}, func(c *Config) { c.Timeout = 20 * time.Millisecond })
 	if w := exchange(g, "alice", "POST", "", ""); w.Code != 502 {
 		t.Fatal("request deadline not enforced")
 	}

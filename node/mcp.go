@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"alloy/internal/mcpwire"
+	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
 	"alloy/mcp"
 )

@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"alloy/internal/mcpproxy"
-	"alloy/internal/mcpwire"
+	mcpproxy "alloy/internal/mcp/proxy"
+	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
-	"alloy/internal/providerproxy"
-	"alloy/internal/providerwire"
+	providerproxy "alloy/internal/provider/proxy"
+	providerwire "alloy/internal/provider/wire"
 )
 
 // ErrAlreadyRun means Run has already been called on this instance.

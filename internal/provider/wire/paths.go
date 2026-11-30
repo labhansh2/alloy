@@ -1,5 +1,5 @@
-// Package providerwire defines internal native-provider gateway paths.
-package providerwire
+// Package wire defines internal native-provider gateway paths.
+package wire
 
 const Prefix = "/alloy/providers/"
 
