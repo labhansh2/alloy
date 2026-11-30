@@ -9,7 +9,8 @@
 - **Native provider gateway:** OpenAI, Gemini Developer API, and Anthropic integrations configure native Go SDKs. Requests pass through Alloy, which checks provider-wide client grants and applies server-owned upstream authentication. The model runs upstream; application code and tools stay on the node.
 - **Native MCP gateway:** one Streamable HTTP upstream per named connection, connection-wide grants, server-owned authentication, and client-bound session IDs. Existing remote deployments require no Alloy-hosted upstream process. Native clients use tools, prompts, resources, and supported protocol features without Alloy method wrappers. Generic `mcp.OAuth` supplies explicit upstream browser login and managed refresh, with Notion configured in alpha; stdio bridging and downstream OAuth remain unimplemented. See [the compatibility contract](sdk.md#native-mcp-connection-gateway).
 - **Credentials:** operator-provisioned Alloy client tokens are hashed in an in-memory registry, with optional expiry and revocation. Public encrypted local credential-storage primitives exist; OpenAI manages saved credentials, while Google/Anthropic use server environment keys. This is not a general vault service or issuance API.
-- **Not implemented in this slice:** event/job delivery, administrative HTTP APIs, managed runners, remote enrollment/TLS, helpers, scoped key generation/delegation, other-language SDKs, or validated Codex SDK integration.
+- **Durable node events:** Go nodes publish and subscribe over authenticated loopback HTTP. Alloy stores event history and per-subscription delivery state in SQLite; handlers run in the subscribing node. See [the SDK event contract](sdk.md#durable-events-between-go-nodes).
+- **Not implemented in this slice:** remote or browser event delivery, administrative HTTP APIs, managed runners, remote enrollment/TLS, helpers, scoped key generation/delegation, other-language SDKs, or validated Codex SDK integration.
 
 The gateway is a content-visible availability/bandwidth dependency. It buffers bounded request bodies and forwards streamed responses; native API compatibility does not imply every SDK feature works. See [current request flow and limits](sdk.md#provider-access-and-request-path), [server setup](server.md#implemented-first-slice), and [node lifecycle](node.md#implemented-first-slice-standalone-go-node).
 
@@ -130,7 +131,7 @@ The envelope includes protocol version, event ID (UUID/ULID), subject and schema
 
 ## Proposed transport policy
 
-This section preserves an earlier gRPC/protobuf proposal for evaluation, not a selected canonical transport. The current local SDK uses WebSocket for handshake-only sessions and independent HTTP for provider access, without automatic transport selection or reconnection. Broader remote/event transports remain open; prototype work is separate evidence.
+This section preserves an earlier gRPC/protobuf proposal for evaluation, not a selected canonical transport. The current local SDK uses WebSocket for handshake-only sessions and independent HTTP for provider access and node event delivery, without automatic transport selection or reconnection. Broader remote/event transports remain open; prototype work is separate evidence.
 
 Candidate protocol: versioned protobuf messages and gRPC bidirectional streaming over TLS for remote nodes; a Unix-domain socket on supported local systems (and a separately designed Windows local transport). gRPC's streams support flow control and multiplexing, but reconnect, application-level ack, replay, queue limits and auth remain Alloy's responsibility. Connections would originate from remote nodes, so NAT usually needs no inbound node port; server discovery and reachability are still required.
 

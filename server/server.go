@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"alloy/internal/events"
+	"alloy/internal/events/wire"
 	mcpproxy "alloy/internal/mcp/proxy"
 	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
@@ -40,6 +42,8 @@ type Server struct {
 	tunnel      tunnel.Opener
 	tunnelURL   string
 	tunnelReady chan struct{}
+	eventPath   string
+	events      *events.Runtime
 }
 
 // New creates an instance without opening sockets, starting goroutines, reading
@@ -68,7 +72,8 @@ func (s *Server) Ready() <-chan struct{} {
 // ctx is canceled or serving fails. EnableTunnel can additionally publish the
 // MCP-only surface through HTTPS. Cancellation is a normal stop and returns nil.
 // Startup and serving errors are returned to the caller. Run shuts down its
-// listener and joins its serving goroutine before returning.
+// listener, ends pending delivery requests, and closes the event store before
+// returning.
 //
 // The server exposes only explicitly registered native connections to clients
 // with matching grants. Anonymous local sessions remain handshake-only; names
@@ -117,7 +122,20 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("start alloy server: %w", err)
 	}
 
-	return s.serve(ctx, listener)
+	defer listener.Close()
+
+	s.events = events.NewRuntime(s.eventPath)
+	if s.eventPath != "" {
+		if _, err := s.events.OpenStore(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+
+			return err
+		}
+	}
+
+	return errors.Join(s.serve(ctx, listener), s.events.Close())
 }
 
 func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
@@ -127,6 +145,10 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	defer sessions.Close()
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+wire.PublishPath, s.publishEvent)
+	mux.HandleFunc("POST "+wire.SubscribePath, s.subscribeEvent)
+	mux.HandleFunc("POST "+wire.ClaimPath, s.claimEvent)
+	mux.HandleFunc("POST "+wire.FinishPath, s.finishEvent)
 	mux.Handle("GET "+nodesession.Path, sessions)
 	mux.HandleFunc("GET "+providerwire.Prefix+"{provider}", s.providerHandler)
 	mux.HandleFunc(providerwire.Prefix+"{provider}/http/{path...}", s.providerHandler)
@@ -137,6 +159,14 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 
+	// A canceled node poll can leave a speculative dial connected without
+	// sending a request. Close those sockets on shutdown; let active HTTP
+	// exchanges drain normally.
+	var connectionsMu sync.Mutex
+
+	newConnections := make(map[net.Conn]struct{})
+	stopping := false
+
 	httpServer := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -145,8 +175,32 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 		BaseContext: func(net.Listener) context.Context {
 			return ctx
 		},
+		ConnState: func(conn net.Conn, state http.ConnState) {
+			connectionsMu.Lock()
+			defer connectionsMu.Unlock()
+
+			switch {
+			case state != http.StateNew:
+				delete(newConnections, conn)
+			case stopping:
+				_ = conn.Close()
+			default:
+				newConnections[conn] = struct{}{}
+			}
+		},
 	}
 	defer httpServer.Close()
+
+	httpServer.RegisterOnShutdown(func() {
+		connectionsMu.Lock()
+		defer connectionsMu.Unlock()
+
+		stopping = true
+
+		for conn := range newConnections {
+			_ = conn.Close()
+		}
+	})
 
 	done := make(chan error, 1)
 

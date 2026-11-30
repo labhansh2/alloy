@@ -25,7 +25,7 @@ return n.Run(ctx)
 
 `New` validates configuration without connecting or installing anything. `Run(ctx)` makes an outbound connection, completes a versioned handshake, and waits until cancellation or disconnection. Canceling the caller's context stops normally; connection/handshake failures and server disconnection return errors. Each instance runs once, with no automatic reconnect. `Ready()` closes after a successful handshake, remains closed after disconnection, and never closes on startup failure; callers waiting on it must also observe the run result or their context.
 
-The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports only HTTP URLs with a literal loopback IP and explicit port; it rejects remote hosts, redirects, proxies from environment configuration, and browser-origin sessions. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. There are no events, application handlers, or durable node registration yet; remote connections require a separate secure design.
+The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports only HTTP URLs with a literal loopback IP and explicit port; it rejects remote hosts, redirects, proxies from environment configuration, and browser-origin sessions. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. The handshake does not carry events; the event SDK uses separate HTTP requests. Remote connections require a separate secure design.
 
 ### Use a registered MCP connection
 
@@ -61,6 +61,39 @@ For now, users prepare dependencies and launch each node with their normal tools
 
 Alloy-managed entry points, environment preparation, and supervision remain long-term goals, not requirements for a self-managed node. A future runner should install or execute only explicitly approved projects.
 
+## Publish and subscribe to events
+
+Events let independently running nodes communicate through Alloy. A watcher can publish a request, a plain Go worker can act on it, and another node can subscribe to the result. The node makes outbound requests to Alloy; it does not need a listening port.
+
+With publish permission for `dreamer.requested.v1`, a watcher can send:
+
+```go
+id, err := watcher.Publish(ctx, "dreamer.requested.v1", map[string]string{
+    "source": "notion",
+})
+```
+
+In the worker application, the authenticated node subscribes to requests and can publish results if granted that subject:
+
+```go
+sub, err := dreamer.Subscribe(ctx, "worker", "dreamer.requested.v1")
+if err != nil {
+    return err
+}
+
+return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
+    // Use event.Payload, and use event.ID to deduplicate side effects.
+    _, err := dreamer.Publish(ctx, "dreamer.completed.v1", map[string]string{
+        "request": event.ID,
+    })
+    return err
+})
+```
+
+Start the subscription once before publishing requests that must reach it. Alloy retains subsequent requests while the worker is offline and acknowledges only after the worker reports success. A node that's part of another application keeps that application's lifecycle. Payloads use JSON; use a shared Go type or a documented payload contract and a versioned subject. Neither node needs the handshake-only `n.Run`.
+
+See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes).
+
 ## Longer-term authoring patterns
 
 For a standalone handler-based node, one possible design is:
@@ -68,7 +101,7 @@ For a standalone handler-based node, one possible design is:
 - The user writes ordinary functions and registers them with the Alloy SDK.
 - A small `main` entry point starts the node runtime.
 - The running node connects to the server through the Alloy protocol; the server does **not** instantiate a Python class or TypeScript object directly.
-- For trusted Go code compiled into the server, Alloy can provide an optional in-process adapter using the same handler contract.
+- A future in-process adapter for trusted Go code can use the same contract as a standalone SDK node.
 
 This gives each language an idiomatic API without making Alloy’s architecture depend on one language’s object model.
 
@@ -226,7 +259,7 @@ Server ◄── resource request ── Node SDK
 
 That works well for remote machines behind NAT and avoids assigning and securing a port per node. The node’s logical endpoint is its **registered handlers and capabilities**, not a network address.
 
-The longer-term SDK should take care of connection authentication, supported reconnect behavior, dispatch, and acknowledgements. These are not implemented by the first handshake-only slice. If retries and durable work are introduced, define the subscription policy explicitly and acknowledge success only after the handler returns successfully; handlers still need to tolerate retries and duplicates. An open session alone supplies no delivery or recovery guarantee.
+The implemented event SDK uses authenticated HTTP requests and explicit delivery acknowledgements, independently of the handshake-only session. Longer-term transports and managed reconnect remain open. An open session alone supplies no delivery or recovery guarantee.
 
 ### Lifecycle without forcing classes
 

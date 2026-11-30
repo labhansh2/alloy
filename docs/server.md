@@ -24,7 +24,7 @@ err := srv.Run(ctx)
 
 Run the OpenAI example with `go run ./examples/alpha/server` after the authentication setup below. No Alloy CLI, mux, or protocol setup is needed in user code. `New` has no external side effects; `Run` checks managed provider auth before opening an available loopback port, reports its URL, and owns shutdown. It never starts browser login implicitly. Cancel the context to stop. Each instance runs once, even on startup failure; create another instance to retry. Optional `Ready()` and `Addr()` expose startup completion and the bound address.
 
-The server also supports local [node sessions](node.md#implemented-first-slice-standalone-go-node) and the provider connections below. Anonymous sessions remain handshake-only; names alone grant no capabilities. There is no event transport, administrative endpoint, persistent identity/state, or protocol selection. It does not yet replace the richer prototype server. The example prints its bound URL so a separately launched node can connect.
+The server also supports local [node sessions](node.md#implemented-first-slice-standalone-go-node) and the provider connections below. Anonymous sessions remain handshake-only; names alone grant no capabilities. Authenticated Go nodes can use [durable event delivery](sdk.md#durable-events-between-go-nodes). The server owns event storage and dispatch; node code publishes, subscribes, and handles events. There is no remote event transport, administrative endpoint, persistent client registry, or protocol selection. It does not yet replace the richer prototype server. The example prints its bound URL so a separately launched node can connect.
 
 ## Implemented provider connections
 
