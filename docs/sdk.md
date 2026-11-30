@@ -39,7 +39,18 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 
 `Ready()` closes once the listener is bound and serving is starting. It never closes on startup failure and stays closed after shutdown; observe the run result or context as well. `Addr()` is empty before binding and retains the last bound address afterward, so neither accessor is a continuing health check.
 
-The default local listener exposes a health check, node sessions, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish MCP routes through a separate loopback ingress; it never publishes the entire local listener. There are no administrative HTTP endpoints, durable client registry, event transport, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; distribute the URL returned by connection settings to native tools.
+The default local listener exposes a health check, node sessions, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish MCP routes through a separate loopback ingress; it never publishes the entire local listener. There are no administrative HTTP endpoints, durable client registry, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; distribute the URL returned by connection settings to native tools.
+
+## Durable events between Go nodes
+
+A node publishes and subscribes through the SDK. The Alloy server authenticates each operation, stores accepted events and matching deliveries, and dispatches pending work to listening nodes. The routes are built into the loopback listener. Server authors grant access through `server.Client.Events.Publish` and `server.Client.Events.Subscribe`, each a list of exact subjects; no event feature registration is required. Anonymous nodes, browser-origin requests, and the MCP tunnel cannot access this protocol.
+
+- **Publish:** `n.Publish(ctx, subject, payload)` returns an event ID after Alloy commits the JSON event and each matching delivery together. Payloads are limited to 512 KiB after encoding. The sender ID comes from the authenticated client binding, not the node's display name. Publishing with the handler context on the same node carries correlation and causation metadata.
+- **Subscribe:** `n.Subscribe(ctx, name, subject)` creates or reopens a durable subscription under the authenticated client name. Use stable names across restarts and token rotations. A subscription's subject cannot be changed in place. Events published before creation stay in history without becoming part of its backlog. Events published after creation are held even while the subscriber is offline.
+- **Listen:** `subscription.Run(ctx, handler)` uses long-polling HTTP under the hood and runs the Go function in the node's process. It is independent of `Node.Run`. The application owns cancellation and reconnects or reports errors when `subscription.Run` returns. Alloy issues at most one active five-minute lease per subscription. Success acknowledges the delivery; errors or panics retry after one second and then two seconds, with the third failure retained in the store. Lost leases are eligible for redelivery after expiry or server restart. The same event ID can be delivered more than once; publishing a follow-up and acknowledging the input are separate operations.
+- **Server activity:** the database keeps event history, including payloads and events without subscribers, separately from the current status and attempt count for each delivery. There is no automatic pruning. Keep secrets out of payloads.
+
+The database defaults to `alloy/events/events.sqlite` under the OS user config directory and opens on first use. `srv.SetEventStorePath(path)` before `Run` selects an alternative database and opens it at startup. Use a local filesystem and one running server per database. See [the Go node workflow](node.md#publish-and-subscribe-to-events) for the node-side API. Embedded transport adapters, SSE, typed schema discovery, and managed execution remain proposals.
 
 ## Node configuration and optional session
 
@@ -232,6 +243,6 @@ Generic harness composition remains [proposed design](server.md#harness-options-
 
 ## Explicitly outside the current product slice
 
-Interactive `alloy key-gen`, server-issued workload credentials, delegation policies, persistent machine identities, SSH provisioning, helpers, remote enrollment/TLS, OIDC workload exchange, general capability registries/resource APIs, event delivery, managed execution, and other-language SDKs are not implemented here. Existing credential storage is a local building block, not an administrative vault service or client-token issuance system.
+Interactive `alloy key-gen`, server-issued workload credentials, delegation policies, persistent machine identities, SSH provisioning, helpers, remote enrollment/TLS, OIDC workload exchange, general capability registries/resource APIs, remote or browser event delivery, managed execution, and other-language SDKs are not implemented here. Existing credential storage is a local building block, not an administrative vault service or client-token issuance system.
 
 See [proposed key issuance](security.md#proposed-interactive-key-issuance-and-delegation) and [proposed SSH-assisted enrollment](runtime.md#proposed-ssh-assisted-helper-enrollment) for the selected direction and remaining open details.

@@ -6,8 +6,37 @@ Small programs using the public Go SDK and the root Go module:
 - `node/main.go`: list Notion's native MCP tools through Alloy, then stream one native OpenAI Responses call using `gpt-6-luna`.
 - `mcp-call-codex-node/`: Alloy-backed ChatGPT-plan inference, with the Codex SDK handling local Notion MCP calls.
 - `mcp-call-api-node/`: API-key inference through Alloy; OpenAI handles hosted MCP calls through Alloy's HTTPS tunnel. Both examples use `gpt-6-luna`.
+- `event-publisher-node/`: publish one typed JSON event, print its event ID, and exit.
+- `event-subscriber-node/`: listen on a durable subscription and print each received message.
 
-The server exposes `-login` and an opt-in `-tunnel`; the nodes expose only `-server`. Provider, MCP endpoint, prompts, model, and client names are fixed in source. Credentials are not hardcoded. Both MCP-call examples request reads only and may send retrieved content to OpenAI. Their connection-wide grants are not enforced read-only/tool/page restrictions. The minimal node only lists tool names and does not send Notion content to OpenAI.
+The server supports `-login` and `-tunnel`. Nodes use `-server` to select the local server. Provider, MCP endpoint, prompts, model, and client names are fixed in source. Credentials are not hardcoded. Both MCP-call examples request reads only and may send retrieved content to OpenAI. Their connection-wide grants are not enforced read-only/tool/page restrictions. The minimal node only lists tool names and does not send Notion content to OpenAI.
+
+## Run the durable event demo
+
+The event nodes use the same alpha server as the provider and MCP nodes. Complete the [server authentication setup](#authenticate-the-server) first; the event nodes themselves need only Alloy tokens. Generate two distinct Alloy tokens (for example, run `openssl rand -hex 32` twice). Use the `.env.example` files as templates: set `ALLOY_EVENT_PUBLISHER_TOKEN` and `ALLOY_EVENT_SUBSCRIBER_TOKEN` in `server/.env`, and put the matching token in each event node's own `.env` as `ALLOY_CLIENT_TOKEN`.
+
+Start the server (add `-tunnel` if you're also running the hosted MCP node):
+
+```sh
+cd examples/alpha/server
+go run .
+```
+
+The example server grants publish and subscribe access separately to the shared subject `alpha.message.v1`. In a second terminal, start the subscriber first so that Alloy creates its durable `inbox` subscription:
+
+```sh
+cd examples/alpha/event-subscriber-node
+go run . -server http://127.0.0.1:PORT
+```
+
+Wait for `Listening on alpha.message.v1`. In a third terminal, publish a message using the same server address:
+
+```sh
+cd examples/alpha/event-publisher-node
+go run . -server http://127.0.0.1:PORT -message "hello from another node"
+```
+
+The publisher prints the accepted event ID and exits; the subscriber prints the same ID, the authenticated publisher name, and the message. To see offline delivery, stop the subscriber with Ctrl-C, publish another message, then restart the subscriber with the same token. You can also restart Alloy before reconnecting the subscriber: use the same SQLite file and the new server address. Set `ALLOY_EVENT_STORE_PATH` in the server environment if you want a separate demo database. Events published before the first subscription aren't replayed.
 
 ## Configure the client token
 
