@@ -408,6 +408,12 @@ SDK-based server construction is part of the intended user journey, not merely a
 
 A stock executable loading declarative setup remains an optional convenience over the same runtime and authorization checks, not a selected default. Source files are not running server identities. Launch, status, and instance-selection sketches belong in [CLI](cli.md#proposed-server-and-node-workflows); process lifetime and supervision belong in [runtime](runtime.md#background-server-and-helper-processes). Existing prototype commands remain demonstrations rather than the proposed server interface.
 
+## Explicit public MCP tunnel
+
+The server can opt into native MCP reachability through `srv.EnableTunnel(ngrok.Open)` with `alloy/tunnel/ngrok`. The alpha server exposes `-tunnel` for this purpose. Ngrok is installed/configured separately; the SDK owns only the process it starts. Default startup remains local, and explicit login never starts a tunnel.
+
+Only MCP routes are mounted on the tunnel's separate loopback ingress. `Ready()` reports the original local listener; `TunnelReady()` and `TunnelURL()` report the published HTTPS origin, and `PublicMCPURL(name)` returns a registered connection's exact endpoint. Existing authentication/grants are unchanged. A failed tunnel shuts down the server, and server cancellation closes the tunnel and joins its process. Hosted consumers must be given an Alloy client credential, not the upstream credential. This does not implement remote `Node.Run`, tool-level restrictions, or arbitrary directory/application tunnels. See [configuration and lifecycle](../tunnel/README.md).
+
 ## Interactive authentication during server setup
 
 OpenAI and Notion implement explicit login through `srv.Login`; the alpha server selects setup for both with `-login`, as described above. Registered MCPs can supply typed login/check callbacks, and named failures are collected rather than stopping at the first missing credential. Connections without a login callback use their check callback to surface key/setup guidance. Other compatible MCP services can use `mcp.OAuth` with their endpoint and issuer/client settings. Remote browser callbacks remain future work.

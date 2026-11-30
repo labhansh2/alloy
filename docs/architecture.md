@@ -4,7 +4,7 @@
 
 ## Current implementation
 
-- **Local Go server:** code-first setup, a loopback listener, provider/MCP/client registration, upstream authentication preflight, explicit provider login, and shutdown/readiness APIs.
+- **Local Go server:** code-first setup, a loopback listener, provider/MCP/client registration, upstream authentication preflight, explicit provider login, and shutdown/readiness APIs. Optional MCP-only HTTPS publication uses a separate ingress and an explicitly enabled tunnel; provider routes and node sessions remain local. See [tunnel boundaries](../tunnel/README.md).
 - **Go nodes:** ordinary programs with optional handshake-only WebSocket sessions. Provider/MCP access uses independent authenticated HTTP requests and needs no persistent node session.
 - **Native provider gateway:** OpenAI, Gemini Developer API, and Anthropic integrations configure native Go SDKs. Requests pass through Alloy, which checks provider-wide client grants and applies server-owned upstream authentication. The model runs upstream; application code and tools stay on the node.
 - **Native MCP gateway:** one Streamable HTTP upstream per named connection, connection-wide grants, server-owned authentication, and client-bound session IDs. Existing remote deployments require no Alloy-hosted upstream process. Native clients use tools, prompts, resources, and supported protocol features without Alloy method wrappers. Generic `mcp.OAuth` supplies explicit upstream browser login and managed refresh, with Notion configured in alpha; stdio bridging and downstream OAuth remain unimplemented. See [the compatibility contract](sdk.md#native-mcp-connection-gateway).
