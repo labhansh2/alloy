@@ -2,13 +2,10 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
-	"strings"
-	"time"
 
 	"alloy/internal/nodesession"
 	providerproxy "alloy/internal/provider/proxy"
@@ -16,33 +13,6 @@ import (
 	"alloy/mcp"
 	"alloy/provider"
 )
-
-// Client binds a protected Alloy token to explicit native connection grants.
-// The token must contain at least 32 non-whitespace ASCII characters; generate
-// it randomly and pass it through protected configuration, never command args.
-type Client struct {
-	Token     string `json:"-"`
-	Providers []string
-	// MCP grants connection-wide access, including future upstream features.
-	MCP []string
-	// A zero expiry lasts until revocation or process exit.
-	ExpiresAt time.Time
-}
-
-func (c Client) String() string {
-	return "server.Client{credentials:redacted}"
-}
-
-func (c Client) GoString() string {
-	return c.String()
-}
-
-type clientBinding struct {
-	name      string
-	providers map[string]bool
-	mcp       map[string]bool
-	expiresAt time.Time
-}
 
 type providerSetup struct {
 	check func(context.Context) error
@@ -200,108 +170,6 @@ func (s *Server) CheckAuth(ctx context.Context) error {
 	}
 
 	return errors.Join(failures...)
-}
-
-// AddClient registers a named client and its provider/MCP grants before Run.
-// Tokens are stored as hashes, never returned by discovery or used upstream.
-func (s *Server) AddClient(name string, config Client) error {
-	if err := nodesession.ValidateName(name); err != nil {
-		return err
-	}
-
-	if len(config.Token) < 32 || len(config.Token) > 4096 {
-		return errors.New("client token must contain 32–4096 non-whitespace ASCII characters")
-	}
-
-	for _, c := range config.Token {
-		if c < 33 || c > 126 {
-			return errors.New("invalid client token")
-		}
-	}
-
-	if !config.ExpiresAt.IsZero() && !config.ExpiresAt.After(time.Now()) {
-		return errors.New("client expiry must be in the future")
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.started || s.loggingIn {
-		return errors.New("clients must be registered before Run")
-	}
-
-	digest := sha256.Sum256([]byte(config.Token))
-	for hash, existing := range s.clients {
-		if hash == digest || existing.name == name {
-			return errors.New("client name or token already registered")
-		}
-	}
-
-	grants := make(map[string]bool, len(config.Providers))
-	for _, name := range config.Providers {
-		if s.providers[name] == nil {
-			return errors.New("client requests an unregistered provider")
-		}
-
-		grants[name] = true
-	}
-
-	if s.clients == nil {
-		s.clients = make(map[[32]byte]clientBinding)
-	}
-
-	mcpGrants := make(map[string]bool, len(config.MCP))
-	for _, name := range config.MCP {
-		if s.mcps[name] == nil {
-			return errors.New("client requests an unregistered MCP connection")
-		}
-
-		mcpGrants[name] = true
-	}
-
-	s.clients[digest] = clientBinding{name: name, providers: grants, mcp: mcpGrants, expiresAt: config.ExpiresAt}
-
-	return nil
-}
-
-// RevokeClient prevents new authenticated sessions and provider/MCP requests.
-// It does not undo or cancel requests already admitted, or disconnect the
-// handshake-only session, which carries no provider authority itself.
-func (s *Server) RevokeClient(name string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for digest, client := range s.clients {
-		if client.name == name {
-			delete(s.clients, digest)
-			return true
-		}
-	}
-
-	return false
-}
-
-func (s *Server) authenticate(r *http.Request) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	client, ok := s.clientLocked(r)
-
-	return client.name, ok
-}
-
-func (s *Server) clientLocked(r *http.Request) (clientBinding, bool) {
-	header := r.Header.Get("Authorization")
-	if !strings.HasPrefix(header, "Bearer ") {
-		return clientBinding{}, false
-	}
-
-	client, ok := s.clients[sha256.Sum256([]byte(strings.TrimPrefix(header, "Bearer ")))]
-	if !ok || (!client.expiresAt.IsZero() && !time.Now().Before(client.expiresAt)) {
-		return clientBinding{}, false
-	}
-
-	return client, true
 }
 
 func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
