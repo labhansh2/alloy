@@ -170,13 +170,36 @@ Dynamic registration is persisted before consent and retains the exact callback 
 
 Notion is configuration in the [alpha example](../examples/alpha/README.md#notion-hosted-mcp), including its scope, introspection endpoint, optional identity fields, and dedicated MCP-token environment override. Existing alpha OAuth records from the old vendor package are left in their original namespace; the new resource-bound format requires a fresh explicit login. The [earlier live run](../examples/alpha/README.md#live-validation-2026-11-29) exercised the previous Notion-specific implementation. The generic flow is covered by mock OAuth tests for same-origin dynamic registration and a pre-registered public client with a separate issuer.
 
-## Harnesses: not yet supported integrations
+## Harness configuration and support proposal
 
-OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. Its endpoint/key configuration knobs make Alloy gateway wiring a candidate, not a validated Alloy integration. The experimental Codex prototype is not evidence of current public SDK compatibility.
+**Status: proposed architecture, not implemented harness integrations.** Alloy's provider and MCP gateways are intended to let users keep using their preferred harnesses while Alloy supplies configured resources. A harness runs on its chosen machine and uses resources configured or authorized by Alloy; Alloy does not thereby take over that harness's agent loop, workspace, tools, approvals, or sandbox. The current SDK has no common harness configuration/deployment API, remote node enrollment, TypeScript connection API, or harness lifecycle manager.
 
-Before claiming support, verify Codex's selected endpoint/authentication instead of ambient login, HTTP Responses transport instead of unsupported upgrades, model/account entitlement, request size, and stream deadlines. There is no current Alloy TypeScript connection API or Codex setup helper.
+The initial harnesses to assess are **OpenCode, Pi, Codex, and Claude Code**. The proposal is to provide the provider/MCP connection settings and other required configuration upstream from the Alloy server, then let users use each harness normally on its node. The exact configuration format and any additional settings needed by each harness remain to be researched and validated. Upstreamed configuration must contain Alloy endpoints and node-authorized Alloy credentials—not upstream provider secrets. Existing provider grants are connection-wide, so resource exposure must remain explicit.
 
-When Codex runs on a node, its agent process, tools, workspace, approvals, and sandbox remain that node's responsibility. A provider grant does not authorize host execution or relocate files/tools to the server. Generic harness composition remains [proposed design](server.md#harness-options-compose-approved-capabilities).
+### OpenCode remote pairing proposal
+
+OpenCode's server/client architecture is a candidate for a centrally configured harness instance: Alloy could supply configuration and launch instructions for an OpenCode server on the Alloy machine or another selected machine, and local OpenCode terminal/GUI clients could pair with that server remotely. The server-side OpenCode instance would use Alloy-registered resources, including an Alloy provider connection for inference and configured MCP connections/tools. The OpenCode server would retain the provider's Alloy connection/token; paired local clients would not receive the upstream OpenAI credential.
+
+This is a configuration-and-launch direction, not a commitment for Alloy to supervise the OpenCode process. Alloy is expected primarily to provide configuration and launch details. Remote pairing, required OpenCode authentication/configuration, resource setup, and compatibility with Alloy's gateway must be validated. In particular, a shared harness credential means Alloy sees the OpenCode server as the provider client; Alloy must determine how to restrict resource use for individual paired clients at the OpenCode access boundary or through verified identity propagation. Provider grants alone do not provide per-client restrictions inside a shared harness session.
+
+### Other harnesses
+
+For Pi, Codex, and Claude Code, the current direction is to configure the harness on the node with Alloy-provided provider, MCP, and other applicable resource settings, so users can operate the harness in its normal environment. This is not yet a claim that each supports remote pairing or that every resource/configuration option is compatible. Assess each harness's supported configuration, authentication, remote/session model, and ability to restrict resource access before defining an adapter or promising support. Local harness tools and workspace access remain local to the machine running the harness unless an explicit, separately authorized mechanism is designed.
+
+| Harness | Proposal to assess | Current status |
+| --- | --- | --- |
+| OpenCode | Alloy-provisioned configuration and launch details for a server instance; remote local terminal/GUI clients pair with it. | Not implemented or validated; per-paired-client resource restrictions are open. |
+| Pi | Configure its provider/MCP and other resource settings on the node; user operates Pi normally there. | Not implemented or validated; remote sharing model is open. |
+| Codex | Configure Alloy resources for the node-side harness where its supported interfaces permit. | Not implemented or validated; SDK/CLI/app modes and compatibility need separate investigation. |
+| Claude Code | Configure Alloy resources for the node-side harness where its supported interfaces permit. | Not implemented or validated; supported configuration and remote access need separate investigation. |
+
+OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. Its endpoint/key configuration knobs make Alloy gateway wiring a candidate, not a validated Alloy integration. The experimental Codex prototype is not evidence of current public SDK compatibility. Before claiming Codex support, verify selected endpoint/authentication instead of ambient login, HTTP Responses transport instead of unsupported upgrades, model/account entitlement, request size, and stream deadlines.
+
+### Future helper capability delivery
+
+A future helper server may help make Alloy-configured capabilities available on another machine for these harnesses. That work is explicitly deferred: helper placement, enrollment, identity, transport, credential delivery, and per-resource authorization are not designed or implemented by this proposal. A helper must not copy an upstream provider secret or silently turn resource access into host-execution authority. See [proposed SSH-assisted enrollment](runtime.md#proposed-ssh-assisted-helper-enrollment) for the earlier enrollment direction; it does not yet define harness capability delivery.
+
+Generic harness composition remains [proposed design](server.md#harness-options-compose-approved-capabilities). A provider grant does not authorize host execution or relocate files/tools to the server.
 
 ## Explicitly outside the current product slice
 

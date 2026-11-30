@@ -18,7 +18,7 @@
 
 ### thinking principles
 
-- ai doesn't have to store what it learned about you in only text, vectors and graphs; written software and code can provide a more sophisticate way to store it's learning about you and adaptation of your habits
+- ai doesn't have to store what it learned about you in only text, vectors and graphs; written software and code can provide a more sophisticated way to store its learning about you and adaptation of your habits
 - we create a space for this learnings to grow and execute in distributes space with access to tools necessary to execute, store and communicate these learnings
 
 ### status:

@@ -1,7 +1,6 @@
 <div align="center">
-  <img src="docs/assets/light.png#gh-light-mode-only" width="120" alt="alloy logo">
-  <img src="docs/assets/dark.png#gh-dark-mode-only" width="120" alt="alloy logo">
-
+  <img src="docs/assets/light.png#gh-light-mode-only" width="120" alt="Alloy Soft Coral logo, light mode">
+  <img src="docs/assets/dark.png#gh-dark-mode-only" width="120" alt="Alloy Soft Coral logo, dark mode">
   <h1>alloy</h1>
   <p>build an intelligent system that grows with you</p>
 </div>

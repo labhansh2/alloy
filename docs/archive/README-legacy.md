@@ -68,3 +68,7 @@ my flows
 - [x] nottager
 - [ ] sum up HN
 - [ ] sum up yt feed
+
+## Archived assets
+
+`assets/light-legacy.png` and `assets/dark-legacy.png` are the original raster logo studies. The superseded Equilibrium-at-44 render is preserved as `assets/light-equilibrium-44.png` and `assets/dark-equilibrium-44.png`; the outgoing Equilibrium-at-40 original-spectrum assets are `assets/light-equilibrium-40-spectrum.png` and `assets/dark-equilibrium-40-spectrum.png`. Current Soft Coral-at-40 assets live in `docs/assets/light.png` and `docs/assets/dark.png`.
