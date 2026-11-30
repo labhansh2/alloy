@@ -38,3 +38,17 @@ func TestAPIKeyValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIKeySetupMessagesRemainCompatible(t *testing.T) {
+	for _, test := range []struct{ header, key, message string }{
+		{"", "key", "provider API key header must be nonempty"},
+		{"bad header", "key", "invalid provider API key header"},
+		{"X-Key", "", "provider API key must be nonempty"},
+		{"X-Key", "bad key", "invalid provider API key"},
+	} {
+		_, err := APIKey(test.header, test.key)
+		if err == nil || err.Error() != test.message {
+			t.Errorf("setup error = %v, want %q", err, test.message)
+		}
+	}
+}

@@ -6,7 +6,7 @@ import (
 	"context"
 	"net/http"
 
-	"alloy/internal/providerauth"
+	"alloy/internal/httpauth"
 	"alloy/provider"
 
 	"google.golang.org/genai"
@@ -17,25 +17,26 @@ import (
 // preflight checks local configuration, not remote entitlement or key validity.
 // Browser login, credential persistence, and Vertex AI are not implemented.
 func Provider() provider.Config {
-	config := providerauth.EnvironmentAPIKey(
-		"https://generativelanguage.googleapis.com", "X-Goog-Api-Key",
+	key := httpauth.NewEnvironmentKey(
+		"X-Goog-Api-Key",
 		"GOOGLE_API_KEY", "GEMINI_API_KEY",
 	)
 
-	auth := config.Auth
-	config.Auth = func(request *http.Request) error {
-		// Gemini also accepts query credentials. Never let caller credentials
-		// select upstream authority or billing instead of the server's key.
-		query := request.URL.Query()
-		query.Del("key")
-		query.Del("access_token")
-		request.URL.RawQuery = query.Encode()
-		request.Header.Del("X-Goog-User-Project")
+	return provider.Config{
+		BaseURL:   "https://generativelanguage.googleapis.com",
+		CheckAuth: key.Check,
+		Auth: func(request *http.Request) error {
+			// Gemini also accepts query credentials. Never let caller credentials
+			// select upstream authority or billing instead of the server's key.
+			query := request.URL.Query()
+			query.Del("key")
+			query.Del("access_token")
+			request.URL.RawQuery = query.Encode()
+			request.Header.Del("X-Goog-User-Project")
 
-		return auth(request)
+			return key.Authenticate(request)
+		},
 	}
-
-	return config
 }
 
 // Client returns the native Gen AI SDK configured for an Alloy connection.
