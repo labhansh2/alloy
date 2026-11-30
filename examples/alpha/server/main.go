@@ -71,5 +71,15 @@ func run() error {
 		return err
 	}
 
+	if mcpCallToken := os.Getenv("ALLOY_MCP_CALL_TOKEN"); mcpCallToken != "" {
+		if err := srv.AddClient("mcp-call", server.Client{
+			Token:     mcpCallToken,
+			Providers: []string{"openai"},
+			MCP:       []string{"notion"},
+		}); err != nil {
+			return err
+		}
+	}
+
 	return srv.Run(ctx)
 }
