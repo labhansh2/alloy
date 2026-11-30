@@ -1,6 +1,6 @@
-// Package mcpproxy forwards native Streamable HTTP exchanges without decoding
+// Package proxy forwards native Streamable HTTP exchanges without decoding
 // MCP messages. The server must authorize each exchange before invoking it.
-package mcpproxy
+package proxy
 
 import (
 	"bytes"
@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"alloy/mcp"
 )
 
 const sessionHeader = "Mcp-Session-Id"
@@ -33,13 +31,13 @@ type Gateway struct {
 	mu        sync.Mutex
 	sessions  map[string]session
 	pending   int
-	config    mcp.Config
+	config    Config
 	url       *url.URL
 	transport *http.Transport
 	slots     chan struct{}
 }
 
-func New(config mcp.Config) (*Gateway, error) {
+func New(config Config) (*Gateway, error) {
 	u, err := url.Parse(config.URL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
 		return nil, errors.New("invalid MCP endpoint URL")

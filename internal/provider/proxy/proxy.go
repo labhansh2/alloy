@@ -1,6 +1,6 @@
-// Package providerproxy serves an authorized, fixed-upstream HTTP connection.
+// Package proxy serves an authorized, fixed-upstream HTTP connection.
 // Authentication and grants are checked by the server before invoking it.
-package providerproxy
+package proxy
 
 import (
 	"bytes"
@@ -14,8 +14,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"alloy/provider"
 )
 
 type Gateway struct {
@@ -25,7 +23,7 @@ type Gateway struct {
 	maxBytes  int64
 }
 
-func New(config provider.Config) (*Gateway, error) {
+func New(config Config) (*Gateway, error) {
 	u, err := url.Parse(config.BaseURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("invalid provider base URL")
@@ -146,7 +144,7 @@ func safePath(path string) bool {
 
 type authenticatedTransport struct {
 	base http.RoundTripper
-	auth provider.Authenticator
+	auth func(*http.Request) error
 }
 
 func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"alloy/internal/nodesession"
-	"alloy/internal/providerwire"
+	providerwire "alloy/internal/provider/wire"
 	"alloy/provider"
 )
 
