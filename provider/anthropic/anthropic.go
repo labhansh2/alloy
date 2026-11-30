@@ -3,7 +3,7 @@
 package anthropic
 
 import (
-	"alloy/internal/providerauth"
+	"alloy/internal/httpauth"
 	"alloy/provider"
 
 	native "github.com/anthropics/anthropic-sdk-go/v2"
@@ -15,9 +15,13 @@ import (
 // remote entitlement or key validity. Browser/Claude subscription login and
 // credential persistence are not implemented.
 func Provider() provider.Config {
-	return providerauth.EnvironmentAPIKey(
-		"https://api.anthropic.com", "X-Api-Key", "ANTHROPIC_API_KEY",
-	)
+	key := httpauth.NewEnvironmentKey("X-Api-Key", "ANTHROPIC_API_KEY")
+
+	return provider.Config{
+		BaseURL:   "https://api.anthropic.com",
+		Auth:      key.Authenticate,
+		CheckAuth: key.Check,
+	}
 }
 
 // Client returns the native Anthropic SDK configured for an Alloy connection.
