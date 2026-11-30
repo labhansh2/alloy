@@ -10,8 +10,8 @@ Alloy manages access and server-side authentication without translating inferenc
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.
 - `alloy/credentials`: public opaque-record storage contract and a namespaced OS-keyring-backed store for custom integrations; see [credential storage](../credentials/README.md).
 - `internal/credentialstore`: shared encryption, atomic file I/O, and cross-process locking. OpenAI uses it with its legacy identifiers.
-- `internal/providerauth`: shared environment-key resolution and preflight implementation for first-party integrations, not an extension contract.
-- `internal/providerproxy` and `internal/providerwire`: gateway enforcement and Alloy wire details, not public SDK APIs.
+- `internal/httpauth`: shared, protocol-neutral HTTP credential validation, header application, and lazy environment-key resolution. Public helpers delegate to it; first-party adapters assemble their own public provider configs.
+- `internal/provider/proxy` and `internal/provider/wire`: gateway enforcement and Alloy wire details, not public SDK APIs. The server maps public registration configs into forwarding-only internal settings.
 
 OpenAI retains its credential schema, OAuth policy, and registration identity inside its integration; encryption and locked persistence use the shared storage engine without moving existing logins. Google and Anthropic currently use server-provisioned environment keys; they have no Alloy-managed persistence or browser login.
 

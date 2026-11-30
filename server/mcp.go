@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"alloy/internal/mcpproxy"
-	"alloy/internal/mcpwire"
+	mcpproxy "alloy/internal/mcp/proxy"
+	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
 	"alloy/mcp"
 )
@@ -34,7 +34,15 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 		return errors.New("MCP connection already registered")
 	}
 
-	gateway, err := mcpproxy.New(config)
+	gateway, err := mcpproxy.New(mcpproxy.Config{
+		URL:                   config.URL,
+		Auth:                  config.Auth,
+		Timeout:               config.Timeout,
+		MaxRequestBytes:       config.MaxRequestBytes,
+		MaxConcurrentRequests: config.MaxConcurrentRequests,
+		MaxSessions:           config.MaxSessions,
+		SessionTTL:            config.SessionTTL,
+	})
 	if err != nil {
 		return err
 	}

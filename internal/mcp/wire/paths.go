@@ -1,5 +1,5 @@
-// Package mcpwire defines internal MCP gateway routes shared by node and server.
-package mcpwire
+// Package wire defines internal MCP gateway routes shared by node and server.
+package wire
 
 const Prefix = "/v1/mcp/"
 

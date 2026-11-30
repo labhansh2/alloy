@@ -1,4 +1,4 @@
-package providerproxy
+package proxy
 
 import (
 	"context"
@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"alloy/provider"
+	"alloy/internal/httpauth"
 )
 
 func TestInvalidConfiguration(t *testing.T) {
-	auth, _ := provider.BearerToken("server-secret")
-	for _, config := range []provider.Config{
+	auth, _ := httpauth.BearerToken("server-secret")
+	for _, config := range []Config{
 		{BaseURL: "https://api.example.com"},
 		{BaseURL: "http://example.com", Auth: auth},
 		{BaseURL: "http://localhost:8080", Auth: auth},
@@ -40,9 +40,9 @@ func TestRequestLimitsAndPaths(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := provider.BearerToken("server-secret")
+	auth, _ := httpauth.BearerToken("server-secret")
 
-	gateway, err := New(provider.Config{BaseURL: upstream.URL, Auth: auth, MaxRequestBytes: 4})
+	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth, MaxRequestBytes: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +93,9 @@ func TestRedirectIsNotFollowedOrReturned(t *testing.T) {
 			}))
 			defer upstream.Close()
 
-			auth, _ := provider.BearerToken("server-secret")
+			auth, _ := httpauth.BearerToken("server-secret")
 
-			gateway, err := New(provider.Config{BaseURL: upstream.URL, Auth: auth})
+			gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,9 +126,9 @@ func TestConditionalResponseIsPreserved(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := provider.BearerToken("server-secret")
+	auth, _ := httpauth.BearerToken("server-secret")
 
-	gateway, err := New(provider.Config{BaseURL: upstream.URL, Auth: auth})
+	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,9 +159,9 @@ func TestTimeoutCancelsUpstream(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := provider.BearerToken("server-secret")
+	auth, _ := httpauth.BearerToken("server-secret")
 
-	gateway, err := New(provider.Config{BaseURL: upstream.URL, Auth: auth, Timeout: 100 * time.Millisecond})
+	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth, Timeout: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestDynamicAuthentication(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	gateway, err := New(provider.Config{
+	gateway, err := New(Config{
 		BaseURL: upstream.URL,
 		Auth: func(r *http.Request) error {
 			if r.Context().Err() != nil {
@@ -242,9 +242,9 @@ func TestCallerGoogleKeyIsNotForwarded(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := provider.BearerToken("server-secret")
+	auth, _ := httpauth.BearerToken("server-secret")
 
-	gateway, err := New(provider.Config{BaseURL: upstream.URL, Auth: auth})
+	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth})
 	if err != nil {
 		t.Fatal(err)
 	}

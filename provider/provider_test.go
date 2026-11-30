@@ -15,6 +15,18 @@ func TestBearerTokenValidation(t *testing.T) {
 	}
 }
 
+func TestBearerTokenSetupMessagesRemainCompatible(t *testing.T) {
+	for _, test := range []struct{ token, message string }{
+		{"", "provider bearer token must be nonempty and contain no whitespace"},
+		{"bad token", "invalid provider bearer token"},
+	} {
+		_, err := BearerToken(test.token)
+		if err == nil || err.Error() != test.message {
+			t.Errorf("setup error = %v, want %q", err, test.message)
+		}
+	}
+}
+
 func TestConnectionDoesNotFormatCredentials(t *testing.T) {
 	c := NewConnection("http://127.0.0.1:8080/alloy/providers/test/http/", "seeded-secret")
 

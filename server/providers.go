@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"alloy/internal/nodesession"
-	"alloy/internal/providerproxy"
-	"alloy/internal/providerwire"
+	providerproxy "alloy/internal/provider/proxy"
+	providerwire "alloy/internal/provider/wire"
 	"alloy/mcp"
 	"alloy/provider"
 )
@@ -71,7 +71,12 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 		return errors.New("provider already registered")
 	}
 
-	gateway, err := providerproxy.New(config)
+	gateway, err := providerproxy.New(providerproxy.Config{
+		BaseURL:         config.BaseURL,
+		Auth:            config.Auth,
+		Timeout:         config.Timeout,
+		MaxRequestBytes: config.MaxRequestBytes,
+	})
 	if err != nil {
 		return err
 	}
