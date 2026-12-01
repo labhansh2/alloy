@@ -29,7 +29,8 @@ type Config struct {
 	// Name is descriptive metadata, not proof of identity or a unique registration.
 	Name string
 	// ServerURL is an HTTP base URL with a literal loopback IP and explicit port,
-	// for example http://127.0.0.1:8080. Remote access is not supported yet.
+	// or Docker's host.docker.internal alias for a container reaching its host.
+	// Other remote URLs and hostnames are not supported.
 	ServerURL string
 	// ClientToken is a protected Alloy credential, never an upstream API key.
 	// Empty permits only an anonymous handshake, not provider, MCP, or event access.
@@ -68,12 +69,13 @@ func New(config Config) (*Node, error) {
 	}
 
 	ip := net.ParseIP(u.Hostname())
+	containerHost := u.Hostname() == "host.docker.internal"
 
 	port, portErr := strconv.Atoi(u.Port())
-	if u.Scheme != "http" || ip == nil || !ip.IsLoopback() ||
+	if u.Scheme != "http" || (!containerHost && (ip == nil || !ip.IsLoopback())) ||
 		portErr != nil || port < 1 || port > 65535 || u.User != nil ||
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("server URL must be an HTTP loopback IP with an explicit port and no credentials, path, query, or fragment")
+		return nil, errors.New("server URL must be an HTTP loopback IP or host.docker.internal with an explicit port and no credentials, path, query, or fragment")
 	}
 
 	for _, c := range config.ClientToken {

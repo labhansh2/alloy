@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"alloy/internal/events"
 	"alloy/internal/events/wire"
+	harnesswire "alloy/internal/harness/wire"
 	mcpproxy "alloy/internal/mcp/proxy"
 	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
@@ -29,21 +31,24 @@ var ErrAlreadyRun = errors.New("alloy server instance has already run")
 // Its methods are safe to call concurrently; a Server must not be copied.
 // An instance can run only once, even if startup fails.
 type Server struct {
-	mu          sync.Mutex
-	started     bool
-	loggingIn   bool
-	addr        string
-	ready       chan struct{}
-	providers   map[string]*providerproxy.Gateway
-	clients     map[[32]byte]clientBinding
-	setups      map[string]providerSetup
-	mcps        map[string]*mcpproxy.Gateway
-	mcpSetups   map[string]mcpSetup
-	tunnel      tunnel.Opener
-	tunnelURL   string
-	tunnelReady chan struct{}
-	eventPath   string
-	events      *events.Runtime
+	mu               sync.Mutex
+	started          bool
+	loggingIn        bool
+	addr             string
+	ready            chan struct{}
+	providers        map[string]*providerproxy.Gateway
+	clients          map[[32]byte]clientBinding
+	setups           map[string]providerSetup
+	mcps             map[string]*mcpproxy.Gateway
+	mcpSetups        map[string]mcpSetup
+	tunnel           tunnel.Opener
+	tunnelURL        string
+	tunnelReady      chan struct{}
+	eventPath        string
+	events           *events.Runtime
+	eventLogger      *slog.Logger
+	eventLogSubjects map[string]bool
+	harnessProfiles  map[string]harnessProfile
 }
 
 // New creates an instance without opening sockets, starting goroutines, reading
@@ -150,6 +155,7 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	mux.HandleFunc("POST "+wire.ClaimPath, s.claimEvent)
 	mux.HandleFunc("POST "+wire.FinishPath, s.finishEvent)
 	mux.Handle("GET "+nodesession.Path, sessions)
+	mux.HandleFunc("GET "+harnesswire.Prefix+"{profile}", s.harnessProfileHandler)
 	mux.HandleFunc("GET "+providerwire.Prefix+"{provider}", s.providerHandler)
 	mux.HandleFunc(providerwire.Prefix+"{provider}/http/{path...}", s.providerHandler)
 	mux.HandleFunc("GET "+mcpwire.Prefix+"{mcp}", s.mcpHandler)

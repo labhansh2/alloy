@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"time"
@@ -13,6 +14,32 @@ import (
 	"alloy/internal/events"
 	"alloy/internal/events/wire"
 )
+
+// SetEventLogger opts into logging accepted event IDs and subjects for exact
+// subjects. Payloads are never logged. Logging is best-effort after durable
+// acceptance. Call before Run; the caller owns the logger and its destination.
+func (s *Server) SetEventLogger(logger *slog.Logger, subjects ...string) error {
+	if logger == nil || len(subjects) == 0 {
+		return errors.New("an event logger and at least one subject are required")
+	}
+
+	grants, err := eventGrants(subjects)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.started || s.loggingIn {
+		return errors.New("event logger must be configured before Run and outside login")
+	}
+
+	s.eventLogger = logger
+	s.eventLogSubjects = grants
+
+	return nil
+}
 
 // SetEventStorePath selects a local SQLite file for this server before Run.
 // By default, Alloy uses alloy/events/events.sqlite in the OS user config
@@ -86,18 +113,25 @@ func (s *Server) publishEvent(w http.ResponseWriter, r *http.Request) {
 		correlation = id
 	}
 
+	event := wire.Event{
+		ID: id, Subject: request.Subject, Producer: client.name,
+		CorrelationID: correlation, CausationID: request.CausationID,
+		PublishedAt: time.Now().UTC(), Payload: request.Payload,
+	}
+
 	store, err := s.events.OpenStore(r.Context())
 	if err == nil {
-		err = store.Publish(r.Context(), wire.Event{
-			ID: id, Subject: request.Subject, Producer: client.name,
-			CorrelationID: correlation, CausationID: request.CausationID,
-			PublishedAt: time.Now().UTC(), Payload: request.Payload,
-		})
+		err = store.Publish(r.Context(), event)
 	}
 
 	if err != nil {
 		writeEventError(w, err)
 		return
+	}
+
+	if s.eventLogSubjects[event.Subject] {
+		s.eventLogger.InfoContext(r.Context(), "accepted event", "route", wire.PublishPath,
+			"event_id", event.ID, "subject", event.Subject)
 	}
 
 	s.events.Notify()

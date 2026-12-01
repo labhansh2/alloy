@@ -17,8 +17,10 @@ type Client struct {
 	Token     string `json:"-"`
 	Providers []string
 	// MCP grants connection-wide access, including future upstream features.
-	MCP    []string
-	Events EventGrants
+	MCP []string
+	// HarnessProfiles grants access to named profiles, independently of their dependencies.
+	HarnessProfiles []string
+	Events          EventGrants
 	// A zero expiry lasts until revocation or process exit.
 	ExpiresAt time.Time
 }
@@ -41,6 +43,7 @@ type clientBinding struct {
 	name            string
 	providers       map[string]bool
 	mcp             map[string]bool
+	harnessProfiles map[string]bool
 	publishEvents   map[string]bool
 	subscribeEvents map[string]bool
 	expiresAt       time.Time
@@ -99,6 +102,15 @@ func (s *Server) AddClient(name string, config Client) error {
 		mcpGrants[name] = true
 	}
 
+	profiles := make(map[string]bool, len(config.HarnessProfiles))
+	for _, name := range config.HarnessProfiles {
+		if _, exists := s.harnessProfiles[name]; !exists {
+			return errors.New("client requests an unregistered harness profile")
+		}
+
+		profiles[name] = true
+	}
+
 	publishEvents, err := eventGrants(config.Events.Publish)
 	if err != nil {
 		return err
@@ -114,14 +126,14 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	s.clients[digest] = clientBinding{
-		name: name, providers: grants, mcp: mcpGrants, expiresAt: config.ExpiresAt,
+		name: name, providers: grants, mcp: mcpGrants, harnessProfiles: profiles, expiresAt: config.ExpiresAt,
 		publishEvents: publishEvents, subscribeEvents: subscribeEvents,
 	}
 
 	return nil
 }
 
-// RevokeClient prevents new authenticated sessions and provider, MCP, or event requests.
+// RevokeClient prevents new authenticated sessions and provider, MCP, harness profile, or event requests.
 // It does not undo or cancel requests already admitted, or disconnect the
 // handshake-only session, which grants no resource or event access.
 func (s *Server) RevokeClient(name string) bool {

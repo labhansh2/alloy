@@ -2,7 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,6 +24,66 @@ const (
 	dreamerToken  = "dreamer-token-1234567890abcdefghijk"
 	observerToken = "observer-token-1234567890abcdefghijk"
 )
+
+func TestEventLoggerRecordsOnlyAcceptedSelectedSubjects(t *testing.T) {
+	path := t.TempDir()
+	srv := eventTestServer(t, filepath.Join(path, "events.sqlite"))
+
+	file, err := os.Create(filepath.Join(path, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer file.Close()
+
+	if err := srv.SetEventLogger(slog.New(slog.NewJSONHandler(file, nil)), requested); err != nil {
+		t.Fatal(err)
+	}
+
+	runEventServer(t, srv)
+
+	ctx := t.Context()
+	watcher := eventTestNode(t, srv, watcherToken)
+	dreamer := eventTestNode(t, srv, dreamerToken)
+
+	id, err := watcher.Publish(ctx, requested, map[string]string{"text": "draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := dreamer.Publish(ctx, completed, "unselected"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := dreamer.Publish(ctx, requested, "denied"); err == nil {
+		t.Fatal("unauthorized event was accepted")
+	}
+
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+
+	var recorded struct {
+		Route   string
+		Subject string
+		EventID string          `json:"event_id"`
+		Payload json.RawMessage `json:"payload"`
+	}
+
+	decoder := json.NewDecoder(file)
+	if err := decoder.Decode(&recorded); err != nil {
+		t.Fatal(err)
+	}
+
+	if recorded.Route != wire.PublishPath || recorded.Subject != requested ||
+		recorded.EventID != id || len(recorded.Payload) != 0 {
+		t.Fatalf("unexpected server log: %+v", recorded)
+	}
+
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		t.Fatalf("unexpected additional log entry: %v", err)
+	}
+}
 
 func TestNodeEventsSurviveOfflineSubscriberAndServerRestart(t *testing.T) {
 	ctx := t.Context()
