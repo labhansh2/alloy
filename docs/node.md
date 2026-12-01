@@ -25,7 +25,7 @@ return n.Run(ctx)
 
 `New` validates configuration without connecting or installing anything. `Run(ctx)` makes an outbound connection, completes a versioned handshake, and waits until cancellation or disconnection. Canceling the caller's context stops normally; connection/handshake failures and server disconnection return errors. Each instance runs once, with no automatic reconnect. `Ready()` closes after a successful handshake, remains closed after disconnection, and never closes on startup failure; callers waiting on it must also observe the run result or their context.
 
-The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports only HTTP URLs with a literal loopback IP and explicit port; it rejects remote hosts, redirects, proxies from environment configuration, and browser-origin sessions. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. The handshake does not carry events; the event SDK uses separate HTTP requests. Remote connections require a separate secure design.
+The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports HTTP URLs with a literal loopback IP and explicit port, plus the exact `host.docker.internal` alias for containers reaching their host's loopback server. Other remote hosts are rejected; redirects, proxies from environment configuration, and browser-origin sessions are unsupported. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. The handshake does not carry events; the event SDK uses separate HTTP requests.
 
 ### Use a registered MCP connection
 
@@ -44,7 +44,7 @@ Run the examples in separate terminals:
 ```sh
 go run ./examples/alpha/server
 # Use the URL printed by the server, replacing PORT below.
-go run ./examples/alpha/node -server http://127.0.0.1:PORT
+go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
 ```
 
 The alpha server registers OpenAI, so complete its login setup first. Both alpha examples read `ALLOY_CLIENT_TOKEN` from their environment; use their `.env.example` templates to configure the same protected random token on each side. The alpha node makes one inference call and exits; the long-lived session API above remains available to other programs. A bare `server.New()` in other programs still needs no provider or account.
@@ -92,13 +92,17 @@ return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
 
 Start the subscription once before publishing requests that must reach it. Alloy retains subsequent requests while the worker is offline and acknowledges only after the worker reports success. A node that's part of another application keeps that application's lifecycle. Payloads use JSON; use a shared Go type or a documented payload contract and a versioned subject. Neither node needs the handshake-only `n.Run`.
 
-See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes) and the [runnable alpha example](../examples/alpha/README.md#run-the-durable-event-demo).
+See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes) and the [runnable alpha example](../examples/alpha/events.md#run-the-durable-event-demo).
 
 ### Proposed `Send` and `OnReceive`
 
 One possible authoring API is `n.Send(ctx, subject, payload)` and `n.OnReceive(ctx, name, subject, handler)`. `Send` addresses a subject, which can have zero or more recipients. `OnReceive` could create or reopen a named durable inbox and run its handler in one call. Keep separate registration available for apps that want to establish durable receipt before the handler starts. These names and the combined operation are proposals; the current methods are `Publish`, `Subscribe`, and `Subscription.Run`.
 
 Separate three concerns: what the node's code does, which subjects the server authorizes, and which durable inboxes have been created. The current SDK does not require a manifest or separate declaration of publishing intent. A future YAML file can describe requested event directions, subject versions, and subscription names, but it does not grant access or retroactively queue old events. See [proposed schema discovery](architecture.md#proposed-event-schemas-and-streams) for how independently written nodes could learn a payload contract.
+
+### Proposed agent-invoked event tools
+
+The current node application—not the model—subscribes, invokes its handler, and publishes follow-up events. A future harness integration could expose authorized event publish/receive operations as tools for an agent to invoke, with Alloy still enforcing subject grants and maintaining event lineage. This is a design direction only; tool shape, durable inbox ownership, acknowledgment semantics, and agent policy are open.
 
 ## Longer-term authoring patterns
 

@@ -41,6 +41,10 @@ func TestConfigValidation(t *testing.T) {
 		}
 	}
 
+	if _, err := node.New(node.Config{Name: "container-node", ServerURL: "http://host.docker.internal:8080"}); err != nil {
+		t.Fatalf("container host gateway URL rejected: %v", err)
+	}
+
 	for _, address := range []string{"http://127.0.0.1:8080", "http://[::1]:8080/"} {
 		if _, err := node.New(node.Config{Name: "watcher-1.test", ServerURL: address}); err != nil {
 			t.Errorf("valid config rejected: %v", err)

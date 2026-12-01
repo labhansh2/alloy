@@ -1,4 +1,4 @@
-// Command server runs the minimal Alloy SDK example.
+// Command server composes the alpha Alloy examples.
 package main
 
 import (
@@ -10,11 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"alloy/credentials"
-	"alloy/examples/alpha/internal/eventdemo"
-	"alloy/mcp"
-	"alloy/provider"
-	"alloy/provider/openai"
+	"alloy/examples/alpha/internal/eventsetup"
 	"alloy/server"
 	"alloy/tunnel/ngrok"
 
@@ -35,6 +31,8 @@ func run() error {
 	login := flag.Bool("login", false, "set up Notion and OpenAI authentication, then exit")
 	tunnel := flag.Bool("tunnel", false, "publish authenticated MCP routes through ngrok while the server runs")
 
+	localEvents := flag.Bool("local-events", false, "run only the co-located event demo")
+
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -42,39 +40,22 @@ func run() error {
 
 	srv := server.New()
 
-	if err := srv.AddProvider("openai", openai.Provider()); err != nil {
-		return err
+	if path := os.Getenv("ALLOY_EVENT_STORE_PATH"); path != "" {
+		if err := srv.SetEventStorePath(path); err != nil {
+			return err
+		}
 	}
 
-	// Keep API-key inference separate from the saved ChatGPT-plan registration.
+	if *localEvents {
+		if *login || *tunnel {
+			return errors.New("-local-events cannot be combined with -login or -tunnel")
+		}
+
+		return runLocalEvents(ctx, srv)
+	}
+
 	apiKey := os.Getenv("OPENAI_API_KEY")
-	if apiKey != "" {
-		auth, err := provider.BearerToken(apiKey)
-		if err != nil {
-			return err
-		}
-
-		if err := srv.AddProvider("openai-api", provider.Config{BaseURL: "https://api.openai.com/v1", Auth: auth}); err != nil {
-			return err
-		}
-	}
-
-	store, err := credentials.NewStore(credentials.Namespace{Server: "alpha", Integration: "mcp.oauth.notion", Account: "default"})
-	if err != nil {
-		return err
-	}
-
-	notion, err := mcp.OAuth(mcp.OAuthConfig{
-		URL: "https://mcp.notion.com/mcp", Store: store,
-		Scopes: []string{"default"}, TokenEnv: "NOTION_MCP_TOKEN",
-		IntrospectionURL: "https://mcp.notion.com/introspect",
-		IdentityFields:   []string{"user_id", "workspace_id"},
-	})
-	if err != nil {
-		return err
-	}
-
-	if err := srv.AddMCP("notion", notion); err != nil {
+	if err := addConnections(srv, apiKey); err != nil {
 		return err
 	}
 
@@ -88,63 +69,27 @@ func run() error {
 		}
 	}
 
-	if err := srv.AddClient("minimal-node", server.Client{
-		Token:     os.Getenv("ALLOY_CLIENT_TOKEN"),
-		Providers: []string{"openai"},
-		MCP:       []string{"notion"},
-	}); err != nil {
+	if err := addClients(srv, apiKey != ""); err != nil {
 		return err
 	}
 
-	if mcpCallToken := os.Getenv("ALLOY_MCP_CALL_TOKEN"); mcpCallToken != "" {
-		if err := srv.AddClient("mcp-call-codex-node", server.Client{
-			Token:     mcpCallToken,
-			Providers: []string{"openai"},
-			MCP:       []string{"notion"},
-		}); err != nil {
-			return err
-		}
-	}
-
-	if apiToken := os.Getenv("ALLOY_MCP_API_TOKEN"); apiToken != "" {
-		if apiKey == "" {
-			return errors.New("ALLOY_MCP_API_TOKEN requires server-side OPENAI_API_KEY")
-		}
-
-		if err := srv.AddClient("mcp-call-api-node", server.Client{
-			Token: apiToken, Providers: []string{"openai-api"}, MCP: []string{"notion"},
-		}); err != nil {
-			return err
-		}
-	}
-
-	if err := addEventClients(srv); err != nil {
+	if err := eventsetup.AddMessageClients(srv, os.Getenv("ALLOY_EVENT_PUBLISHER_TOKEN"), os.Getenv("ALLOY_EVENT_SUBSCRIBER_TOKEN")); err != nil {
 		return err
+	}
+
+	codexToken := os.Getenv("ALLOY_CODEX_RELAY_TOKEN")
+	openCodeToken := os.Getenv("ALLOY_OPENCODE_RELAY_TOKEN")
+
+	relayLog, err := eventsetup.AddRelay(srv, codexToken, openCodeToken, os.Getenv("ALLOY_HARNESS_EVENT_LOG"))
+	if err != nil {
+		return err
+	}
+
+	if relayLog != nil {
+		defer relayLog.Close()
+
+		log.Printf("Harness relay event log: %s", relayLog.Name())
 	}
 
 	return srv.Run(ctx)
-}
-
-func addEventClients(srv *server.Server) error {
-	if path := os.Getenv("ALLOY_EVENT_STORE_PATH"); path != "" {
-		if err := srv.SetEventStorePath(path); err != nil {
-			return err
-		}
-	}
-
-	if token := os.Getenv("ALLOY_EVENT_PUBLISHER_TOKEN"); token != "" {
-		if err := srv.AddClient("event-publisher-node", server.Client{
-			Token: token, Events: server.EventGrants{Publish: []string{eventdemo.Subject}},
-		}); err != nil {
-			return err
-		}
-	}
-
-	if token := os.Getenv("ALLOY_EVENT_SUBSCRIBER_TOKEN"); token != "" {
-		return srv.AddClient("event-subscriber-node", server.Client{
-			Token: token, Events: server.EventGrants{Subscribe: []string{eventdemo.Subject}},
-		})
-	}
-
-	return nil
 }

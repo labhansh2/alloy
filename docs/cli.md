@@ -13,7 +13,15 @@ This document owns command-line workflows and interaction proposals. [Server aut
 - Never put secrets in arguments, URLs, source files, normal output logs, or shell history. Use protected input/output paths; deliberately revealing a newly issued credential once is a separate action.
 - Complement the SDK and Alloy MCP interface. Their exact operation overlap, packaging, and administrative APIs remain undecided.
 
-## Proposed first CLI: scaffolding and discovery
+## Proposed first CLI: local client bindings
+
+The alpha examples currently map separate environment tokens to grants in Go. The [co-located event demo](../examples/alpha/events.md#run-two-nodes-in-the-server-process) can generate its bindings in memory because the server owns those nodes' lifetime. For standalone nodes, give operators a file-backed client registry before building remote enrollment or a discovery UI.
+
+The first useful command could be `alloy client add`: select a local server configuration, review the client name and exact provider, MCP, profile, and event grants, and create a random token. The server would load the registry at startup through the same validation as `AddClient`. Client names should stay stable across token rotation so durable subscriptions retain their owner. Keep the server-side token hash separate from the node's protected credential; neither normal listing nor inspection should show the token.
+
+First acceptance case: add a standalone publisher and subscriber with distinct subject grants, restart the local server, and launch both nodes using their assigned credentials without editing Go. Verify that an undeclared subject is rejected and that rotating the subscriber's token preserves its inbox. An authenticated admin API, live reload, and remote enrollment can follow independently.
+
+## Proposed scaffolding and discovery
 
 The first useful workflow is for a person or their existing agent to connect to an Alloy server, discover a capability it can use, and scaffold a local node that uses it. Start with ordinary Go projects and a read-only client of the [proposed discovery protocol](architecture.md#proposed-authenticated-discovery). Local scaffolding can work without a server; scaffolding that uses a known subject can use its discovered contract. Neither action registers the project, grants access, installs dependencies, runs code, or deploys it.
 

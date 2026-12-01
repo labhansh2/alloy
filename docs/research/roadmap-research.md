@@ -52,7 +52,7 @@ First prove the user experience, then select the infrastructure it needs. Each s
 
 ### Conditional track — Durable delivery hardening and recovery
 
-- The [current baseline](../sdk.md#durable-events-between-go-nodes) uses SQLite for committed delivery, offline subscriptions, restart recovery, and bounded retries. The [alpha event demo](../../examples/alpha/README.md#run-the-durable-event-demo) exercises it across separate processes.
+- The [current baseline](../sdk.md#durable-events-between-go-nodes) uses SQLite for committed delivery, offline subscriptions, restart recovery, and bounded retries. The [alpha event demo](../../examples/alpha/events.md#run-the-durable-event-demo) exercises it across separate processes.
 - Extend validation around crash boundaries, duplicate side effects, disk/queue exhaustion, subscriber isolation, backup/restore, retention, and authorized replay. Revisit persistence only if workload evidence calls for a different backend.
 - Exit: documented and tested guarantees within stated storage assumptions. Never claim exactly-once external effects or durable workflow execution from a delivery queue alone.
 
@@ -75,7 +75,7 @@ Server-hosted resource providers on remote nodes; constrained-device gateway for
 
 ## Decisions to make with the user
 
-The questions below narrow the engineering scenarios. See the [runtime](../runtime.md#proposed-source-deployments-and-runtime-state) and [CLI](../cli.md#proposed-first-cli-scaffolding-and-discovery) proposals for source ownership, hosting, and agent-facing workflows.
+The questions below narrow the engineering scenarios. See the [runtime](../runtime.md#proposed-source-deployments-and-runtime-state) and [CLI](../cli.md#proposed-scaffolding-and-discovery) proposals for source ownership, hosting, and agent-facing workflows.
 
 1. What is the first useful personal system and how should it grow? Does the scenario require durable delivery, remote nodes, or just local participation?
 2. Is the initial audience a single trusted user per server or mutually untrusted users? The proposed design isolates servers, but does not offer hostile multi-tenancy inside one server.

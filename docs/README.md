@@ -22,7 +22,3 @@ The current SDK is Go-only and local by default. It includes [durable node event
 - [Roadmap and delivery research](research/roadmap-research.md): milestones, acceptance tests, benchmarks, alternatives, and primary sources.
 - [Authentication and sandboxing](research/auth-and-sandboxing.md): runner/profile experiments, per-node credentials, and execution isolation.
 - [Deployment research](research/deployment-research.md): platform constraints, existing-system integrations, and optional cloud onboarding.
-
-## Prototypes
-
-The [prototype examples](../examples/prototypes/README.md) document the exploratory server, in-memory events, and Codex and Browse/MCP experiments. They are separate from the current SDK and its alpha examples.
