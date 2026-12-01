@@ -70,7 +70,7 @@ trap 'exit 143' TERM
 server_url="http://host.docker.internal:$server_port"
 docker --context "$context" network create "$codex_network" >/dev/null
 docker --context "$context" network create "$opencode_network" >/dev/null
-docker_args=(--rm --init)
+docker_args=(--init)
 
 docker --context "$context" run -d --name "$opencode" --network "$opencode_network" "${docker_args[@]}" \
   --mount "type=bind,src=$opencode_secret,dst=/run/secrets/node.env,readonly" \
@@ -84,12 +84,9 @@ if [[ ${ALLOY_RELAY_EXTERNAL_LOGS:-0} == 1 ]]; then
   echo "Codex container: $codex"
   echo "OpenCode container: $opencode"
 
-  while [[ $(docker --context "$context" inspect --format '{{.State.Running}}' "$codex" 2>/dev/null || echo false) == true &&
-    $(docker --context "$context" inspect --format '{{.State.Running}}' "$opencode" 2>/dev/null || echo false) == true ]]; do
+  while true; do
     sleep 1
   done
-
-  exit 1
 fi
 
 docker --context "$context" logs --follow --since 0s "$opencode" | sed 's/^/[opencode] /' &
