@@ -28,7 +28,7 @@ The intended experience is:
 4. **Bring up the local server.** The exact start command, build process, supervision, and configuration API are later decisions.
 5. **Add and evolve nodes** as new needs emerge. Reuse the system's approved capabilities rather than recreate integration and deployment plumbing each time.
 
-The Go SDK supports building the local server and connected programs today. The proposed CLI starts with [scaffolding and progressive discovery](cli.md#proposed-first-cli-scaffolding-and-discovery) for people and their existing agents. An Alloy MCP interface could make selected operations available to those agents as well. Their exact overlap remains open. Skills guide usage; they do not grant authority.
+The Go SDK supports building the local server and connected programs today. The proposed CLI starts with [scaffolding and progressive discovery](cli.md#proposed-scaffolding-and-discovery) for people and their existing agents. An Alloy MCP interface could make selected operations available to those agents as well. Their exact overlap remains open. Skills guide usage; they do not grant authority.
 
 An **Alloy MCP server** is different from an **upstream MCP connection** configured as a capability. One lets an agent interact with Alloy; the other gives authorized participants access to tools provided elsewhere. Whether they share a process or listener is not part of this vision.
 
