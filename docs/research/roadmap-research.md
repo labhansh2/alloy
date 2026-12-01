@@ -52,7 +52,7 @@ First prove the user experience, then select the infrastructure it needs. Each s
 
 ### Conditional track — Durable delivery hardening and recovery
 
-- The [current baseline](../sdk.md#durable-events-between-go-nodes) uses SQLite for committed delivery, offline subscriptions, restart recovery, and bounded retries. The [alpha event demo](../../examples/alpha/README.md#run-the-durable-event-demo) exercises it across separate processes.
+- The [current baseline](../sdk.md#durable-events-between-go-nodes) uses SQLite for committed delivery, offline subscriptions, restart recovery, and bounded retries. The [alpha event demo](../../examples/alpha/events.md#run-the-durable-event-demo) exercises it across separate processes.
 - Extend validation around crash boundaries, duplicate side effects, disk/queue exhaustion, subscriber isolation, backup/restore, retention, and authorized replay. Revisit persistence only if workload evidence calls for a different backend.
 - Exit: documented and tested guarantees within stated storage assumptions. Never claim exactly-once external effects or durable workflow execution from a delivery queue alone.
 

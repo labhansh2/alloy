@@ -5,7 +5,8 @@
 ## Scope and package ownership
 
 - `alloy/server`: construct and run a local server, configure provider/MCP connections and client grants, manage upstream authentication, and own event storage and dispatch.
-- `alloy/node`: obtain authorized provider/MCP connection settings, publish and handle durable events, and optionally maintain a handshake-only session.
+- `alloy/node`: resolve authorized provider, MCP, and harness settings, publish and handle durable events, and optionally maintain a handshake-only session.
+- `alloy/harness`: named Codex/OpenCode profile options and the resolved provider and MCP connections. `alloy/harness/opencode` renders native OpenCode V2 configuration.
 - `alloy/mcp`: typed Streamable HTTP configuration and native endpoint/client settings, not an MCP tool API. See [native usage](../mcp/README.md).
 - `mcp.OAuth`: generic upstream MCP OAuth configuration with browser login, locked credential persistence, and refresh.
 - `alloy/provider`: `Config`, authentication callbacks/helpers, and `Connection` settings; no universal inference API or model catalog.
@@ -14,7 +15,7 @@
 - `alloy/credentials`: opaque, locked credential records and a namespaced encrypted local store. Integration-specific login, refresh, identity, and entitlement rules are not part of this storage contract. See [credential storage](../credentials/README.md).
 - `internal/` packages implement protocols, gateway enforcement, and storage internals; they are not public extension APIs.
 
-Only the Go node/server SDK is implemented. The separate [prototype guides](README.md#prototypes) do not establish support in this SDK.
+Only the Go node/server SDK is implemented. Experiments in the repository do not establish support in this SDK.
 
 ### Internal implementation boundaries
 
@@ -50,6 +51,7 @@ A node publishes and subscribes through the SDK. The Alloy server authenticates 
 - **Subscribe:** `n.Subscribe(ctx, name, subject)` creates or reopens a durable subscription under the authenticated client name. Use stable names across restarts and token rotations. A subscription's subject cannot be changed in place. Events published before creation stay in history without becoming part of its backlog. Events published after creation are held even while the subscriber is offline.
 - **Listen:** `subscription.Run(ctx, handler)` uses long-polling HTTP under the hood and runs the Go function in the node's process. It is independent of `Node.Run`. The application owns cancellation and reconnects or reports errors when `subscription.Run` returns. Alloy issues at most one active five-minute lease per subscription. Success acknowledges the delivery; errors or panics retry after one second and then two seconds, with the third failure retained in the store. Lost leases are eligible for redelivery after expiry or server restart. The same event ID can be delivered more than once; publishing a follow-up and acknowledging the input are separate operations.
 - **Server activity:** the database keeps event history, including payloads and events without subscribers, separately from the current status and attempt count for each delivery. There is no automatic pruning. Keep secrets out of payloads.
+- **Optional route logging:** `srv.SetEventLogger(logger, subjects...)` logs accepted event IDs and subjects only for explicitly selected subjects; payloads are never logged. The caller owns the destination. Logging happens after the SQLite commit and is best-effort; the file is not a delivery or acknowledgement journal.
 
 The database defaults to `alloy/events/events.sqlite` under the OS user config directory and opens on first use. `srv.SetEventStorePath(path)` before `Run` selects an alternative database and opens it at startup. Use a local filesystem and one running server per database. See [the Go node workflow](node.md#publish-and-subscribe-to-events) for the node-side API. Embedded transport adapters, SSE, typed schema discovery, and managed execution remain proposals.
 
@@ -59,7 +61,7 @@ The SDK does not enumerate available subjects or validate application payload sc
 
 `node.New(node.Config{Name, ServerURL, ClientToken})` validates configuration without connecting or starting processes:
 
-- `ServerURL` must be HTTP with a literal loopback IP and explicit valid port, without user credentials, non-root path, query, or fragment. Remote URLs and hostnames are rejected.
+- `ServerURL` must be HTTP with a literal loopback IP and explicit valid port, without user credentials, non-root path, query, or fragment. The exact `host.docker.internal` hostname is also accepted for Docker containers reaching their host's loopback server. Other remote URLs and hostnames are rejected.
 - `Name` is descriptive metadata, not identity, a unique registration, or authority.
 - An empty `ClientToken` permits only an anonymous handshake. A supplied token must authenticate against the server's client registry.
 
@@ -107,7 +109,7 @@ The node runs application code and native SDKs; the provider runs the model. All
 
 ## Authorization and credential boundaries
 
-- `server.Client` binds a unique name and token to approved `Providers`, `MCP` connections, and `Events` subject grants, with optional `ExpiresAt`. The grant namespaces are independent, and event send/receive authority is checked separately. Tokens must contain 32–4096 printable non-whitespace ASCII characters; operators must generate them randomly and provision them securely.
+- `server.Client` binds a unique name and token to approved `Providers`, `MCP` connections, `HarnessProfiles`, and `Events` subject grants, with optional `ExpiresAt`. A harness profile grant does not grant its dependencies. Event send/receive authority is checked separately. Tokens must contain 32–4096 printable non-whitespace ASCII characters; operators must generate them randomly and provision them securely.
 - The registry stores SHA-256 token hashes in memory. Grants are provider-wide: all supported HTTP operations beneath that connection's fixed upstream base URL, not only inference.
 - Zero expiry lasts until revocation or process exit. `RevokeClient(name)` prevents subsequent authenticated session admissions and provider, MCP, and event operations, but does not cancel already admitted work, end an already admitted SSE stream, or disconnect an existing handshake-only session. An event long poll rechecks authorization after waiting before it attempts to claim a delivery.
 - A connection's token retains all the client's grants. Selecting one connection does not narrow the token. Treat `Token()` as usable authority, avoid logs/arguments/source files, and do not reuse tokens across servers.
@@ -211,13 +213,34 @@ Explicit login discovers protected-resource and authorization-server metadata. I
 
 Dynamic registration is persisted before consent and retains the exact callback URL for reuse. Records are bound to the resource and validated against configured issuer, client and scope settings; incompatible records are not overwritten. Startup and requests load or refresh tokens using the store lock and save rotations before using them. Omitted token lifetime remains unspecified; explicit nonpositive or excessive lifetimes (over 366 days) are rejected rather than treated as non-expiring. A terminal `invalid_grant` clears the dead token; explicit login is required to recover. There is no request-triggered browser login or automatic replay of MCP operations. An optional introspection check during explicit login can detect an inactive unexpired token. Optional upstream identity fields are assertions, not verified OIDC identities.
 
-Notion is configuration in the [alpha example](../examples/alpha/README.md#notion-hosted-mcp), including its scope, introspection endpoint, optional identity fields, and dedicated MCP-token environment override. Existing alpha OAuth records from the old vendor package are left in their original namespace; the new resource-bound format requires a fresh explicit login. The [earlier live run](../examples/alpha/README.md#live-validation-2026-11-29) exercised the previous Notion-specific implementation. The generic flow is covered by mock OAuth tests for same-origin dynamic registration and a pre-registered public client with a separate issuer.
+Notion is configuration in the [alpha example](../examples/alpha/README.md#notion-hosted-mcp), including its scope, introspection endpoint, optional identity fields, and dedicated MCP-token environment override. Existing alpha OAuth records from the old vendor package are left in their original namespace; the new resource-bound format requires a fresh explicit login. The [earlier live run](../examples/alpha/inference.md#live-validation-2026-11-29) exercised the previous Notion-specific implementation. The generic flow is covered by mock OAuth tests for same-origin dynamic registration and a pre-registered public client with a separate issuer.
+
+## Harness profiles
+
+Register the provider and any MCP dependencies, then call `srv.AddHarnessProfile(name, harness.Profile{...})` before `Run`. Set exactly one of `Codex` or `OpenCode`; the profile stores a snapshot of the options and references to existing registrations. Registration does not grant access.
+
+```go
+err := srv.AddHarnessProfile("notes", harness.Profile{
+    Provider: "openai",
+    MCP:      []string{"notion"},
+    Codex:    &harness.CodexOptions{Model: "gpt-6-luna", SandboxMode: "read-only"},
+})
+```
+
+Grant the client `HarnessProfiles: []string{"notes"}` alongside the separate provider and MCP grants. The node uses `n.HarnessProfile(ctx, "notes")` without calling `n.Run`. Alloy checks the profile and every dependency in one request; any missing grant denies resolution. The result contains native connection settings with the node's existing Alloy credential. The endpoints continue to enforce their own grants and revocation. Profile responses do not carry credentials, and resolution does not start a process, probe upstreams, or select a workspace or thread.
+
+- **Codex:** the profile supplies native defaults for the local Codex SDK. The [alpha runner](../examples/alpha/inference.md#run-codex-with-notion-mcp) shows how to configure native Responses and local MCP endpoints. Use MCP registration names without dots in Codex profiles.
+- **OpenCode V2:** set an upstream model ID and the provider protocol (OpenAI-compatible Chat Completions or Responses). The [alpha OpenCode node](../examples/alpha/events.md#run-the-codexopencode-event-relay) resolves its server-side profile, renders native project JSON with `opencode.Config`, and launches OpenCode itself. The config references the Alloy credential by environment variable.
+
+## Agent-invoked event tools
+
+Today, application code calls `Publish` and `Subscribe`; a harness does not receive event delivery as an LLM tool. A future SDK integration could expose authorized publish/receive operations as tools that an agent can invoke, while keeping event storage, subject grants, delivery, and lineage in Alloy. This is an exploration, not an implemented API: tool semantics, durable subscription ownership, acknowledgment behavior, and how agent-level tool policy composes with client grants need design.
 
 ## Harness configuration and support proposal
 
-**Status: generalized harness integration is proposed.** Alloy's provider and MCP gateways let compatible clients keep their own harness. A harness runs on its chosen machine and retains its own agent loop, workspace, tools, approvals, and sandbox. The current SDK has no common harness configuration/deployment API, remote node enrollment, TypeScript connection API, or harness lifecycle manager.
+**Status: local Codex and OpenCode profile resolution is implemented.** A harness runs on its chosen machine and retains its own agent loop, workspace, tools, approvals, and sandbox. Managed workspaces, optional stores for native session state, and connection settings for remotely hosted harnesses are separate proposals. A profile supplies defaults; it is not an enforcement boundary for a node-owned process.
 
-The initial harnesses to assess are **OpenCode, Pi, Codex, and Claude Code**. The proposal is to provide the provider/MCP connection settings and other required configuration upstream from the Alloy server, then let users use each harness normally on its node. The exact configuration format and any additional settings needed by each harness remain to be researched and validated. Upstreamed configuration must contain Alloy endpoints and node-authorized Alloy credentials—not upstream provider secrets. Existing provider grants are connection-wide, so resource exposure must remain explicit.
+Further adapters to assess are **Claude Code, Pi, Grok Agent, and Antigravity**. Their native options, supported transports, and account requirements remain open. Resource exposure remains explicit and profile resolution does not transfer upstream secrets.
 
 ### OpenCode remote pairing proposal
 
@@ -229,14 +252,20 @@ This is a configuration-and-launch direction, not a commitment for Alloy to supe
 
 For Pi, Codex, and Claude Code, the current direction is to configure the harness on the node with Alloy-provided provider, MCP, and other applicable resource settings, so users can operate the harness in its normal environment. This is not yet a claim that each supports remote pairing or that every resource/configuration option is compatible. Assess each harness's supported configuration, authentication, remote/session model, and ability to restrict resource access before defining an adapter or promising support. Local harness tools and workspace access remain local to the machine running the harness unless an explicit, separately authorized mechanism is designed.
 
-| Harness     | Proposal to assess                                                                                                        | Current status                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| OpenCode    | Alloy-provisioned configuration and launch details for a server instance; remote local terminal/GUI clients pair with it. | Not implemented or validated; per-paired-client resource restrictions are open.                      |
-| Pi          | Configure its provider/MCP and other resource settings on the node; user operates Pi normally there.                      | Not implemented or validated; remote sharing model is open.                                          |
-| Codex       | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Local SDK path exercised in alpha; CLI/app modes and broader compatibility remain open.              |
-| Claude Code | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Not implemented or validated; supported configuration and remote access need separate investigation. |
+| Harness     | Proposal to assess                                                                                   | Current status                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| OpenCode    | Alloy-provisioned configuration for an explicitly launched instance; later, native remote pairing.   | Local profile rendering is implemented; remote pairing and its authorization are open.               |
+| Pi          | Configure its provider/MCP and other resource settings on the node; user operates Pi normally there. | Not implemented or validated; remote sharing model is open.                                          |
+| Codex       | Configure Alloy resources for the node-side harness where its supported interfaces permit.           | Local profile resolution is implemented; CLI/app modes and broader compatibility remain open.        |
+| Claude Code | Configure Alloy resources for the node-side harness where its supported interfaces permit.           | Not implemented or validated; supported configuration and remote access need separate investigation. |
 
-OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. The [local alpha runner](../examples/alpha/README.md#codex-sdk-validation-2026-11-30) exercised Alloy-backed ChatGPT-plan inference and local Notion MCP through the current Go SDK. Broader SDK, CLI, and app support still requires verifying endpoint selection, authentication, transports, entitlements, request size, and stream deadlines. The earlier Codex prototype remains separate evidence.
+OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. The [local alpha runner](../examples/alpha/inference.md#codex-sdk-validation-2026-11-30) exercised Alloy-backed ChatGPT-plan inference and local Notion MCP through the current Go SDK. Broader SDK, CLI, and app support still requires verifying endpoint selection, authentication, transports, entitlements, request size, and stream deadlines. The earlier Codex prototype remains separate evidence.
+
+### Proposed first non-Go node SDK
+
+Use the Codex relay as the first TypeScript consumer. Specify the authenticated HTTP contract for resolving harness profiles and their connections, publishing events, and subscribing, claiming, and finishing deliveries. Keep the wire contract and fixtures language-neutral; the TypeScript SDK can use them directly and call the native Codex SDK in the same process. The current internal routes are implementation details until that contract is published.
+
+The acceptance test is the existing relay with a TypeScript Codex node and the Go OpenCode node: it must preserve subject grants, correlation and causation IDs, and durable retry/acknowledgement behavior without a Go launcher in the Codex container. The [client registry proposal](cli.md#proposed-first-cli-local-client-bindings) is independent of the SDK language.
 
 ### Future helper capability delivery
 
