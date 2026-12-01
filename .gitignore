@@ -4,3 +4,6 @@
 node_modules/
 /examples/prototypes/codexnode/dist/
 /examples/prototypes/browsenode/dist/
+
+# Local alpha harness event log.
+harness-events.jsonl

@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -51,16 +50,5 @@ func run() error {
 
 	fmt.Printf("Listening on %s (subscription %s)\n", eventdemo.Subject, subscription)
 
-	return sub.Run(ctx, printMessage)
-}
-
-func printMessage(_ context.Context, event node.Event) error {
-	var message eventdemo.Message
-	if err := json.Unmarshal(event.Payload, &message); err != nil {
-		return fmt.Errorf("decode event message: %w", err)
-	}
-
-	_, err := fmt.Printf("Received %s from %s: %q\n", event.ID, event.Producer, message.Text)
-
-	return err
+	return sub.Run(ctx, eventdemo.PrintMessage)
 }
