@@ -28,7 +28,7 @@ The intended experience is:
 4. **Bring up the local server.** The exact start command, build process, supervision, and configuration API are later decisions.
 5. **Add and evolve nodes** as new needs emerge. Reuse the system's approved capabilities rather than recreate integration and deployment plumbing each time.
 
-The SDK supports building the server and connected programs. The CLI provides command-line interaction; the Alloy MCP server makes supported Alloy operations available to existing agents. Their exact operation sets, overlap, and authorization are not decided yet. Skills guide usage; they do not grant authority.
+The Go SDK supports building the local server and connected programs today. The proposed CLI starts with [scaffolding and progressive discovery](cli.md#proposed-first-cli-scaffolding-and-discovery) for people and their existing agents. An Alloy MCP interface could make selected operations available to those agents as well. Their exact overlap remains open. Skills guide usage; they do not grant authority.
 
 An **Alloy MCP server** is different from an **upstream MCP connection** configured as a capability. One lets an agent interact with Alloy; the other gives authorized participants access to tools provided elsewhere. Whether they share a process or listener is not part of this vision.
 
@@ -49,7 +49,7 @@ The server provides a place to declare and make approved access available to:
 
 Register native service connections with server-managed authentication rather than build a universal model router. Provider inference, MCP tools, and harness execution remain distinct capabilities. Harness configurations can compose approved connections, skills, and workspace access while retaining native SDKs and options. Supported browser/account authentication and API keys should both fit; their entitlements and compatibility remain integration-specific.
 
-Remote workspaces, approved server directories, HTTPS tunnels, and tunneled directory access are future registry possibilities, not current features. Common discovery and authorization do not require one protocol for every capability. Later placement/path optimization must preserve authority and explicit execution location.
+The current SDK offers opt-in HTTPS tunnels for native MCP only. Remote workspaces, approved server directories, and tunneled directory access remain future registry possibilities. [Common discovery](architecture.md#proposed-authenticated-discovery) can describe capabilities without replacing their native protocols. Later placement/path optimization must preserve authority and explicit execution location.
 
 “Central” means a common place to configure, discover, and authorize capabilities. It does not require every program, credential, or piece of knowledge to live or execute on one machine. One server is the starting model, not a settled design for federation, replication, or a user's entire lifetime of intelligence.
 
@@ -69,7 +69,7 @@ A node is not necessarily one workflow step. It can have internal state, ordinar
 
 Nodes can publish structured events and subscribe to relevant events through the server's broker. Not everything must be an event: resource operations can use request/response, and functions inside a node remain normal function calls. A connector node observes or acts on a service; a resource exposes a capability. Not every configured service needs a node wrapper.
 
-Alloy-managed programs and independently hosted programs should both fit the model. Which execution modes are implemented first, how nodes start, and what delivery guarantees they receive are open decisions. An event broker alone promises neither durable delivery nor workflow recovery.
+The first implemented path is [self-managed Go nodes with durable local delivery](sdk.md#durable-events-between-go-nodes). Existing subscriptions can receive queued work after downtime, while each application remains responsible for starting and stopping itself. Managed activation, remote delivery, and workflow recovery remain separate questions.
 
 ## Reading the Teralith example
 

@@ -16,10 +16,10 @@ Offer optional provider-assisted deployment, but ask **what needs to run and whe
 
 ## Deployment shapes, not interchangeable provider names
 
-- **Alloy server:** long-running connections, event routing, HTTP/SSE gateways, stable identity, and server-owned OAuth state. Begin with one active instance; the current memory-backed broker is not a horizontally scalable distributed service.
-- **Watcher/worker:** a continuous process, often with an outbound node session. Needs an appropriate restart policy and must handle reconnects. It does not necessarily need public ingress.
+- **Alloy server:** long-running connections, event routing, HTTP/SSE gateways, stable identity, and server-owned OAuth state. Begin with one active instance; the current SDK uses a single-server local SQLite event store. The earlier in-memory broker is still available as a separate prototype.
+- **Watcher/worker:** a continuous process with an outbound connection; the current Go event SDK long-polls independently of the handshake session. Needs an appropriate restart policy and must handle reconnects. It does not necessarily need public ingress.
 - **Finite routine/agent job:** starts, performs work, reports completion, and exits. Native harness SDKs may require spawning a CLI and accessing a writable workspace; runtime support must be verified.
-- **HTTP/scheduled function:** request-scoped work within platform limits. It may use Alloy resource connections, but cannot assume its subscription survives after the invocation ends. Push invocation, polling, or a queue-backed adapter would need explicit design.
+- **HTTP/scheduled function:** request-scoped work within platform limits. It may use Alloy resource connections. A durable subscription can survive between invocations, but it does not start a new invocation on arrival. Push invocation, polling, or a queue-backed adapter would need explicit design.
 - **Frontend/extension:** deployed or distributed through its normal ecosystem. Use an appropriate user/session flow, not embedded administrator or runner credentials.
 - **Embedded SDK client:** stays in the user's existing application, CI job, or service. Supply connection configuration and narrow runtime identity, not a replacement deployment framework.
 
@@ -112,8 +112,8 @@ If Alloy later operates a hosted deployment service, unattended deployment needs
 
 ## Suggested implementation order
 
-1. **Local packaging:** one server binary/image, simple supervision, prepared node environments, and stable private configuration paths. No database requirement.
-2. **One remote reference deployment:** a single-instance VM/container path, verified WSS/HTTP/SSE behavior, protected identity/OAuth state, and a deployed node reconnecting after restart.
+1. **Local packaging:** one server binary/image, simple supervision, prepared node environments, and stable private configuration paths. Event clients use the built-in SQLite store on the server; no separate database service is required.
+2. **One remote reference deployment:** a single-instance VM/container path, verified WSS/HTTP/SSE behavior, protected identity/OAuth and event state, and a deployed node reconnecting after restart. Report the deployed source revision or artifact digest; see [source and state](../runtime.md#proposed-source-deployments-and-runtime-state).
 3. **One optional managed-cloud adapter:** select from actual user demand and a live compatibility test. Generate reviewable native provider configuration and reuse native authentication before building a broad hosted deployment control plane.
 4. **Specialized node targets:** Vercel Daemons/container jobs, Cloudflare Containers, and request-scoped integrations where appropriate. Each needs its own lifecycle/compatibility tests; no universal deploy button promise.
 

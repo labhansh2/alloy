@@ -36,7 +36,7 @@ cd examples/alpha/event-publisher-node
 go run . -server http://127.0.0.1:PORT -message "hello from another node"
 ```
 
-The publisher prints the accepted event ID and exits; the subscriber prints the same ID, the authenticated publisher name, and the message. To see offline delivery, stop the subscriber with Ctrl-C, publish another message, then restart the subscriber with the same token. You can also restart Alloy before reconnecting the subscriber: use the same SQLite file and the new server address. Set `ALLOY_EVENT_STORE_PATH` in the server environment if you want a separate demo database. Events published before the first subscription aren't replayed.
+The publisher prints the accepted event ID and exits; the subscriber prints the same ID, the authenticated publisher name, and the message. To see offline delivery, stop the subscriber with Ctrl-C, publish another message, then restart the subscriber with the same token. You can also restart Alloy before reconnecting the subscriber: use the same SQLite file and the new server address. Set `ALLOY_EVENT_STORE_PATH` in the server environment if you want a separate demo database. Events published before the first subscription aren't replayed. See the [SDK event contract](../../docs/sdk.md#durable-events-between-go-nodes) for the database location, delivery leases, and retry behavior.
 
 ## Configure the client token
 
@@ -109,7 +109,7 @@ cd examples/alpha/server
 go run . -tunnel
 ```
 
-The server prints both its usual local address and a public HTTPS endpoint for each MCP connection. Only MCP routes are published, not the provider gateway, health check, or node handshake. Startup failure or loss of the tunnel stops the server; Ctrl-C stops both listeners and the owned ngrok process. `-login` still performs setup and exits without publishing anything.
+The server prints both its usual local address and a public HTTPS endpoint for each MCP connection. Only MCP routes are published. The provider gateway, event routes, health check, and node handshake stay local. Startup failure or loss of the tunnel stops the server; Ctrl-C stops both listeners and the owned ngrok process. `-login` still performs setup and exits without publishing anything.
 
 The node discovers the published endpoint through `n.PublicMCP(ctx, "notion")`, using its existing Alloy client credential. No public URL or additional MCP token needs to be configured on the node. Grants still cover the whole connection; tool scoping remains outside this slice.
 

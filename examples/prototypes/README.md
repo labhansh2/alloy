@@ -20,7 +20,7 @@ go run ./examples/prototypes/event-worker -connection /path/to/state/worker-node
 go run ./examples/prototypes/event-emitter -connection /path/to/state/emitter-node-connection.json
 ```
 
-Start the worker before the emitter. Events are ephemeral, not durable jobs.
+Start the worker before the emitter. This earlier protocol delivers ephemeral events. For the SQLite-backed implementation and offline delivery, use the [alpha event demo](../alpha/README.md#run-the-durable-event-demo).
 
 ## Upstream integration experiments
 

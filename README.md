@@ -1,16 +1,19 @@
 <div align="center">
-  <img src="docs/assets/light.png#gh-light-mode-only" width="120" alt="Alloy Soft Coral logo, light mode">
-  <img src="docs/assets/dark.png#gh-dark-mode-only" width="120" alt="Alloy Soft Coral logo, dark mode">
-  <h1>alloy</h1>
+  <h1>
+    <img src="docs/assets/light.png#gh-light-mode-only" width="120" alt="Alloy Soft Coral logo, light mode">
+    <img src="docs/assets/dark.png#gh-dark-mode-only" width="120" alt="Alloy Soft Coral logo, dark mode">
+    <br>
+    alloy
+  </h1>
   <p>build an intelligent system that grows with you</p>
 </div>
 
 ### current status
 
-- Research and prototyping: Alloy is not yet a production-ready system.
-- Building toward a self-owned, distributed intelligent system, with a shared server foundation and ordinary, connectable program nodes.
-- Intended entry points: existing agents and tools, supported by an SDK, CLI, MCP server, and skills—not a new first-party UI yet.
-- Automation and portable tooling are supporting capabilities, not the whole product.
+- **Phase:** Working on a user/agent facing sdk that allows declaration of the personal intelligent alloy server and nodes to consume and commuinicate with these resources. Not a production ready system yet.
+- **Current focus:** Robust event delivery systems for communication across nodes. Ideation on yaml based definition.
+- **Next focus:** Event discovery, CLI, server owned cli resource discovery and auth, remote harness options
+- **Direction:** A self-owned, distributed system that grows with you and utilizes the agents and tools you already use.
 
 Start with the [product vision](docs/vision.md) and [documentation index](docs/README.md). Public research lives in `docs/research/`; private planning documents are intentionally excluded from the public docs index.
 

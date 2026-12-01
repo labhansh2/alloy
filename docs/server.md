@@ -49,7 +49,7 @@ The returned token is the client's Alloy credential with its existing grants—n
 
 The current execution path is **node native SDK → Alloy gateway → upstream provider**, with responses returning through Alloy. The model executes at the provider, while application code runs on the node. The server sees request/response content and is an availability/bandwidth dependency. It buffers bounded request bodies before forwarding and flushes streamed responses immediately. No latency benchmark has been established. Raising the server-side timeout alone does not raise the separate one-minute timeout of `Connection.HTTPClient()`; see [gateway behavior](sdk.md#native-http-gateway-behavior).
 
-Native SDK support preserves provider APIs, not guaranteed compatibility with every SDK feature. OpenAI's Codex SDK is a separate, unvalidated harness integration; there is no current Codex setup helper or Alloy TypeScript node SDK. See [harness support status](sdk.md#harnesses-not-yet-supported-integrations).
+Native SDK support preserves provider APIs within the gateway's contract. The separate [Codex SDK alpha example](../examples/alpha/README.md#run-codex-with-notion-mcp) exercises a local harness path. There is no general Codex setup helper or Alloy TypeScript node SDK. See [harness support status](sdk.md#harness-configuration-and-support-proposal).
 
 Other HTTP services can still use `provider.Config{BaseURL: ..., Auth: ...}`. `provider.Authenticator` is a concurrent-safe request callback and `provider.BearerToken` supplies static bearer auth. Optional `CheckAuth` and `Login` callbacks let integrations own setup; `Run` performs auth preflight, while explicit `srv.Login(ctx, provider.LoginOptions{Method: ...})` invokes login before `Run`. These hooks do not normalize provider inference APIs.
 
@@ -63,7 +63,7 @@ Register `google.Provider()` from `alloy/provider/google` for the Gemini Develop
 
 ### OpenAI login and the minimal example
 
-The alpha server registers OpenAI and Notion's hosted MCP and reuses managed credentials at normal startup. Its only flag is `-login`, which performs explicit setup for both connections sequentially and exits:
+The alpha server registers OpenAI and Notion's hosted MCP and reuses managed credentials at normal startup. The `-login` flag performs explicit setup for both connections sequentially and exits:
 
 ```sh
 go run ./examples/alpha/server -login
@@ -83,7 +83,7 @@ go run ./examples/alpha/node -server http://127.0.0.1:PORT
 
 The node first lists Notion MCP tools through Alloy using the native MCP client, without invoking them or sending Notion content to the model. It then uses hardcoded provider `openai`, model `gpt-6-luna`, and its prompt in `examples/alpha/node/main.go`; the selected model must be available to the active account. The one native SDK streaming Responses call exits after `response.completed`; interrupted, failed, and incomplete streams are errors. It sends array input and `store: false`, omitting `max_output_tokens` to match the ChatGPT-plan preview contract. API-key usage and ChatGPT plan usage have different billing/limits. The gateway does not rewrite requests to meet these constraints; native callers must follow the selected authentication mode's contract.
 
-The only command-line options are server `-login` and node `-server`. Both programs load an optional `.env` from the working directory without overriding exported variables. The node also accepts `ALLOY_SERVER_URL` as the default for `-server`; provider, model, prompt, and client name remain hardcoded. The OpenAI integration supports its server-only `OPENAI_API_KEY` fallback. The node needs no upstream credentials. See the [alpha README](../examples/alpha/README.md) for the minimal workflow.
+The server also accepts `-tunnel` for MCP-only HTTPS exposure. The minimal node accepts `-server`, defaulting to `ALLOY_SERVER_URL`. Both programs load an optional `.env` from the working directory without overriding exported variables. Provider, model, prompt, and client name remain hardcoded in the minimal node. The OpenAI integration supports its server-only `OPENAI_API_KEY` fallback; the node needs no upstream credentials. See the [alpha README](../examples/alpha/README.md) for the full set of workflows.
 
 Automated tests cover mock OAuth callbacks, signed identity validation, scope/account rejection, refresh rotation, encrypted storage, and mock inference. An earlier manual minimal-server/node run returned successful inference without inspecting the authentication method. A subsequent [alpha run on 2026-11-29](../examples/alpha/README.md#live-validation-2026-11-29) explicitly completed Notion and ChatGPT browser authorization, persisted credentials, listed live Notion tools through Alloy, and completed native OpenAI streaming inference. This validates the tested local accounts/workspace, not universal login eligibility or all provider/MCP features. Official OpenAI references checked 2026-11-27: [registration/sign-in](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [refresh and accounts](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions), and [preview request constraints](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
 
@@ -97,7 +97,7 @@ The URL can point to an existing remote HTTPS deployment (including Vercel) or a
 
 See [native MCP usage](../mcp/README.md) and the [complete SDK contract](sdk.md#native-mcp-connection-gateway). This slice supports Streamable HTTP only, not stdio bridging, legacy HTTP+SSE, browser access, downstream OAuth, per-tool filtering, or automatic application configuration. It does not promote the tools-only prototype into the public SDK. General capability descriptors, discovery, and the other registration categories below remain proposals.
 
-**All remaining layouts, APIs, configuration fields, and commands below are design sketches, not implemented interfaces.** Start with explicit primitives; do not build a polished SDK just to reproduce these examples.
+**The following authoring layouts and APIs are design sketches unless explicitly identified as implemented.** For planned discovery, see the [architecture proposal](architecture.md#proposed-authenticated-discovery).
 
 ## Intended authoring experience
 
@@ -221,7 +221,7 @@ func NewServer() (*server.Server, error) {
 
 The helper functions are normal project code. They register definitions before startup; they should not start unmanaged background tasks or execute repository-supplied node code merely by discovering it. The initial setup is memory-backed: no database or durable queue is implied.
 
-The configuration APIs in this sketch are illustrative. Only the instance/lifecycle API and `AddProvider` / `AddMCP` / `AddClient` registrations documented above are implemented.
+The configuration APIs in this sketch are illustrative. See the [SDK reference](sdk.md) for the implemented lifecycle, registration, and event delivery APIs.
 
 ## Shared capabilities are configured once
 
@@ -348,13 +348,13 @@ note.tagged
     → activity-log subscription
 ```
 
-The server approves publish/subscribe permissions and routes events to connected subscribers. Nodes can remain independently understandable programs. Direct resource calls still use request/response; functions inside a node do not need to pass through the server.
+The current server approves send/receive permissions and durably queues deliveries for matching subscriptions, whether or not their nodes are connected. Direct resource calls still use request/response; functions inside a node do not need to pass through Alloy.
 
-For the initial in-memory path, say explicitly that events are ephemeral. Server restarts and offline subscribers do not imply replay. Separate logical subscriptions receive their own deliveries; replicas sharing one subscription may compete for work. Do not promise those semantics until the transport and broker implement and test them.
+The public Go SDK chose SQLite-backed delivery rather than the earlier in-memory prototype. Pending work for an existing subscription survives server restart; a new subscription does not receive old events. Each subscription has its own deliveries and only one active lease at a time. Managed replicas, replay, frontend observation, and webhook-triggered delivery remain proposals. See the [SDK contract](sdk.md#durable-events-between-go-nodes).
 
 ## One gateway, without making every node a web server
 
-The server owns the HTTP listener. It can route different kinds of traffic on the same port:
+The server owns the HTTP listener. Today it serves the local handshake, event routes, and approved provider/MCP routes. This sketch adds future control and webhook paths:
 
 ```text
 Alloy server listener
@@ -381,7 +381,7 @@ POST /hooks/notes
 - Route ownership and node-instance selection must be explicit; nodes cannot claim arbitrary server paths.
 - Synchronous verification challenges need request/response behavior, not only event publication.
 - Bound payload size, headers, concurrency, and response time. Surface offline-node failures rather than silently acknowledging unprocessed work.
-- If Alloy acknowledges after publishing an in-memory event, that is not a durable receipt or proof of completed processing.
+- A future webhook that waits for an event's durable acceptance could report that it was queued. That receipt would not prove a handler completed. Webhooks that require a synchronous response need a different contract.
 - A loopback listener is not internet-reachable. Public webhooks require deliberate exposure through a reachable deployment or an external tunnel; remote node connections require verified TLS and authentication.
 
 This is webhook forwarding, not a general reverse HTTP tunnel. Exposing an existing node-local frontend or HTTP application is a separate feature with its own routing, streaming, and security requirements. Webhook, MCP, and browser-facing endpoints should not inherit control-plane access merely because they share a listener.
@@ -394,7 +394,7 @@ Keep the entry point focused on assembly and lifetime:
 - Custom resource implementations live in ordinary packages, registered by setup code.
 - Provider credentials and node-instance credentials live in protected host storage, not committed configuration.
 - Prepared language environments and built artifacts live in explicitly managed locations, not assumed to exist on every host.
-- Logs and transient status are runtime concerns; durable state can be designed later when required.
+- Logs, transient status, and the durable event database are runtime concerns and stay outside source control.
 
 A trusted Go node may be explicitly linked into the server as an optional adapter. That is not dynamic Go source loading, and it shares the server's memory and OS privileges. It should use the same logical event/resource contract without pretending to be an isolated process.
 
@@ -412,7 +412,7 @@ A stock executable loading declarative setup remains an optional convenience ove
 
 The server can opt into native MCP reachability through `srv.EnableTunnel(ngrok.Open)` with `alloy/tunnel/ngrok`. The alpha server exposes `-tunnel` for this purpose. Ngrok is installed/configured separately; the SDK owns only the process it starts. Default startup remains local, and explicit login never starts a tunnel.
 
-Only MCP routes are mounted on the tunnel's separate loopback ingress. `Ready()` reports the original local listener; `TunnelReady()` and `TunnelURL()` report the published HTTPS origin, and `PublicMCPURL(name)` returns a registered connection's exact endpoint. Existing authentication/grants are unchanged. A failed tunnel shuts down the server, and server cancellation closes the tunnel and joins its process. Hosted consumers must be given an Alloy client credential, not the upstream credential. This does not implement remote `Node.Run`, tool-level restrictions, or arbitrary directory/application tunnels. See [configuration and lifecycle](../tunnel/README.md).
+Only MCP routes are mounted on the tunnel's separate loopback ingress; local event routes are not published. `Ready()` reports the original local listener; `TunnelReady()` and `TunnelURL()` report the published HTTPS origin, and `PublicMCPURL(name)` returns a registered connection's exact endpoint. Existing authentication/grants are unchanged. A failed tunnel shuts down the server, and server cancellation closes the tunnel and joins its process. Hosted consumers must be given an Alloy client credential, not the upstream credential. This does not implement remote `Node.Run`, tool-level restrictions, or arbitrary directory/application tunnels. See [configuration and lifecycle](../tunnel/README.md).
 
 ## Interactive authentication during server setup
 

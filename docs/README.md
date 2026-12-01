@@ -7,15 +7,15 @@ Start with [vision](vision.md) for the purpose of Alloy, [architecture](architec
 Each topic has a primary home; related documents link there rather than repeat its detailed contract:
 
 1. [Vision](vision.md): product goals, intended experience, and non-goals.
-2. [Architecture](architecture.md): current-state overview, system boundaries, and broad architectural proposals.
+2. [Architecture](architecture.md): current-state overview, system boundaries, and proposed discovery, schemas, and transports.
 3. [SDK](sdk.md): implemented Go contracts, request flow, authentication, limits, and compatibility.
 4. [Server](server.md): SDK-authored server composition, provider setup, and proposed server capabilities.
 5. [Node](node.md): ordinary connected programs, current Go usage, and future authoring patterns.
 6. [Runtime](runtime.md): proposed background servers/helpers, local resource access, enrollment, process lifetime, environments, and hosting.
-7. [CLI](cli.md): proposed command-line lifecycle, key generation, machine authorization, and diagnostics workflows.
+7. [CLI](cli.md): proposed scaffolding and progressive discovery, followed by editing, lifecycle, key generation, and machine authorization.
 8. [Security](security.md): current trust boundaries and proposed identities, delegation, credential lifecycle, and acceptance gates.
 
-The current SDK is Go-only and local by default, with [explicit MCP-only HTTPS tunnels](../tunnel/README.md) for native remote consumers. A general Alloy CLI, helpers, remote enrollment, and workload credential issuance are not implemented. Package documentation owns detailed [provider integration examples](../provider/README.md), [native MCP gateway usage](../mcp/README.md), and [credential-storage contracts](../credentials/README.md); the [alpha example](../examples/alpha/README.md) provides a runnable workflow.
+The current SDK is Go-only and local by default. It includes [durable node events](sdk.md#durable-events-between-go-nodes) and [explicit MCP-only HTTPS tunnels](../tunnel/README.md) for native remote MCP consumers. General discovery, an Alloy CLI, helpers, remote enrollment, and workload credential issuance are proposals. Package documentation owns detailed [provider integration examples](../provider/README.md), [native MCP gateway usage](../mcp/README.md), and [credential-storage contracts](../credentials/README.md); the [alpha examples](../examples/alpha/README.md) provide runnable workflows.
 
 ## Research
 
@@ -25,9 +25,4 @@ The current SDK is Go-only and local by default, with [explicit MCP-only HTTPS t
 
 ## Prototypes
 
-These guides preserve experiments and findings, not a claim of current SDK or production feature support:
-
-- [Shared prototype server](prototype/prototype-server.md)
-- [Events prototype](prototype/events-prototype.md)
-- [Codex prototype](prototype/codex-prototype.md)
-- [Browse/MCP prototype](prototype/browse-mcp-prototype.md)
+The [prototype examples](../examples/prototypes/README.md) document the exploratory server, in-memory events, and Codex and Browse/MCP experiments. They are separate from the current SDK and its alpha examples.

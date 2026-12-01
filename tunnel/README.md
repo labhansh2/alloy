@@ -1,6 +1,6 @@
 # Explicit MCP tunnels
 
-Alloy remains local by default. An explicitly enabled tunnel gives native remote MCP consumers an HTTPS endpoint while the server keeps the upstream credentials. It does not expose the provider gateway or optional node handshake, and it does not implement remote node enrollment.
+Alloy remains local by default. An explicitly enabled tunnel gives native remote MCP consumers an HTTPS endpoint while the server keeps the upstream credentials. It does not expose the provider gateway, node event routes, or optional node handshake, and it does not implement remote node enrollment.
 
 ## Enable ngrok
 
@@ -60,7 +60,7 @@ This is request configuration, not a new Alloy execution interface. The hosted c
 
 ## Exposure boundary
 
-The tunnel forwards to a separate loopback listener containing only MCP access checks and MCP HTTP routes. `/health`, provider HTTP routes, and `/alloy/node` are not mounted there. All MCP exchanges retain existing token, grant, revocation, session-isolation, and transport-limit checks. Browser-origin requests remain unsupported.
+The tunnel forwards to a separate loopback listener containing only MCP access checks and MCP HTTP routes. Health, provider, event, and node handshake routes are not mounted there. All MCP exchanges retain existing token, grant, revocation, session-isolation, and transport-limit checks. Browser-origin requests remain unsupported.
 
 TLS terminates at the tunnel provider, which is part of the trust boundary and can observe traffic and Alloy bearer credentials. The final hop from the local agent to Alloy is loopback HTTP. Alloy launches ngrok with request inspection disabled and suppresses raw process diagnostics, but does not claim to disable provider-side logging or override all existing agent policies. Upstream MCP bodies/results are not scrubbed. Treat public URLs as discoverable; the URL itself is not authorization.
 

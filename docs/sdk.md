@@ -1,11 +1,11 @@
 # SDK: current Go contracts
 
-**Status: implemented local SDK slice, reviewed 2026-11-29.** This document describes the current public contracts and limitations, not a production-readiness claim. Proposed CLI issuance, delegated enrollment, remote helpers, and harness composition are not implemented here. See [server design](server.md), [security proposals](security.md), and [runtime proposals](runtime.md).
+**Status: implemented local Go SDK, with proposed extensions marked separately.** This document describes current public contracts and limitations, not production readiness. See [server design](server.md), [security proposals](security.md), and [runtime proposals](runtime.md).
 
 ## Scope and package ownership
 
-- `alloy/server`: construct/run a local server, register provider/MCP connections and clients, check upstream authentication, explicitly log in providers, and revoke clients.
-- `alloy/node`: validate node configuration, optionally maintain a handshake-only session, and obtain authorized provider/MCP connection settings.
+- `alloy/server`: construct and run a local server, configure provider/MCP connections and client grants, manage upstream authentication, and own event storage and dispatch.
+- `alloy/node`: obtain authorized provider/MCP connection settings, publish and handle durable events, and optionally maintain a handshake-only session.
 - `alloy/mcp`: typed Streamable HTTP configuration and native endpoint/client settings, not an MCP tool API. See [native usage](../mcp/README.md).
 - `mcp.OAuth`: generic upstream MCP OAuth configuration with browser login, locked credential persistence, and refresh.
 - `alloy/provider`: `Config`, authentication callbacks/helpers, and `Connection` settings; no universal inference API or model catalog.
@@ -25,6 +25,7 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 - `internal/provider/proxy` and `internal/provider/wire`: native provider forwarding and route definitions. Provider and MCP forwarding stay separate because their protocol and security requirements differ.
 - `internal/httpauth`: protocol-neutral bearer/API-key validation, header application, and lazy environment-key resolution. Public provider helpers delegate to it; provider integrations construct their own public configs.
 - `internal/tunnel/ngrok`: ngrok process startup announcements, cancellation, and cleanup, without public SDK dependencies.
+- `internal/events` and `internal/events/wire`: SQLite event history, delivery state and leases, delivery notifications, and the private node/server event protocol.
 - `internal/credentialstore`: encrypted files, keyring access, and locking; `internal/nodesession` owns the optional node handshake/session transport. Experiments remain under `internal/prototype`.
 
 `server.AddMCP` and `server.AddProvider` translate public configs into forwarding-only configs; login/preflight hooks stay in server setup. Internal OAuth intentionally consumes the public `credentials.Store`/`Record` interfaces to support injected stores, but does not construct the default backend. Official MCP SDK helpers remain valid internal implementation dependencies. `internal/architecture` tests guard these import boundaries and the credential-contract exception. No public registration API, credential format, or native wire protocol is changed by this organization.
@@ -39,7 +40,7 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 
 `Ready()` closes once the listener is bound and serving is starting. It never closes on startup failure and stays closed after shutdown; observe the run result or context as well. `Addr()` is empty before binding and retains the last bound address afterward, so neither accessor is a continuing health check.
 
-The default local listener exposes a health check, node sessions, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish MCP routes through a separate loopback ingress; it never publishes the entire local listener. There are no administrative HTTP endpoints, durable client registry, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; distribute the URL returned by connection settings to native tools.
+The default local listener exposes a health check, node sessions, built-in event routes, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish only MCP routes through a separate loopback ingress. There are no administrative HTTP endpoints, durable client registry, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; use SDK connection settings for native tools and the node SDK for events.
 
 ## Durable events between Go nodes
 
@@ -51,6 +52,8 @@ A node publishes and subscribes through the SDK. The Alloy server authenticates 
 - **Server activity:** the database keeps event history, including payloads and events without subscribers, separately from the current status and attempt count for each delivery. There is no automatic pruning. Keep secrets out of payloads.
 
 The database defaults to `alloy/events/events.sqlite` under the OS user config directory and opens on first use. `srv.SetEventStorePath(path)` before `Run` selects an alternative database and opens it at startup. Use a local filesystem and one running server per database. See [the Go node workflow](node.md#publish-and-subscribe-to-events) for the node-side API. Embedded transport adapters, SSE, typed schema discovery, and managed execution remain proposals.
+
+The SDK does not enumerate available subjects or validate application payload schemas. See [proposed authenticated discovery](architecture.md#proposed-authenticated-discovery) and the [proposed node API names](node.md#proposed-send-and-onreceive).
 
 ## Node configuration and optional session
 
@@ -104,12 +107,12 @@ The node runs application code and native SDKs; the provider runs the model. All
 
 ## Authorization and credential boundaries
 
-- `server.Client` binds a unique name and token to explicitly registered `Providers` and `MCP` names, with optional `ExpiresAt`. Tokens must contain 32–4096 printable non-whitespace ASCII characters; operators must generate them randomly and provision them securely. The two grant namespaces are independent.
+- `server.Client` binds a unique name and token to approved `Providers`, `MCP` connections, and `Events` subject grants, with optional `ExpiresAt`. The grant namespaces are independent, and event send/receive authority is checked separately. Tokens must contain 32–4096 printable non-whitespace ASCII characters; operators must generate them randomly and provision them securely.
 - The registry stores SHA-256 token hashes in memory. Grants are provider-wide: all supported HTTP operations beneath that connection's fixed upstream base URL, not only inference.
-- Zero expiry lasts until revocation or process exit. `RevokeClient(name)` prevents subsequent authenticated session admissions and provider/MCP HTTP requests, but does not cancel already admitted work, end an already admitted SSE stream, or disconnect an existing handshake-only session.
+- Zero expiry lasts until revocation or process exit. `RevokeClient(name)` prevents subsequent authenticated session admissions and provider, MCP, and event operations, but does not cancel already admitted work, end an already admitted SSE stream, or disconnect an existing handshake-only session. An event long poll rechecks authorization after waiting before it attempts to claim a delivery.
 - A connection's token retains all the client's grants. Selecting one connection does not narrow the token. Treat `Token()` as usable authority, avoid logs/arguments/source files, and do not reuse tokens across servers.
 - No model/operation allowlists, spending/concurrency quotas, automatic token issuance/renewal, or delegation authority are implemented.
-- Browser-origin node/provider requests are rejected. Loopback is not authentication or hostile-code isolation; same-user processes may steal credentials. Verified remote server identity and TLS are not implemented by this transport.
+- Browser-origin node, provider, MCP, and event requests are rejected. Loopback is not authentication or hostile-code isolation; same-user processes may steal credentials. Verified remote server identity and TLS are not implemented by this transport.
 
 Upstream credentials remain server-side during gateway authentication, but native response bodies are not scrubbed for secrets an upstream itself returns. Trusted server code and the server's OS principal remain within the trust boundary.
 
@@ -212,7 +215,7 @@ Notion is configuration in the [alpha example](../examples/alpha/README.md#notio
 
 ## Harness configuration and support proposal
 
-**Status: proposed architecture, not implemented harness integrations.** Alloy's provider and MCP gateways are intended to let users keep using their preferred harnesses while Alloy supplies configured resources. A harness runs on its chosen machine and uses resources configured or authorized by Alloy; Alloy does not thereby take over that harness's agent loop, workspace, tools, approvals, or sandbox. The current SDK has no common harness configuration/deployment API, remote node enrollment, TypeScript connection API, or harness lifecycle manager.
+**Status: generalized harness integration is proposed.** Alloy's provider and MCP gateways let compatible clients keep their own harness. A harness runs on its chosen machine and retains its own agent loop, workspace, tools, approvals, and sandbox. The current SDK has no common harness configuration/deployment API, remote node enrollment, TypeScript connection API, or harness lifecycle manager.
 
 The initial harnesses to assess are **OpenCode, Pi, Codex, and Claude Code**. The proposal is to provide the provider/MCP connection settings and other required configuration upstream from the Alloy server, then let users use each harness normally on its node. The exact configuration format and any additional settings needed by each harness remain to be researched and validated. Upstreamed configuration must contain Alloy endpoints and node-authorized Alloy credentials—not upstream provider secrets. Existing provider grants are connection-wide, so resource exposure must remain explicit.
 
@@ -230,10 +233,10 @@ For Pi, Codex, and Claude Code, the current direction is to configure the harnes
 | ----------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | OpenCode    | Alloy-provisioned configuration and launch details for a server instance; remote local terminal/GUI clients pair with it. | Not implemented or validated; per-paired-client resource restrictions are open.                      |
 | Pi          | Configure its provider/MCP and other resource settings on the node; user operates Pi normally there.                      | Not implemented or validated; remote sharing model is open.                                          |
-| Codex       | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Not implemented or validated; SDK/CLI/app modes and compatibility need separate investigation.       |
+| Codex       | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Local SDK path exercised in alpha; CLI/app modes and broader compatibility remain open.              |
 | Claude Code | Configure Alloy resources for the node-side harness where its supported interfaces permit.                                | Not implemented or validated; supported configuration and remote access need separate investigation. |
 
-OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. Its endpoint/key configuration knobs make Alloy gateway wiring a candidate, not a validated Alloy integration. The experimental Codex prototype is not evidence of current public SDK compatibility. Before claiming Codex support, verify selected endpoint/authentication instead of ambient login, HTTP Responses transport instead of unsupported upgrades, model/account entitlement, request size, and stream deadlines.
+OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. The [local alpha runner](../examples/alpha/README.md#codex-sdk-validation-2026-11-30) exercised Alloy-backed ChatGPT-plan inference and local Notion MCP through the current Go SDK. Broader SDK, CLI, and app support still requires verifying endpoint selection, authentication, transports, entitlements, request size, and stream deadlines. The earlier Codex prototype remains separate evidence.
 
 ### Future helper capability delivery
 

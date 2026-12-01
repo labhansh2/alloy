@@ -1,6 +1,6 @@
 # Roadmap, research and validation
 
-**Status: scenario-led research plan, not a release commitment.** The [vision](../vision.md) is a growing personal intelligent system, not an automation engine or tooling proxy alone. Server APIs, launch mechanisms, node execution, and transports remain open; [design status](../private/design-status.md) records the decisions to make later.
+**Status: scenario-led research plan, not a release commitment.** See the [current SDK](../sdk.md) for implemented server, node, and delivery contracts. The [architecture](../architecture.md) and [CLI proposal](../cli.md) track current design directions.
 
 ## Research conclusions
 
@@ -30,7 +30,7 @@ First prove the user experience, then select the infrastructure it needs. Each s
 - Validate installation guidance and a server-authoring skill with an existing agent. Use the SDK to construct a local server; make the same example understandable to a user writing it manually.
 - Define the minimum useful CLI and Alloy MCP operations for this example, with explicit administrative versus ordinary client authority. Do not require a separate UI or full command parity.
 - Declare one supported provider/harness/MCP or service capability, its credential source, and the client's approved access. Connect a useful node and inspect its result and failure path.
-- Preserve validated prototype primitives. Use bounded events and explicit delivery limitations; avoid new mandatory manifests, runtimes, databases, or transport rewrites unless the scenario requires them.
+- Build on the current bounded delivery contracts and local SQLite store rather than require new manifests, runtimes, persistence layers, or transports.
 - Exit: a reproducible local experience, denied-access tests, safe credential handling, observable startup/shutdown, and honest restart/offline behavior. Do not expose the prototype publicly as part of this proof.
 
 ### 2 — Demonstrate growth and reuse
@@ -50,10 +50,10 @@ First prove the user experience, then select the infrastructure it needs. Each s
 - Implement/review enrollment, server identity verification, mTLS, authorization, audit, credential rotation/revocation and reconnect. Add external secret store/keychain integration; built-in vault only after dedicated design review. First useful narrowly scoped integration and approved MCP adapter.
 - Exit: two-machine demo, network interruption and reconnect, malicious/expired/replayed credential tests, cross-server isolation, secret leak tests, operational recovery documentation and independent security review before public exposure.
 
-### Conditional track — Durable delivery and recovery
+### Conditional track — Durable delivery hardening and recovery
 
-- Enter this track only when selected events must survive restarts or disconnection. Choose persistence after defining acceptance, delivery, ack, retention, retry, and idempotency requirements.
-- SQLite is a candidate for a single-host queue, not a product requirement. Test crash boundaries, duplicate side effects, disk/queue exhaustion, subscriber isolation, backup/restore, and authorized replay.
+- The [current baseline](../sdk.md#durable-events-between-go-nodes) uses SQLite for committed delivery, offline subscriptions, restart recovery, and bounded retries. The [alpha event demo](../../examples/alpha/README.md#run-the-durable-event-demo) exercises it across separate processes.
+- Extend validation around crash boundaries, duplicate side effects, disk/queue exhaustion, subscriber isolation, backup/restore, retention, and authorized replay. Revisit persistence only if workload evidence calls for a different backend.
 - Exit: documented and tested guarantees within stated storage assumptions. Never claim exactly-once external effects or durable workflow execution from a delivery queue alone.
 
 ### Conditional track — Product hardening
@@ -75,7 +75,7 @@ Server-hosted resource providers on remote nodes; constrained-device gateway for
 
 ## Decisions to make with the user
 
-The broader [open-question register](../private/design-status.md#questions-to-decide-later) also covers growth, source versus state, agent authority, SDK/CLI/MCP responsibilities, and memory/workspaces. The questions below narrow the engineering scenarios rather than override that register.
+The questions below narrow the engineering scenarios. See the [runtime](../runtime.md#proposed-source-deployments-and-runtime-state) and [CLI](../cli.md#proposed-first-cli-scaffolding-and-discovery) proposals for source ownership, hosting, and agent-facing workflows.
 
 1. What is the first useful personal system and how should it grow? Does the scenario require durable delivery, remote nodes, or just local participation?
 2. Is the initial audience a single trusted user per server or mutually untrusted users? The proposed design isolates servers, but does not offer hostile multi-tenancy inside one server.

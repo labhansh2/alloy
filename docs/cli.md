@@ -13,7 +13,31 @@ This document owns command-line workflows and interaction proposals. [Server aut
 - Never put secrets in arguments, URLs, source files, normal output logs, or shell history. Use protected input/output paths; deliberately revealing a newly issued credential once is a separate action.
 - Complement the SDK and Alloy MCP interface. Their exact operation overlap, packaging, and administrative APIs remain undecided.
 
+## Proposed first CLI: scaffolding and discovery
+
+The first useful workflow is for a person or their existing agent to connect to an Alloy server, discover a capability it can use, and scaffold a local node that uses it. Start with ordinary Go projects and a read-only client of the [proposed discovery protocol](architecture.md#proposed-authenticated-discovery). Local scaffolding can work without a server; scaffolding that uses a known subject can use its discovered contract. Neither action registers the project, grants access, installs dependencies, runs code, or deploys it.
+
+Use progressive disclosure: top-level help introduces the main command groups, command help explains scope and prerequisites, and list output gives short summaries with names to inspect. An inspect command reveals the relevant permissions, schema/example, or runtime status. Offer machine-readable output and actionable errors so agents can discover capabilities without reading a full manual or interpreting terminal formatting.
+
+```sh
+alloy --help
+alloy node --help
+alloy node init note-watcher
+alloy node list --server home
+alloy node inspect note-watcher --server home --json
+alloy resource list --server home --kind provider
+alloy event inspect note.updated.v1 --server home --json
+```
+
+These names are examples. The selected server and credential determine visibility. Distinguish declared definitions, observed instances, and durable subscriptions; list and inspect must show what the server knows, including when liveness or a source revision is unknown. First acceptance case: given a URL and credential, a user or agent discovers an allowed event, inspects its payload contract, and creates a local Go node that can send it using its own approved credential.
+
+## Proposed editing and deployments
+
+Keep source in user-owned version control. Later, an agent with repository access could edit a working checkout and propose a diff for review. Discovering a node or receiving its events should not imply access to its source, permission to edit it, or authority to deploy it. Local edits, review, and deployment are separate actions. See [source, deployments, and runtime state](runtime.md#proposed-source-deployments-and-runtime-state) for local and hosted instances.
+
 ## Proposed server and node workflows
+
+These broader lifecycle and administration workflows build on the first slice; they are not prerequisites for scaffolding or inspection.
 
 ```sh
 alloy server init --name home
@@ -21,10 +45,10 @@ alloy server start --config alloy.yaml
 alloy server list
 alloy server status home
 alloy server stop home
-alloy nodes add .agents/nodes/watch --server home
-alloy nodes list --server home
-alloy nodes run watch --server home
-alloy resources add github deploy-api --server home
+alloy node add .agents/nodes/watch --server home
+alloy node list --server home
+alloy node run watch --server home
+alloy resource add github deploy-api --server home
 alloy secrets put github-token --server home
 ```
 

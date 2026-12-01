@@ -2,7 +2,7 @@
 
 A node is **an ordinary, reusable, connectable program**. A registered set of handlers with an optional lifecycle is a useful authoring style, not the definition of every node. Preserve the plain-function examples below while leaving exact APIs, required metadata, and execution modes open.
 
-**Status: a minimal Go connection/lifecycle SDK is implemented; the remaining authoring patterns are proposals.** Existing applications, watchers, connectors, agents, and user-built frontends should be able to participate without turning every internal function into an Alloy handler. The [vision](vision.md) takes precedence where earlier sketches prescribe a mandatory manifest, runner, or SDK-owned main loop.
+**Status: standalone Go nodes have connection settings, optional handshake sessions, and durable event delivery.** Existing applications, watchers, connectors, agents, and future user-built frontends should be able to participate without turning every internal function into an Alloy handler. The [vision](vision.md) takes precedence where earlier sketches prescribe a mandatory manifest, runner, or SDK-owned main loop.
 
 See the [current SDK specification](sdk.md) for consolidated implemented contracts, limits, and native-client compatibility. Future enrollment/helper proposals do not change the current loopback-only transport.
 
@@ -14,7 +14,7 @@ import "alloy/node"
 n, err := node.New(node.Config{
     Name:      "deployment-watcher",
     ServerURL: "http://127.0.0.1:8080", // Use the running server's address.
-    // ClientToken: protectedAlloyToken, // Optional; required for provider access.
+    // ClientToken: protectedAlloyToken, // Optional for handshake; required for authorized resources and events.
 })
 if err != nil {
     return err
@@ -49,7 +49,7 @@ go run ./examples/alpha/node -server http://127.0.0.1:PORT
 
 The alpha server registers OpenAI, so complete its login setup first. Both alpha examples read `ALLOY_CLIENT_TOKEN` from their environment; use their `.env.example` templates to configure the same protected random token on each side. The alpha node makes one inference call and exits; the long-lived session API above remains available to other programs. A bare `server.New()` in other programs still needs no provider or account.
 
-Provider access is native-compatible access **through the server**, not a direct connection to the upstream. Request/response content traverses the gateway. A native inference SDK helper does not establish Codex SDK compatibility or authorize local shell/filesystem tools; see [current harness limitations](sdk.md#harnesses-not-yet-supported-integrations).
+Provider access is native-compatible access **through the server**, not a direct connection to the upstream. Request/response content traverses the gateway. A native inference SDK helper does not establish Codex SDK compatibility or authorize local shell/filesystem tools; see [current harness limitations](sdk.md#harness-configuration-and-support-proposal).
 
 ### One node concept, optional declarative metadata
 
@@ -92,7 +92,13 @@ return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
 
 Start the subscription once before publishing requests that must reach it. Alloy retains subsequent requests while the worker is offline and acknowledges only after the worker reports success. A node that's part of another application keeps that application's lifecycle. Payloads use JSON; use a shared Go type or a documented payload contract and a versioned subject. Neither node needs the handshake-only `n.Run`.
 
-See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes).
+See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes) and the [runnable alpha example](../examples/alpha/README.md#run-the-durable-event-demo).
+
+### Proposed `Send` and `OnReceive`
+
+One possible authoring API is `n.Send(ctx, subject, payload)` and `n.OnReceive(ctx, name, subject, handler)`. `Send` addresses a subject, which can have zero or more recipients. `OnReceive` could create or reopen a named durable inbox and run its handler in one call. Keep separate registration available for apps that want to establish durable receipt before the handler starts. These names and the combined operation are proposals; the current methods are `Publish`, `Subscribe`, and `Subscription.Run`.
+
+Separate three concerns: what the node's code does, which subjects the server authorizes, and which durable inboxes have been created. The current SDK does not require a manifest or separate declaration of publishing intent. A future YAML file can describe requested event directions, subject versions, and subscription names, but it does not grant access or retroactively queue old events. See [proposed schema discovery](architecture.md#proposed-event-schemas-and-streams) for how independently written nodes could learn a payload contract.
 
 ## Longer-term authoring patterns
 
@@ -141,9 +147,9 @@ The manifest should not contain server credentials or hard-code a server. A node
 
 Built-in trigger declarations could cover webhooks, schedules, tickers, and polling, building on the legacy direction. For example, a webhook declaration could request a logical route and reference protected service credentials; secrets must not be embedded in YAML. Route approval, signature verification, dispatch behavior, and exact trigger schemas remain future design work.
 
-### Go
+### Earlier Go authoring sketch
 
-The implemented Go entry point is shown above. The following handler API is a **future sketch**, not the current `alloy/node` API. Use a `main` package for a standalone node, with normal functions as handlers:
+The current [Go event API](#publish-and-subscribe-to-events) already supports plain functions and a standalone `main` package. This earlier sketch keeps a possible lifecycle/registration style for comparison; the proposed `Send` and `OnReceive` convenience API above is a separate direction.
 
 ```go
 package main
