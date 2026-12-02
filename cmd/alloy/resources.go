@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -203,6 +202,10 @@ func checkResource(ctx context.Context, cfg config, name string) error {
 }
 
 func (a *app) login(ctx context.Context, cfg config, args []string) error {
+	if len(args) > 0 && args[0] == "all" {
+		return a.loginAll(ctx, cfg, args[1:])
+	}
+
 	names := []string{}
 	method := ""
 
@@ -224,7 +227,7 @@ func (a *app) login(ctx context.Context, cfg config, args []string) error {
 			options = append(options, huh.NewOption(name, name))
 		}
 
-		if err := huh.NewMultiSelect[string]().Title("Log in to server resources").Options(options...).Value(&names).Run(); err != nil {
+		if err := huh.NewForm(huh.NewGroup(huh.NewMultiSelect[string]().Title("Log in to server resources").Options(options...).Value(&names))).WithInput(a.in).WithOutput(a.out).RunWithContext(ctx); err != nil {
 			return err
 		}
 	}
@@ -249,8 +252,8 @@ func (a *app) login(ctx context.Context, cfg config, args []string) error {
 
 func (a *app) loginResource(ctx context.Context, cfg config, name, method string) error {
 	if name == "openai" {
-		if method == "token" && os.Getenv("ALLOY_LOGIN_TOKEN_FILE") != "" {
-			secret, err := credentialstore.ReadPrivateFile(os.Getenv("ALLOY_LOGIN_TOKEN_FILE"))
+		if method == "token" && a.tokenFile(name) != "" {
+			secret, err := credentialstore.ReadPrivateFile(a.tokenFile(name))
 			if err != nil {
 				return err
 			}
@@ -287,7 +290,7 @@ func (a *app) loginResource(ctx context.Context, cfg config, name, method string
 		err    error
 	)
 
-	if path := os.Getenv("ALLOY_LOGIN_TOKEN_FILE"); path != "" {
+	if path := a.tokenFile(name); path != "" {
 		secret, err = credentialstore.ReadPrivateFile(path)
 	} else {
 		if !a.interactive() {

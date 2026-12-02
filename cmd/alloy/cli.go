@@ -40,7 +40,7 @@ Resources
   alloy <server> resources [--details]
   alloy <server> providers|mcps|harness-profiles [list|inspect <name>]
   alloy <server> services             explicit credential checks, not readiness
-  alloy <server> login [resource] [--method browser|token]
+  alloy <server> login [resource|all] [--method browser|token]
   alloy <server> logout <resource>
 
 Use --help on a group for more detail; --json returns a versioned document.
@@ -52,13 +52,14 @@ Same-user credentials must not be copied to containers or remote machines.
 `
 
 type app struct {
-	root    string
-	in      *os.File
-	out     io.Writer
-	json    bool
-	details bool
-	kind    string
-	emitted bool
+	root     string
+	in       *os.File
+	out      io.Writer
+	json     bool
+	details  bool
+	kind     string
+	emitted  bool
+	allLogin bool
 }
 
 // Run executes one CLI invocation. The executable owns signals and exit codes.
@@ -296,7 +297,7 @@ func validateCommand(args []string) error {
 			return nil
 		}
 
-		if knownResource(args[2]) && (len(args) == 3 || (len(args) == 5 && args[3] == "--method" && (args[4] == "token" || args[4] == "browser"))) {
+		if (knownResource(args[2]) || args[2] == "all") && (len(args) == 3 || (len(args) == 5 && args[3] == "--method" && (args[4] == "token" || args[4] == "browser"))) {
 			return nil
 		}
 	}

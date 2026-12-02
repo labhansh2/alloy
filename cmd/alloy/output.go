@@ -65,6 +65,8 @@ func commandHelp(args []string, explicit bool) string {
 		switch args[1] {
 		case "resources", "providers", "mcps", "harness-profiles":
 			return "Alloy resource inspection\n\n  alloy <server> resources [--details] [--json]\n  alloy <server> providers|mcps|harness-profiles [list|inspect <name>] [--details] [--json]\n\nRead-only: no credential refresh, upstream calls, login, or execution.\n"
+		case "login":
+			return "Alloy resource login\n\n  alloy <server> login [resource|all] [--method browser|token]\n\nlogin all attempts every configured service and reports each result.\nBrowser login requires a terminal. Batch API-key files must be resource-specific:\nALLOY_LOGIN_TOKEN_FILE_OPENAI, _GEMINI, _ANTHROPIC (private 0600 files).\n"
 		}
 	}
 

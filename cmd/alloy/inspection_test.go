@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,6 +81,70 @@ func TestInspectionRedactsKnownSecretLocations(t *testing.T) {
 	for _, secret := range []string{"seeded-secret", "another-secret", "password", "query-secret", "raw-secret", "header-secret", "sk-key-secret", "\\u001b"} {
 		if strings.Contains(string(data), secret) {
 			t.Fatal("secret/control escaped redaction", string(data))
+		}
+	}
+}
+
+func TestLoginAllContinuesAndCancels(t *testing.T) {
+	cfg := config{Name: "teralith", Resources: []string{"openai", "gemini", "anthropic"}, SignedOut: []string{"gemini", "anthropic"}}
+	visited := []string{}
+
+	report, updated, failures := authenticateAll(t.Context(), cfg, func(ctx context.Context, name string) error {
+		visited = append(visited, name)
+		if name == "openai" {
+			return errors.New("example failure")
+		}
+
+		return nil
+	})
+	if len(visited) != 3 || report.OK || len(failures) != 1 || len(updated.SignedOut) != 0 || report.Results[1].Status != "succeeded" {
+		t.Fatal(report, updated, failures)
+	}
+
+	if len(cfg.SignedOut) != 2 {
+		t.Fatal("mutated original configuration")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	visited = nil
+
+	report, _, failures = authenticateAll(ctx, cfg, func(ctx context.Context, name string) error { visited = append(visited, name); cancel(); return nil })
+	if len(visited) != 1 || report.Results[1].Status != "canceled" || len(failures) == 0 {
+		t.Fatal(report, failures)
+	}
+}
+
+func TestLoginAllDoesNotReuseOneKeyForEveryService(t *testing.T) {
+	testHome(t)
+	t.Setenv("ALLOY_LOGIN_TOKEN_FILE", "shared-key")
+	t.Setenv("ALLOY_LOGIN_TOKEN_FILE_GEMINI", "gemini-key")
+
+	a := app{allLogin: true}
+	if a.tokenFile("gemini") != "gemini-key" || a.tokenFile("anthropic") != "" {
+		t.Fatal("batch login inherited a shared credential")
+	}
+
+	a.allLogin = false
+	if a.tokenFile("anthropic") != "shared-key" {
+		t.Fatal("single login changed")
+	}
+}
+
+func TestEmptyLoginAllAndStaticOverview(t *testing.T) {
+	testHome(t)
+	command(t, "create", "--name", "teralith")
+
+	var report loginReport
+	if err := json.Unmarshal([]byte(command(t, "teralith", "login", "all", "--json")), &report); err != nil || !report.OK || len(report.Results) != 0 {
+		t.Fatal(report, err)
+	}
+
+	for _, cmd := range [][]string{{"list"}, {"teralith"}, {"teralith", "--details"}} {
+		text := command(t, cmd...)
+		if !strings.Contains(text, "Providers") || !strings.Contains(text, "MCP connections") || !strings.Contains(text, "Harness profiles") {
+			t.Fatal(text)
 		}
 	}
 }
