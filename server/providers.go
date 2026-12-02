@@ -182,7 +182,7 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	client, ok := s.clientLocked(r)
-	allowed := client.providers[name]
+	allowed := client.local || client.providers[name]
 	gateway := s.providers[name]
 	s.mu.Unlock()
 

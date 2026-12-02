@@ -1,0 +1,123 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"alloy/internal/localstate"
+)
+
+type envelope struct {
+	SchemaVersion int      `json:"schema_version"`
+	Kind          string   `json:"kind"`
+	Data          any      `json:"data"`
+	Warnings      []string `json:"warnings"`
+}
+
+type commandError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *commandError) Error() string { return e.Message }
+
+func cliFailure(code, message string) error { return &commandError{Code: code, Message: message} }
+
+func serverCLI(name string) string {
+	if name == "node" || name == "server" {
+		return "alloy server " + name
+	}
+
+	return "alloy " + name
+}
+
+func errorEnvelope(err error) any {
+	var failure *commandError
+	if !errors.As(err, &failure) {
+		failure = &commandError{Code: "command_failed", Message: err.Error()}
+	}
+
+	failure = &commandError{Code: failure.Code, Message: safeText(failure.Message)}
+
+	return struct {
+		SchemaVersion int           `json:"schema_version"`
+		Kind          string        `json:"kind"`
+		Error         *commandError `json:"error"`
+	}{1, "error", failure}
+}
+
+func wantsHelp(args []string) bool {
+	for _, arg := range args {
+		if arg == "--help" || arg == "-h" {
+			return true
+		}
+	}
+
+	return len(args) > 0 && args[0] == "help"
+}
+
+func commandHelp(args []string, explicit bool) string {
+	if len(args) > 0 && args[0] == "node" && !explicit {
+		return "Alloy nodes\n\n  alloy node create [path] [--name n] [--sdk path]\n  alloy node list [--server name] [--details] [--json]\n  alloy node inspect <name|path> [--server name] [--json]\n  alloy node run <name|path> [--server name]\n\nNo path: create under ~/.alloy/nodes with metal-name suggestions.\nCreation never registers or executes a node. Run uses a unique registration\nor the sole configured server; ambiguity requires selection or --server.\n"
+	}
+
+	if len(args) > 1 {
+		switch args[1] {
+		case "resources", "providers", "mcps", "harness-profiles":
+			return "Alloy resource inspection\n\n  alloy <server> resources [--details] [--json]\n  alloy <server> providers|mcps|harness-profiles [list|inspect <name>] [--details] [--json]\n\nRead-only: no credential refresh, upstream calls, login, or execution.\n"
+		case "login":
+			return "Alloy resource login\n\n  alloy <server> login [resource|all] [--method browser|token]\n\nlogin all attempts every configured service and reports each result.\nBrowser login requires a terminal. Batch API-key files must be resource-specific:\nALLOY_LOGIN_TOKEN_FILE_OPENAI, _GEMINI, _ANTHROPIC (private 0600 files).\n"
+		}
+	}
+
+	return help
+}
+
+func commandKind(args []string, explicit bool) string {
+	if len(args) == 0 || args[0] == "list" {
+		return "server.list"
+	}
+
+	if args[0] == "create" {
+		return "server.list"
+	}
+
+	if args[0] == "node" && !explicit {
+		if len(args) > 1 {
+			return "node." + args[1]
+		}
+
+		return "node.list"
+	}
+
+	if len(args) == 1 {
+		return "server.details"
+	}
+
+	category := map[string]string{"resources": "resource", "providers": "provider", "mcps": "mcp", "harness-profiles": "harness_profile"}[args[1]]
+	if category != "" {
+		if len(args) > 2 && args[2] == "inspect" {
+			return category + ".details"
+		}
+
+		return category + ".list"
+	}
+
+	if args[1] == "node" && len(args) > 2 {
+		return "node." + args[2]
+	}
+
+	if args[1] == "login" && len(args) > 2 && args[2] == "all" {
+		return "server.login_all"
+	}
+
+	return "server." + args[1]
+}
+
+func validateNewServerName(name string) error {
+	if name == "node" || name == "server" || name == "nodes" {
+		return fmt.Errorf("server name %q is reserved; choose another name (existing servers remain accessible through alloy server <name>)", name)
+	}
+
+	return localstate.ValidateName(name)
+}

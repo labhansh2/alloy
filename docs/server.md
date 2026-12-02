@@ -1,5 +1,13 @@
 # Servers
 
+## CLI-managed personal server
+
+`go install ./cmd/alloy` installs the CLI. First `alloy` invocation creates and starts an empty detached local server under `~/.alloy/<suggested-name>`, then opens a Bubble Tea overview in a terminal; `alloy list` provides static/JSON output. `alloy create --name <name>` creates another server. `alloy create .` or `alloy create <path>` creates state directly under `<path>/<name>/`. `alloy <name>` focuses its overview and `alloy <name> --details` performs static inspection. Providers, MCP connections, harness profiles, and node observations have separate groups; item-level inspection does not trigger upstream operations. `alloy <name> login all` explicitly authenticates configured services with per-service results. `alloy <name> delete` confirms before removal; scripts use `--yes`. The CLI opts into full same-OS-user authority via `EnableLocalAccess`, while SDK-authored servers retain explicit grants by default. See [implemented CLI controls](cli.md#implemented-personal-local-servers) for naming, locations, lifecycle, auth, and limitations.
+
+CLI node registration is project metadata, separate from capabilities and authority policy. `alloy node create [path]` scaffolds a portable Go project without a server binding; `alloy <server> node add <path>` records its canonical path and YAML name on that server. `alloy node run <name|path>` selects an unambiguous registration, or the sole configured server for an unattached node without registering it. Neither creation nor registration imports or executes project code. Same-user processes already share CLI-server authority; SDK-authored servers continue to use explicit client grants. See [node project commands](cli.md#local-node-projects-and-yaml-definitions) and [node access modes](node.md#cli-managed-local-projects).
+
+## SDK and broader design
+
 The server is **a small composition root for your personal intelligent system**: configure shared capabilities, approve access, connect nodes, and start the runtime.
 
 In other words:

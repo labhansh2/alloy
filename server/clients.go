@@ -40,6 +40,7 @@ func (c Client) GoString() string {
 }
 
 type clientBinding struct {
+	local           bool
 	name            string
 	providers       map[string]bool
 	mcp             map[string]bool
@@ -78,6 +79,10 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	digest := sha256.Sum256([]byte(config.Token))
+	if s.localEnabled && digest == s.localDigest {
+		return errors.New("client token conflicts with full-access local credential")
+	}
+
 	for hash, existing := range s.clients {
 		if hash == digest || existing.name == name {
 			return errors.New("client name or token already registered")
@@ -165,7 +170,21 @@ func (s *Server) clientLocked(r *http.Request) (clientBinding, bool) {
 		return clientBinding{}, false
 	}
 
-	client, ok := s.clients[sha256.Sum256([]byte(strings.TrimPrefix(header, "Bearer ")))]
+	digest := sha256.Sum256([]byte(strings.TrimPrefix(header, "Bearer ")))
+	if s.localEnabled && digest == s.localDigest {
+		name := r.Header.Get("X-Alloy-Node")
+		if name == "" {
+			name = "local"
+		}
+
+		if nodesession.ValidateName(name) != nil {
+			return clientBinding{}, false
+		}
+
+		return clientBinding{name: name, local: true}, true
+	}
+
+	client, ok := s.clients[digest]
 	if !ok || (!client.expiresAt.IsZero() && !time.Now().Before(client.expiresAt)) {
 		return clientBinding{}, false
 	}

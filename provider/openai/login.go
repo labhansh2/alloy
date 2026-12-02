@@ -38,29 +38,12 @@ func (m *manager) login(ctx context.Context, options provider.LoginOptions) erro
 
 	return m.store.locked(ctx, func(record credentialRecord) error {
 		if options.Method == "token" {
-			previous, err := record.load()
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return errors.New("existing OpenAI credentials cannot be read; refusing to overwrite them")
-			}
-
-			if previous != nil && previous.Mode == "browser" {
-				return errors.New("this account uses ChatGPT login; use another WithAccount label for an API key")
-			}
-
 			key, err := m.secret()
 			if err != nil {
 				return err
 			}
 
-			if _, err := provider.BearerToken(key); err != nil {
-				return err
-			}
-
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-
-			if err := record.save(&credential{Mode: "token", Token: &oauth2.Token{AccessToken: key, TokenType: "Bearer"}}); err != nil {
+			if err := saveAPIKey(ctx, record, key); err != nil {
 				return err
 			}
 

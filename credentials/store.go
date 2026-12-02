@@ -91,6 +91,22 @@ func (s *localStore) WithRecord(ctx context.Context, work func(Record) error) er
 	})
 }
 
+// Delete removes a stored account credential. Stores may optionally implement
+// this operation; unsupported stores fail without modifying their record.
+// This is local logout, not upstream token revocation.
+func Delete(ctx context.Context, store Store) error {
+	deletable, ok := store.(interface{ Delete(context.Context) error })
+	if !ok {
+		return errors.New("credential store does not support deletion")
+	}
+
+	return deletable.Delete(ctx)
+}
+
+func (s *localStore) Delete(ctx context.Context) error {
+	return s.backend.WithRecord(ctx, func(record *credentialstore.Record) error { return record.Delete() })
+}
+
 func digest(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])

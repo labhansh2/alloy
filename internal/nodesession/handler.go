@@ -17,11 +17,13 @@ type Handler struct {
 	// Authenticate validates a supplied credential and returns a client identity.
 	// Configure before serving. An absent credential remains handshake-only.
 	Authenticate func(*http.Request) (string, bool)
-	ctx          context.Context
-	cancel       context.CancelFunc
-	mu           sync.Mutex
-	closed       bool
-	wg           sync.WaitGroup
+	// OnConnect observes an accepted handshake and returns disconnect cleanup.
+	OnConnect func(string) func()
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	closed    bool
+	wg        sync.WaitGroup
 }
 
 func NewHandler(ctx context.Context) *Handler {
@@ -101,6 +103,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("Alloy server handshake: sent welcome (name=%q version=%d)", hello.Name, Version)
+
+	if h.OnConnect != nil {
+		defer h.OnConnect(hello.Name)()
+	}
 
 	cancel()
 

@@ -68,7 +68,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	client, ok := s.clientLocked(r)
-	allowed := client.mcp[name]
+	allowed := client.local || client.mcp[name]
 	gateway := s.mcps[name]
 	s.mu.Unlock()
 

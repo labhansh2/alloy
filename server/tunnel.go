@@ -35,6 +35,10 @@ func (s *Server) EnableTunnel(open tunnel.Opener) error {
 		return errors.New("a tunnel is already configured")
 	}
 
+	if s.localEnabled {
+		return errors.New("public tunneling requires scoped credentials, not full-access local mode")
+	}
+
 	s.tunnel = open
 
 	return nil

@@ -218,6 +218,7 @@ func (n *Node) eventRequest(ctx context.Context, path string, value any, want in
 	}
 
 	request.Header.Set("Authorization", "Bearer "+n.token)
+	request.Header.Set("X-Alloy-Node", n.name)
 	request.Header.Set("Content-Type", "application/json")
 
 	response, err := eventClient.Do(request)

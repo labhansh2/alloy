@@ -85,13 +85,13 @@ func (s *Server) harnessProfileHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !client.harnessProfiles[name] || profile.body == nil || !client.providers[profile.provider] {
+	if profile.body == nil || (!client.local && (!client.harnessProfiles[name] || !client.providers[profile.provider])) {
 		http.Error(w, "harness profile access denied", http.StatusForbidden)
 		return
 	}
 
 	for _, name := range profile.mcp {
-		if !client.mcp[name] {
+		if !client.local && !client.mcp[name] {
 			http.Error(w, "harness profile access denied", http.StatusForbidden)
 			return
 		}

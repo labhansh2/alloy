@@ -18,3 +18,5 @@
 Start with the [product vision](docs/vision.md) and [documentation index](docs/README.md). Public research lives in `docs/research/`; private planning documents are intentionally excluded from the public docs index.
 
 Runnable code lives in [examples/](examples/README.md), with the current SDK examples in `examples/alpha/`.
+
+The macOS/Linux CLI is available with `go install ./cmd/alloy`. Run `alloy` for a live grouped overview, `alloy node create` for a portable project with metal-name suggestions, or `alloy --help` for commands. Nodes can run without a server prefix; a unique binding or the sole configured server selects their connection without implicit registration. Use `alloy <server> login all` to explicitly authenticate all configured services. See [CLI setup, inspection, JSON output, and trust boundaries](docs/cli.md#implemented-personal-local-servers).

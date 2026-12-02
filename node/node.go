@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"alloy/internal/localstate"
 	"alloy/internal/nodesession"
 
 	"github.com/coder/websocket"
@@ -26,6 +27,9 @@ var ErrAlreadyRun = errors.New("alloy node instance has already run")
 // Config describes a node and its explicit server binding. It contains no
 // upstream credentials, grants, dependency installation, or launch instructions.
 type Config struct {
+	// ServerName selects a CLI-managed server for this OS user. It cannot be
+	// combined with ServerURL or ClientToken; no manual registration is needed.
+	ServerName string
 	// Name is descriptive metadata, not proof of identity or a unique registration.
 	Name string
 	// ServerURL is an HTTP base URL with a literal loopback IP and explicit port,
@@ -59,6 +63,24 @@ type Node struct {
 
 // New validates configuration without starting processes or making connections.
 func New(config Config) (*Node, error) {
+	if config.ServerName != "" {
+		if config.ServerURL != "" || config.ClientToken != "" {
+			return nil, errors.New("ServerName cannot be combined with explicit server credentials")
+		}
+
+		root, err := localstate.Root()
+		if err != nil {
+			return nil, err
+		}
+
+		binding, err := localstate.Read(root, config.ServerName)
+		if err != nil {
+			return nil, fmt.Errorf("resolve local server: %w", err)
+		}
+
+		config.ServerURL, config.ClientToken = binding.URL, binding.Token
+	}
+
 	if err := nodesession.ValidateName(config.Name); err != nil {
 		return nil, err
 	}
@@ -154,6 +176,8 @@ func (n *Node) run(ctx context.Context) error {
 	defer cancel()
 
 	headers := make(http.Header)
+	headers.Set("X-Alloy-Node", n.name)
+
 	if n.token != "" {
 		headers.Set("Authorization", "Bearer "+n.token)
 	}

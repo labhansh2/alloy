@@ -1,5 +1,7 @@
 # Nodes
 
+## SDK and broader design
+
 A node is **an ordinary, reusable, connectable program**. A registered set of handlers with an optional lifecycle is a useful authoring style, not the definition of every node. Preserve the plain-function examples below while leaving exact APIs, required metadata, and execution modes open.
 
 **Status: standalone Go nodes have connection settings, optional handshake sessions, and durable event delivery.** Existing applications, watchers, connectors, agents, and future user-built frontends should be able to participate without turning every internal function into an Alloy handler. The [vision](vision.md) takes precedence where earlier sketches prescribe a mandatory manifest, runner, or SDK-owned main loop.
@@ -27,6 +29,20 @@ return n.Run(ctx)
 
 The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports HTTP URLs with a literal loopback IP and explicit port, plus the exact `host.docker.internal` alias for containers reaching their host's loopback server. Other remote hosts are rejected; redirects, proxies from environment configuration, and browser-origin sessions are unsupported. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. The handshake does not carry events; the event SDK uses separate HTTP requests.
 
+## CLI-managed local projects
+
+### Same-user server access
+
+Local programs can connect to a CLI-managed server without manual client registration using `node.New(node.Config{Name: "worker", ServerName: "teralith"})`. This reads the same user's private runtime binding; do not also set `ServerURL` or `ClientToken`. Such nodes have full access to that server's configured resources and event subjects. Use distinct stable node names for independent event inboxes. Existing node instances must be recreated after a server restart. Explicit scoped bindings remain the SDK default. See [CLI authority and lifecycle](cli.md#same-user-authority-and-local-nodes).
+
+### Project metadata and registration
+
+Use `alloy node create [path]` to scaffold a project without a server. With no path it suggests a metal name and creates `<ALLOY_HOME>/nodes/<name>`; custom names are equally supported. The private local project index makes unattached projects visible in `alloy node list` without filesystem scanning. Explicit server registration is `alloy <server> node add <path>`; one project can register with several servers.
+
+Project-local `node.yaml` contains `name` and optional `run.command` launch arguments; `node.LoadDefinition(path)` validates it without connecting or executing code. Definitions contain no server or credentials. `alloy node run <name|path>` selects a unique project binding or, for an unattached project, the sole configured server **without registering**. Ambiguity requires selection or `--server`. The selected binding is supplied in `ALLOY_SERVER_NAME`; generated programs also accept `-server` and have no fixed server default. This CLI selection does not add implicit server discovery to `node.New` outside the CLI.
+
+Registration records metadata, not grants or process ownership. Global `node list` shows attachments and each running instance's selected server. Server-local views separately show definitions, tracked CLI-run processes, and observed same-name handshakes. An event/provider consumer can show a running process without calling `Node.Run`; a missing session does not mean "offline." Process tracking proves neither SDK connectivity nor upstream readiness. `node remove <name>` leaves source and processes untouched, and its local project entry remains discoverable. Ordinary SDK applications remain free to omit manifests. See [node project commands and YAML schema](cli.md#local-node-projects-and-yaml-definitions) and [foreground execution](cli.md#foreground-node-execution).
+
 ### Use a registered MCP connection
 
 With an explicit `server.Client.MCP` grant, `n.MCP(ctx, "notes-work")` checks access independently of `n.Run` and returns `connection.URL()`, `Token()`, and `HTTPClient()` for an ordinary MCP Streamable HTTP client. Use native tools, resources, prompts, and supported protocol features directly; there is no Alloy tool-call API. The token retains the client's grants and is not the upstream credential. Every new HTTP exchange checks expiry/revocation, including those in an existing MCP session. Access approval does not assert upstream readiness.
@@ -51,15 +67,15 @@ The alpha server registers OpenAI, so complete its login setup first. Both alpha
 
 Provider access is native-compatible access **through the server**, not a direct connection to the upstream. Request/response content traverses the gateway. A native inference SDK helper does not establish Codex SDK compatibility or authorize local shell/filesystem tools; see [current harness limitations](sdk.md#harness-configuration-and-support-proposal).
 
-### One node concept, optional declarative metadata
+### Future richer declarations
 
-The SDK node is the running participant. A future YAML manifest would describe that same participant, not create a second kind of node or execute on its own. It could supply requested capabilities, subscriptions, and execution metadata to the SDK or a managed runner. Code supplies behavior and handlers; declarations request access, while server policy grants it. The loading API and how code/YAML avoid conflicting declarations remain open. **The current SDK is code-first and requires no YAML.**
+The SDK node is the running participant. Today's optional `node.yaml` contains its name and optional launch arguments, not server bindings or permission grants. A future declaration could supply requested capabilities or subscriptions. Code supplies behavior and handlers; declarations request access, while server policy grants it. How richer declarations interact with code and server policy remains open. **The current SDK does not require YAML.**
 
 ### Dependencies and execution ownership
 
 For now, users prepare dependencies and launch each node with their normal tools: Go modules/builds, npm or pnpm, uv or a manually managed virtual environment, as appropriate. Only the Go node SDK exists today; other language examples below are proposals. Alloy supplies connectivity, not implicit package installation, shared virtual environments, or inherited server credentials. Node and server placement on the same machine does not change that boundary. Deliberately embedded Go nodes would instead share the server's build dependencies and privileges.
 
-Alloy-managed entry points, environment preparation, and supervision remain long-term goals, not requirements for a self-managed node. A future runner should install or execute only explicitly approved projects.
+The CLI can explicitly launch a declared command in the foreground. Environment preparation and supervision remain future work, not requirements for a self-managed node. Registration never installs or executes projects.
 
 ## Publish and subscribe to events
 
@@ -127,7 +143,7 @@ my-node/
 └── dependency lockfile
 ```
 
-In this candidate layout, the manifest tells Alloy **how to start the node and what it requests**. The code tells the SDK **what to do**. Whether this metadata must be a manifest, can be declared in code, or is needed for independently managed applications remains open. Metadata requests access; it never grants it.
+This `alloy.node.yaml` example is a candidate future schema, distinct from the implemented `node.yaml` name-and-command file described above. In this candidate layout, the manifest tells Alloy **how to start the node and what it requests**. The code tells the SDK **what to do**. Whether richer metadata must be a manifest, can be declared in code, or is needed for independently managed applications remains open. Metadata requests access; it never grants it.
 
 ```yaml
 apiVersion: alloy.dev/v1alpha1

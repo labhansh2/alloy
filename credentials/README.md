@@ -1,5 +1,7 @@
 # Credential storage
 
+`credentials.Delete(ctx, store)` removes an account record from the default encrypted store under its cross-process lock; custom stores may implement `Delete(context.Context) error` or fail as unsupported. It preserves other records and the shared encryption key. This is local logout, not upstream revocation.
+
 `alloy/credentials` is a small public contract for **Alloy-owned** credentials. It stores opaque bytes; it does not know whether a record holds an API key, OAuth tokens, or another integration's credential schema.
 
 `internal/credentialstore` implements the default encrypted file/keyring backend. Integration-specific login, refresh, entitlement checks, and account identity rules stay with the integration.
