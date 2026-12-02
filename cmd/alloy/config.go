@@ -1,4 +1,4 @@
-// Package cli owns Alloy's command behavior and managed-server composition.
+// The command owns managed-server composition and private CLI configuration.
 package main
 
 import (

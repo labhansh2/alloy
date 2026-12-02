@@ -16,32 +16,39 @@ import (
 	"golang.org/x/term"
 )
 
-const help = `Alloy — personal local servers
+const help = `Alloy — personal local intelligence
 
-  alloy                         create/start the first server, then list servers
-  alloy list [--json]            show configured servers and observed liveness
-  alloy create [path] [--name n]  create here/at path; default: ~/.alloy/
-  alloy <name> start|stop|status
-  alloy <name> delete [--yes]     confirm permanent server deletion
-  alloy <name> node create <path> [--name n] [--sdk path]
-  alloy <name> node add <path>    register an existing node.yaml project
-  alloy <name> node list          show projects, CLI-run processes, and sessions
-  alloy <name> node run <node>    run a registered project in the foreground
-  alloy <name> node remove <node> unregister without deleting source or stopping it
-  alloy <name> [--details]       inspect grouped server configuration
-  alloy <name> resources [--details]
-  alloy <name> providers|mcps|harness-profiles [list|inspect <name>]
-  alloy <name> services          show resource authentication status
-  alloy <name> login [resource] [--method browser|token]
-  alloy <name> logout <resource>
+Overview
+  alloy                              grouped overview; first use starts a server
+  alloy list [--json]                 static grouped server summary
+  alloy <server> [--details]          focus or inspect a server
 
-Resources: openai, notion, gemini, anthropic. Login without a resource opens
-a multi-select prompt (TTY only). JSON and explicit arguments never need a TUI.
-Name prompt: Tab: next name · Enter: accept · type your own name.
-Explicit paths create <path>/<name> directly; all servers stay
-addressable by name. State defaults to ~/.alloy/ (ALLOY_HOME overrides it).
-Containers and remote nodes
-must not receive these full-access local credentials. Scoped enrollment is future work.
+Servers
+  alloy create [path] [--name n]      alloy-name suggestions; default: ~/.alloy/
+  alloy <server> start|stop|status
+  alloy <server> delete [--yes]
+
+Nodes
+  alloy node create [path] [--name n] [--sdk path]
+  alloy node list [--server name] [--details]
+  alloy node inspect <name|path> [--server name]
+  alloy node run <name|path> [--server name]
+  alloy <server> node add <path>      register explicitly; no execution
+  alloy <server> node remove <name>   unregister; leave source and processes
+
+Resources
+  alloy <server> resources [--details]
+  alloy <server> providers|mcps|harness-profiles [list|inspect <name>]
+  alloy <server> services             explicit credential checks, not readiness
+  alloy <server> login [resource] [--method browser|token]
+  alloy <server> logout <resource>
+
+Use --help on a group for more detail; --json returns a versioned document.
+Pathless nodes use ~/.alloy/nodes and metal-name suggestions. Custom names work.
+Tab cycles names · Enter accepts · type your own. ALLOY_HOME overrides ~/.alloy/.
+Node creation never registers or runs code. Run selects a unique binding or the
+sole configured server; --server resolves ambiguity without registering.
+Same-user credentials must not be copied to containers or remote machines.
 `
 
 type app struct {
@@ -112,7 +119,11 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	// Validate commands before first-use side effects.
-	if err := validateCommand(args); err != nil {
+	if !explicitServer && len(args) > 0 && args[0] == "node" {
+		if err := validateGlobalNodeArgs(args[1:]); err != nil {
+			return err
+		}
+	} else if err := validateCommand(args); err != nil {
 		return err
 	}
 
@@ -122,6 +133,10 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+
+	if !explicitServer && len(args) > 0 && args[0] == "node" {
+		return a.globalNodes(ctx, args[1:])
 	}
 
 	all, err := configs(root)

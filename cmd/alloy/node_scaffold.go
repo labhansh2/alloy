@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"go/format"
@@ -59,10 +60,6 @@ func parseNodeCreate(args []string) (nodeCreateOptions, error) {
 		}
 	}
 
-	if options.Path == "" {
-		return options, errors.New("node create needs a new project path")
-	}
-
 	return options, nil
 }
 
@@ -119,7 +116,22 @@ func sdkSource(explicit string) (string, string, error) {
 	return "", "", errors.New("the Alloy SDK is currently a local module; use --sdk <alloy-checkout> to scaffold a standalone Go project")
 }
 
-func (a *app) createNode(cfg config, options nodeCreateOptions) error {
+func (a *app) createNodeProject(ctx context.Context, cfg config, options nodeCreateOptions) error {
+	defaultLocation := options.Path == ""
+	if options.Path == "" {
+		name, err := a.chooseNodeName(ctx, options.Name)
+		if err != nil {
+			return err
+		}
+
+		options.Name = name
+
+		options.Path = filepath.Join(a.root, "nodes", name)
+		if _, err := os.Lstat(filepath.Join(a.root, "nodes", "server.json")); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("default nodes directory conflicts with server state; use an explicit project path")
+		}
+	}
+
 	abs, err := filepath.Abs(options.Path)
 	if err != nil {
 		return err
@@ -159,6 +171,16 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 		return err
 	}
 
+	if err := privateDirectory(a.root); err != nil {
+		return err
+	}
+
+	if defaultLocation {
+		if err := privateDirectory(filepath.Join(a.root, "nodes")); err != nil {
+			return err
+		}
+	}
+
 	if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
 		return err
 	}
@@ -171,8 +193,10 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 	dir := filepath.Join(parent, filepath.Base(abs))
 
 	registered := nodeRegistration{Name: name, Directory: dir}
-	if err := registerNode(&cfg, registered); err != nil {
-		return err
+	if cfg.Name != "" {
+		if err := registerNode(&cfg, registered); err != nil {
+			return err
+		}
 	}
 
 	definition, err := yaml.Marshal(node.Definition{Name: name, Run: &node.RunDefinition{Command: []string{"go", "run", "."}}})
@@ -212,7 +236,7 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 		contents []byte
 	}{
 		{"node.yaml", definition}, {"go.mod", goMod}, {"main.go", main},
-		{"README.md", []byte("# " + name + "\n\nThis is a portable Go node. `node.yaml` declares its name and launch command, never a server or credentials.\nThe Go module references a local Alloy SDK checkout. Update the replace directive if you move that checkout.\n\nCreation does not download dependencies or start code. Prepare dependencies explicitly:\n\n```sh\ngo mod tidy\n```\n\nRun with `alloy <server> node run " + name + "` after registering the project with that server. The server must already be running.\nAlternatively, use `go run . -server <name>` directly from this directory.\nUse `-definition <path>` to select another node.yaml.\nRegistration does not grant permissions; same-user local access is already full. Review code and launch commands before running them.\n")},
+		{"README.md", []byte("# " + name + "\n\nThis is a portable Go node. `node.yaml` declares its name and launch command, never a server or credentials.\nThe Go module references a local Alloy SDK checkout. Update the replace directive if you move that checkout.\n\nCreation does not download dependencies or start code. Prepare dependencies explicitly:\n\n```sh\ngo mod tidy\n```\n\nRun with `alloy node run " + name + "`. A unique project registration selects its server; an unattached node uses the sole configured server without registering. Use `--server <name>` to resolve ambiguity. The selected server must already be running.\nRegister explicitly with `alloy <server> node add <project-path>` only if you want a persistent binding.\nAlternatively, use `go run . -server <name>` directly from this directory.\nUse `-definition <path>` to select another node.yaml.\nRegistration does not grant permissions; same-user local access is already full. Review code and launch commands before running them.\n")},
 	}
 
 	if err := os.Mkdir(dir, 0755); err != nil {
@@ -252,14 +276,20 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 		}
 	}
 
-	if err := localstateWriteConfig(a.root, cfg); err != nil {
-		return fmt.Errorf("project created at %s but registration failed; retry with node add: %w", dir, err)
+	if err := a.rememberProject(registered); err != nil {
+		return fmt.Errorf("project created at %s but local indexing failed: %w", dir, err)
 	}
 
-	result := nodeChange{Server: cfg.Name, Name: name, Directory: dir, Registered: true, Created: true}
+	if cfg.Name != "" {
+		if err := localstateWriteConfig(a.root, cfg); err != nil {
+			return fmt.Errorf("project created at %s but registration failed; retry with node add: %w", dir, err)
+		}
+	}
+
+	result := nodeChange{Server: cfg.Name, Name: name, Directory: dir, Registered: cfg.Name != "", Created: true}
 
 	return a.output(result, func() {
-		fmt.Fprintf(a.out, "Created and registered %s at %s.\nDefinition: node.yaml (name and launch command; no server binding). No dependencies installed or code started.\nPrepare dependencies with go mod tidy inside the project, then use alloy %s node run %s.\n", name, dir, cfg.Name, name)
+		fmt.Fprintf(a.out, "Created %s\n  Project  %s\n  Server   %s\n\nPrepare dependencies with go mod tidy inside the project.\nRun with alloy node run %s. No code was started.\n", name, dir, nodeServerLabel(cfg.Name), name)
 	})
 }
 

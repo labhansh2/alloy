@@ -49,6 +49,8 @@ type namePrompt struct {
 	chosen    string
 	err       error
 	canceled  bool
+	title     string
+	validate  func(string) error
 }
 
 func newNamePrompt(names []string, base string, available func(string) bool) namePrompt {
@@ -59,7 +61,7 @@ func newNamePrompt(names []string, base string, available func(string) bool) nam
 	input.SetVirtualCursor(true)
 	input.Focus()
 
-	return namePrompt{input: input, names: names, base: base, available: available}
+	return namePrompt{input: input, names: names, base: base, available: available, title: "Name your Alloy server", validate: validateNewServerName}
 }
 
 func (m namePrompt) Init() tea.Cmd { return m.input.Focus() }
@@ -91,9 +93,9 @@ func (m namePrompt) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				name = m.names[m.index]
 			}
 
-			m.err = localstate.ValidateName(name)
+			m.err = m.validate(name)
 			if m.err == nil && !m.available(name) {
-				m.err = errors.New("that server name is already in use")
+				m.err = errors.New("that name is already in use")
 			}
 
 			if m.err != nil {
@@ -119,7 +121,7 @@ func (m namePrompt) View() tea.View {
 		hint = "Enter: use name · Ctrl+C: cancel"
 	}
 
-	text := "Name your Alloy server\n\n" + m.input.View() + "\n\n" + hint + "\nLocation: " + m.base + "\n"
+	text := m.title + "\n\n" + m.input.View() + "\n\n" + hint + "\nLocation: " + m.base + "\n"
 	if m.err != nil {
 		text += "\n" + m.err.Error() + "\n"
 	}

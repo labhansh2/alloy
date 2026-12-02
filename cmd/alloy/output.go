@@ -57,6 +57,10 @@ func wantsHelp(args []string) bool {
 }
 
 func commandHelp(args []string, explicit bool) string {
+	if len(args) > 0 && args[0] == "node" && !explicit {
+		return "Alloy nodes\n\n  alloy node create [path] [--name n] [--sdk path]\n  alloy node list [--server name] [--details] [--json]\n  alloy node inspect <name|path> [--server name] [--json]\n  alloy node run <name|path> [--server name]\n\nNo path: create under ~/.alloy/nodes with metal-name suggestions.\nCreation never registers or executes a node. Run uses a unique registration\nor the sole configured server; ambiguity requires selection or --server.\n"
+	}
+
 	if len(args) > 1 {
 		switch args[1] {
 		case "resources", "providers", "mcps", "harness-profiles":

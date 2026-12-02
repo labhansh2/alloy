@@ -56,7 +56,7 @@ func (a *app) nodes(ctx context.Context, cfg config, args []string) error {
 			return err
 		}
 
-		return a.createNode(cfg, options)
+		return a.createNodeProject(ctx, cfg, options)
 	case "add":
 		return a.addNode(cfg, args[1])
 	case "list":
@@ -147,6 +147,10 @@ func (a *app) addNode(cfg config, path string) error {
 	}
 
 	if err := localstateWriteConfig(a.root, cfg); err != nil {
+		return err
+	}
+
+	if err := a.rememberProject(registered); err != nil {
 		return err
 	}
 

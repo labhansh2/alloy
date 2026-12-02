@@ -293,7 +293,7 @@ func TestNodeGuardrails(t *testing.T) {
 		{"create", project},
 		{"create", filepath.Join(filepath.Dir(root), "invalid-sdk"), "--sdk", project},
 		{"create", filepath.Join(filepath.Dir(root), "invalid-name"), "--name", "bad name"},
-		{"create"}, {"add", filepath.Join(filepath.Dir(root), "missing")}, {"remove", "missing"}, {"run", "watcher"},
+		{"create", "--sdk", filepath.Join(filepath.Dir(root), "missing")}, {"add", filepath.Join(filepath.Dir(root), "missing")}, {"remove", "missing"}, {"run", "watcher"},
 	} {
 		full := append([]string{"teralith", "node"}, args...)
 		if err := Run(t.Context(), full, nil, &strings.Builder{}); err == nil {
