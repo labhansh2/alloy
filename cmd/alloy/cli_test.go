@@ -1,4 +1,4 @@
-package cli
+package main
 
 import (
 	"bytes"
@@ -184,11 +184,14 @@ func TestInvalidCommandsAndHelpHaveNoServerSideEffects(t *testing.T) {
 
 func TestFirstUseRepairsStaleProjectLocation(t *testing.T) {
 	root := testHome(t)
+	staleName := "stale-project-location"
+
+	staleDirectory := filepath.Join(root, staleName)
 	if err := os.MkdirAll(root, 0700); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := localstate.WriteJSON(filepath.Join(root, "locations.json"), map[string]string{"nythral": filepath.Join(root, "nythral")}); err != nil {
+	if err := localstate.WriteJSON(filepath.Join(root, "locations.json"), map[string]string{staleName: staleDirectory}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -215,11 +218,11 @@ func TestFirstUseRepairsStaleProjectLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, exists := locations["nythral"]; exists {
+	if _, exists := locations[staleName]; exists {
 		t.Fatal("stale project location was retained")
 	}
 
-	if _, err := os.Stat(filepath.Join(root, "nythral")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(staleDirectory); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("repair unexpectedly created stale directory")
 	}
 }

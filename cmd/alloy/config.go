@@ -1,5 +1,5 @@
 // Package cli owns Alloy's command behavior and managed-server composition.
-package cli
+package main
 
 import (
 	"crypto/rand"
