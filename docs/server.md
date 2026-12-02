@@ -1,5 +1,13 @@
 # Servers
 
+## CLI-managed personal server
+
+`go install ./cmd/alloy` installs the initial CLI. First `alloy` invocation creates and starts an empty, detached local server under `~/.alloy/<suggested-name>`; `alloy create --name <name>` creates another. `alloy create .` or `alloy create <path>` creates server state directly under `<path>/<name>/`. `alloy <name> delete` confirms before stopping and permanently removing a server; scripts must explicitly approve with `--yes`. The CLI opts into full same-OS-user authority via `EnableLocalAccess`, while SDK-authored servers retain explicit grants by default. See [implemented CLI controls](cli.md#implemented-personal-local-servers) for naming, start/stop, authentication, private storage, and platform limitations. The following SDK composition guidance remains applicable to explicitly authored servers.
+
+CLI node registration is project metadata, separate from the server's capabilities and authority policy. `node create` scaffolds an ordinary Go project; `node add` records an existing project's canonical path and name from its `node.yaml`. Neither command imports project code into the server, executes it, or grants it a narrower identity. In CLI-managed mode, same-user processes already share the server's full authority; SDK-authored servers continue to use explicit client grants. See [node project commands](cli.md#local-node-projects-and-yaml-definitions) and [node access modes](node.md#cli-managed-local-projects).
+
+## SDK and broader design
+
 The server is **a small composition root for your personal intelligent system**: configure shared capabilities, approve access, connect nodes, and start the runtime.
 
 In other words:

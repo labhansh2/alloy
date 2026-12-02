@@ -1,6 +1,6 @@
 # CLI
 
-**Status: proposed interface, not an implemented Alloy CLI.** Command names and flags below are illustrative. The current Go SDK and alpha examples run using ordinary Go tools; the examples' `-login` and `-server` flags are application flags, not Alloy commands. See [current SDK contracts](sdk.md) and the [alpha workflow](../examples/alpha/README.md).
+**Status: initial local CLI implemented; broader workflows below remain proposals.** Build/install with `go install ./cmd/alloy`. The executable entry point is `cmd/alloy`; command behavior and managed-server composition live in `internal/cli`. Public SDK packages remain at the module root. See [current SDK contracts](sdk.md) and the [alpha workflow](../examples/alpha/README.md).
 
 This document owns command-line workflows and interaction proposals. [Server authoring](server.md) describes composition, [runtime](runtime.md) describes processes/helpers and provisioning behavior, and [security](security.md) defines authority and credential boundaries. The CLI must use those same boundaries, not create a privileged bypass.
 
@@ -13,17 +13,97 @@ This document owns command-line workflows and interaction proposals. [Server aut
 - Never put secrets in arguments, URLs, source files, normal output logs, or shell history. Use protected input/output paths; deliberately revealing a newly issued credential once is a separate action.
 - Complement the SDK and Alloy MCP interface. Their exact operation overlap, packaging, and administrative APIs remain undecided.
 
-## Proposed first CLI: local client bindings
+## Implemented: personal local servers
 
-The alpha examples currently map separate environment tokens to grants in Go. The [co-located event demo](../examples/alpha/events.md#run-two-nodes-in-the-server-process) can generate its bindings in memory because the server owns those nodes' lifetime. For standalone nodes, give operators a file-backed client registry before building remote enrollment or a discovery UI.
+```sh
+alloy                          # first use creates/starts a server, then lists
+alloy list --json               # configured servers with observed live status
+alloy create                   # default location: ~/.alloy/<name>
+alloy create .                 # current directory: ./<name>
+alloy create /path/to/project   # another project location
+alloy create --name teralith    # explicit name, suitable for setup agents
+alloy create . --name teralith  # explicit location and name
+alloy teralith stop             # graceful shutdown, retaining configuration
+alloy teralith start
+alloy teralith status
+alloy teralith delete           # confirmation includes directory and data loss
+alloy teralith delete --yes     # explicit noninteractive approval
+alloy teralith node list --json # registered projects plus observed handshakes
+alloy teralith login            # interactive resource multi-selection
+alloy teralith login openai --method browser
+alloy teralith login openai --method token
+alloy teralith login notion
+alloy teralith login gemini     # hidden API-key input
+alloy teralith services --json
+alloy teralith logout notion
+```
 
-The first useful command could be `alloy client add`: select a local server configuration, review the client name and exact provider, MCP, profile, and event grants, and create a random token. The server would load the registry at startup through the same validation as `AddClient`. Client names should stay stable across token rotation so durable subscriptions retain their owner. Keep the server-side token hash separate from the node's protected credential; neither normal listing nor inspection should show the token.
+The first bare invocation or `alloy list` creates and starts one empty server on a fresh setup. Help and invalid commands do not create a server. An initialization marker prevents listing from recreating a server after the user deletes their last one; use `create` to add another. Existing stopped servers are not automatically restarted by listing. Creation suggests a randomly selected alloy name from the curated historical/fictional list; users can override it. **Tab: next name · Enter: accept** appears in the naming prompt; Shift+Tab goes backward. Typing a custom name overrides the shadow suggestion, and Tab never overwrites typed input. Suggested path names are lowercase, space-separated names become hyphenated, and `Shakudō` becomes `shakudo`. Custom names allow 1–63 ASCII letters, digits, hyphens and underscores, starting with a letter/digit; CLI command names are reserved.
 
-First acceptance case: add a standalone publisher and subscriber with distinct subject grants, restart the local server, and launch both nodes using their assigned credentials without editing Go. Verify that an undeclared subject is rejected and that rotating the subscriber's token preserves its inbox. An authenticated admin API, live reload, and remote enrollment can follow independently.
+State lives under `~/.alloy/<name>` (`ALLOY_HOME` overrides the root): private `server.json`, private runtime binding, daemon lock, `server.log`, and `events.sqlite`. A detached copy of the executable runs the SDK server and a separate authenticated loopback control listener. Status probes the authenticated instance, not a saved PID or configuration entry. Stop never signals a potentially reused PID. A stopped/crashed daemon can be started explicitly. This is currently **macOS/Linux background execution**, not launchd/systemd installation, boot persistence, supervision, or automatic crash recovery. Windows managed-server support is rejected until user-private ACLs are implemented.
+
+`create [path]` selects a parent directory: `.` means here, and relative/absolute paths are accepted, including paths not yet created. Explicit paths create a private server directory directly at `<path>/<name>/`, without an extra `.alloy` layer. Existing project files and permissions are not changed. Each new server directory includes a `.gitignore` containing `*` to keep credentials and runtime files out of ordinary Git staging. Without a path, state defaults to `~/.alloy/<name>/`. Use `--name` for an explicit name; a positional argument selects the location, not the name. A private `locations.json` in the normal Alloy root records custom locations, so listing, start/stop, resource authentication, and `node.Config.ServerName` still work from anywhere. Names are unique across all registered locations. List/status output includes the state directory. This registry is local configuration, not network discovery. Existing previously registered locations continue working unchanged.
+
+Creation does not create directories or lock files until the naming prompt is accepted. Canceling leaves no new server, parent directory, or default `.alloy` directory behind; an existing empty default root is removed nonrecursively. Nonempty directories and existing servers are never cleaned up as part of cancellation.
+
+`alloy <name> delete` defaults to keeping the server and prompts with its exact directory and the loss of event history, logs, and saved credentials. Noninteractive use requires `--yes`. Confirmed deletion stops the daemon, removes that server's saved account credentials, deletes only recognized server-state files, removes its now-empty directory, and unregisters its custom location. It does not revoke upstream tokens or delete parent directories. Unexpected files, subdirectories, and symlinks cause refusal rather than recursive deletion. Credential-store failures leave the server stopped with its configuration intact for recovery.
+
+Interactive prompts use Huh/Bubble Tea and Lip Gloss. Noninteractive commands use explicit arguments and `--json`; status also includes textual `live`/`stopped` labels, not just color. JSON output never contains runtime credentials. Resource login without a resource opens a multi-select form only in a TTY; explicit OAuth/browser login remains a human action.
+
+### Same-user authority and local nodes
+
+Every process running as the same OS user is trusted to administer that user's CLI-managed servers and consume all their registered providers, MCP connections, harness profiles, and event subjects. No manual client registration or directory-specific grants are required:
+
+```go
+n, err := node.New(node.Config{Name: "notes-worker", ServerName: "teralith"})
+```
+
+`ServerName` reads the protected local runtime binding; it cannot be combined with `ServerURL` or `ClientToken`. The daemon mints a fresh full-access local credential each start, held beneath private `0700` directories in a `0600` file. Other users are not authorized merely because they can reach loopback. Do not copy or mount these credentials into containers, other users' environments, or remote machines. OS administrators and compromised same-user processes are outside this boundary. Existing node objects/connections must be recreated after server restart.
+
+Full-access mode is explicit through `Server.EnableLocalAccess`; ordinary SDK servers keep the existing scoped `AddClient` model. Full-access mode and public MCP tunneling cannot be combined. Scoped external key issuance, remote enrollment, runners, connected servers, and resource discovery remain future work.
+
+`node list` distinguishes registered project definitions from connected handshake sessions. Unregistered SDK consumers can still connect and use their existing authority; an application making provider/MCP/event calls without `Node.Run` has no observed handshake. Names are descriptive, may repeat in live sessions, and do not authorize access or prove a session came from a registered project. Same-user event inbox ownership uses the node's declared name, so use distinct stable names for independent inboxes. This is not isolation between processes of one user.
+
+### Local node projects and YAML definitions
+
+```sh
+alloy teralith node create ./notes-worker
+alloy teralith node create ./examples/ --name notes-worker
+alloy teralith node create ./worker --name notes-worker --sdk /path/to/alloy
+alloy teralith node add ./existing-node
+alloy teralith node list --json
+alloy teralith node remove notes-worker
+```
+
+`create` scaffolds a new ordinary Go project with `main.go`, `go.mod`, `README.md`, and a project-local `node.yaml`. A new path names the exact destination. If the path already exists as a directory, `--name` is required and the scaffold is created as a child `<path>/<name>`; this does not overwrite existing parent contents. If the existing directory already contains `node.yaml`, use `add` instead. The YAML currently supports **only its node name**:
+
+```yaml
+name: notes-worker
+```
+
+The name defaults to the destination directory's basename; `--name` overrides it. YAML is bounded to 16 KiB, must contain one document, and rejects unknown fields, duplicate fields, non-string names, symlink manifests, and invalid SDK names. The generated program calls `node.LoadDefinition` at startup, so its actual handshake name comes from this definition, not a duplicated source constant. It selects the server using a `-server` flag defaulted to the chosen server; server bindings and credentials are not fields in YAML. Definitions are metadata, not permission to execute code. Future fields need an explicit schema extension.
+
+The SDK is still a local Go module named `alloy`, not a published import path. Scaffolds use a `go.mod` replacement pointing at a validated local checkout, discovered from the current directory or retained source metadata in a development CLI build. `--sdk` explicitly selects the checkout when auto-detection is unavailable. This adds no dependency downloads or execution to creation. To run the scaffold deliberately, enter its directory and run `go mod tidy`, then `go run .`. Move/update the replacement if the SDK checkout moves. CLI-managed `node run`/`node stop` are not implemented.
+
+`add` reads an existing project's `node.yaml` and records its canonical absolute path without changing any project files. Re-adding the same name/path is idempotent; conflicting names or paths are rejected within a server. A renamed YAML definition must be explicitly unregistered and re-added. `create` refuses existing destinations rather than overwriting source. Both commands persist registrations in the selected server's `server.json` under `nodes`, each with `name` and `directory`. They work while the server is stopped and do not restart it or change resource grants.
+
+`list --json` returns an object with `server`, `reachable`, and `nodes`. Each entry separates `registered`, `directory`, definition status, `live`, and observed `sessions`. `live: null` means the server is unreachable, not proven offline. Missing, invalid, and renamed definitions remain visible for repair; they are not automatically removed. Live sessions are grouped by their self-declared name, including unregistered consumers; name matches do not verify project identity. This is local registration, not network/resource discovery.
+
+`remove` drops only the registration. It neither deletes source nor stops a process or revokes same-user access. Deleting the server also leaves registered project directories untouched. Keep source projects outside the server's private state directory so they do not obstruct its safe deletion.
+
+### Resource login, status, and logout
+
+The initial catalog includes OpenAI (browser or API-key login), Notion hosted MCP (browser OAuth), Gemini, and Anthropic (API keys). Each managed server has a unique saved credential namespace. Environment keys are not inherited as OpenAI fallback. API keys and OAuth records use the existing encrypted OS-keyring-backed stores; keyring failure has no plaintext fallback. For noninteractive API-key setup, set `ALLOY_LOGIN_TOKEN_FILE` to a private `0600` file, then invoke `login gemini`, `login anthropic`, or `login openai --method token`. Secret values must never be arguments.
+
+`services` distinguishes not-configured, signed-out, credentials-available, and authentication-needs-attention states. A successful credential check is not proof of upstream entitlement or service readiness. Listing never opens a browser. Expired credentials do not prevent the personal daemon from starting; requests to the affected resource fail until explicit reauthentication.
+
+Login changes restart a running server to reload registrations. Logout stops it first, deletes the selected account's saved credential, marks the resource signed out, and restarts it if previously running. Definitions remain in place, including dependent harness profiles. These restarts interrupt node sessions and native streams; durable events remain stored. Logout is local credential removal, **not upstream revocation**; already admitted external work cannot be undone. If credential deletion fails, the server remains stopped and the command reports failure.
+
+`server.json` also accepts `harness_profiles`, a map of names to SDK `harness.Profile` values; referenced resources must be configured. Edit configuration while stopped and start explicitly. There is no profile editor, generic resource declaration command, or live configuration reload yet.
 
 ## Proposed scaffolding and discovery
 
-The first useful workflow is for a person or their existing agent to connect to an Alloy server, discover a capability it can use, and scaffold a local node that uses it. Start with ordinary Go projects and a read-only client of the [proposed discovery protocol](architecture.md#proposed-authenticated-discovery). Local scaffolding can work without a server; scaffolding that uses a known subject can use its discovered contract. Neither action registers the project, grants access, installs dependencies, runs code, or deploys it.
+The broader future workflow is for a person or their existing agent to discover a capability and scaffold a local node that uses its contract through a read-only client of the [proposed discovery protocol](architecture.md#proposed-authenticated-discovery). The implemented commands above already scaffold/register ordinary local projects, without discovery, grants, dependency installation, execution, or deployment. Future discovery-aware authoring must keep those actions explicit.
 
 Use progressive disclosure: top-level help introduces the main command groups, command help explains scope and prerequisites, and list output gives short summaries with names to inspect. An inspect command reveals the relevant permissions, schema/example, or runtime status. Offer machine-readable output and actionable errors so agents can discover capabilities without reading a full manual or interpreting terminal formatting.
 
@@ -60,9 +140,9 @@ alloy resource add github deploy-api --server home
 alloy secrets put github-token --server home
 ```
 
-These commands sketch responsibilities, not a selected mandatory YAML layout or launch mode:
+These commands sketch future responsibilities, not a selected mandatory YAML layout. The implemented CLI-managed first-use startup above supersedes the older initialization/background-service sketches for personal local servers:
 
-1. Initialization prepares configuration; it must not silently expose a listener or run repository code.
+1. Explicit authoring/scaffolding should not run repository code; the stock CLI's first-use invocation intentionally starts its own local server.
 2. SDK-authored servers are first-class. Starting Go source could be a convenience, but needs a toolchain and explicit consent to execute that code. A stock declarative executable remains an option, not the chosen default.
 3. Start/status/stop must identify the actual instance/process, not assume a source filename identifies a running server. Foreground/background operation and supervision remain to be designed; see [background processes](runtime.md#background-server-and-helper-processes).
 4. Node registration reviews the definition and requested capabilities. It is separate from grants, dependency installation, enrollment, and execution. `.agents/nodes/` and manifests are optional conventions.

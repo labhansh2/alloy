@@ -18,3 +18,5 @@
 Start with the [product vision](docs/vision.md) and [documentation index](docs/README.md). Public research lives in `docs/research/`; private planning documents are intentionally excluded from the public docs index.
 
 Runnable code lives in [examples/](examples/README.md), with the current SDK examples in `examples/alpha/`.
+
+The initial macOS/Linux CLI is available with `go install ./cmd/alloy`. Run `alloy` to create and start your first personal local server, or `alloy --help` for commands. See [CLI setup, authentication, and trust boundaries](docs/cli.md#implemented-personal-local-servers).

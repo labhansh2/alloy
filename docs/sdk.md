@@ -41,7 +41,11 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 
 `Ready()` closes once the listener is bound and serving is starting. It never closes on startup failure and stays closed after shutdown; observe the run result or context as well. `Addr()` is empty before binding and retains the last bound address afterward, so neither accessor is a continuing health check.
 
-The default local listener exposes a health check, node sessions, built-in event routes, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish only MCP routes through a separate loopback ingress. There are no administrative HTTP endpoints, durable client registry, workload runner, or configurable remote listener in this slice. Internal route paths are not public authoring APIs; use SDK connection settings for native tools and the node SDK for events.
+The default local listener exposes a health check, node sessions, built-in event routes, and registered provider/MCP routes. Explicit `EnableTunnel` can additionally publish only MCP routes through a separate loopback ingress. The SDK listener has no administrative HTTP endpoints, durable client registry, workload runner, or configurable remote listener. The [CLI-managed server](cli.md#implemented-personal-local-servers) has a separate protected lifecycle-control listener. Internal route paths are not public authoring APIs; use SDK connection settings for native tools and the node SDK for events.
+
+`srv.EnableLocalAccess(protectedToken)` explicitly enables full same-user authority instead of per-node grants; it must be configured before startup and cannot be combined with public tunneling. The CLI manages this credential in private user-owned storage. `node.Config{ServerName: "teralith", Name: "worker"}` resolves that protected binding without manual registration; it cannot be combined with explicit URL/token fields. This is not remote or container enrollment. SDK-authored servers retain scoped authorization by default. In this opt-in mode, event producer/inbox ownership uses the node name within the trusted OS-user boundary, not a scoped client registration. `srv.ConnectedNodes()` snapshots live handshakes, not all SDK consumers or declared workloads.
+
+`node.Definition{Name: ...}` is the initial project-metadata schema. `node.LoadDefinition(path)` reads a bounded single-document YAML file, currently accepting only a string `name`, and validates it with the SDK's node-name rules. It opens no connection, grants no authority, and executes no code. CLI scaffolds read their `node.yaml` through this helper; ordinary SDK applications are not required to use a manifest. See [local node project commands](cli.md#local-node-projects-and-yaml-definitions).
 
 ## Durable events between Go nodes
 
@@ -265,7 +269,7 @@ OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI i
 
 Use the Codex relay as the first TypeScript consumer. Specify the authenticated HTTP contract for resolving harness profiles and their connections, publishing events, and subscribing, claiming, and finishing deliveries. Keep the wire contract and fixtures language-neutral; the TypeScript SDK can use them directly and call the native Codex SDK in the same process. The current internal routes are implementation details until that contract is published.
 
-The acceptance test is the existing relay with a TypeScript Codex node and the Go OpenCode node: it must preserve subject grants, correlation and causation IDs, and durable retry/acknowledgement behavior without a Go launcher in the Codex container. The [client registry proposal](cli.md#proposed-first-cli-local-client-bindings) is independent of the SDK language.
+The acceptance test is the existing relay with a TypeScript Codex node and the Go OpenCode node: it must preserve subject grants, correlation and causation IDs, and durable retry/acknowledgement behavior without a Go launcher in the Codex container. CLI-managed same-user access and the [future remote credential-issuance workflow](cli.md#proposed-interactive-key-issuance) are independent of the SDK language.
 
 ### Future helper capability delivery
 

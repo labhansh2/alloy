@@ -8,14 +8,14 @@ This document owns process lifetime, helper/local-resource behavior, provisionin
 
 ## Background server and helper processes
 
-**Proposed behavior, not implemented supervision.** Separate these roles even if packaging eventually lets one process perform more than one:
+**Partially implemented: local CLI daemon; supervision and helpers remain proposals.** On macOS/Linux, first CLI use creates and starts a detached, empty SDK server under `~/.alloy/<name>`. It survives the invoking terminal and has explicit authenticated start/status/stop controls, per-instance locking, and private runtime state. Existing stopped instances stay stopped when listed. It is not an installed boot service and has no automatic crash restart. See [implemented CLI lifecycle](cli.md#implemented-personal-local-servers). Separate these roles:
 
 - **Authoritative server:** owns configured capabilities, upstream authentication, and access policy. Its availability is required for server-mediated operations.
 - **Machine helper:** maintains that machine's approved connection to the selected server and offers explicitly supported local integration surfaces. It is not automatically another authoritative server, an administrator, or a host runner.
 - **Host runner:** optionally starts/supervises deliberately assigned nodes. Installing a helper must not implicitly give it permission to execute arbitrary projects.
 - **Local node/application:** ordinary code on the machine, with its own lifecycle and explicit permissions. It may use a helper integration or a direct authorized server connection where supported; helper installation must not make every local program privileged.
 
-A server or helper could run in the foreground or as an explicitly installed background service. Exact service manager, startup persistence, process discovery, readiness, restart, and shutdown mechanisms remain open. A terminal/CLI exit must not ambiguously leave an unmanaged process behind. Status should distinguish process-running, connected, authenticated, and capability-ready states.
+An explicitly installed background service or remote helper remains future work. Service-manager integration and boot persistence remain open; the CLI's current detached-process controls do not imply supervision. Status distinguishes observed daemon liveness from resource authentication and node handshakes; none alone proves capability readiness.
 
 ### Local resource access and streaming
 
