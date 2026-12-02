@@ -101,7 +101,7 @@ func (s *Server) publishEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !client.publishEvents[request.Subject] {
+	if !client.local && !client.publishEvents[request.Subject] {
 		http.Error(w, "event publish denied", http.StatusForbidden)
 		return
 	}
@@ -272,7 +272,7 @@ func allowSubscription(w http.ResponseWriter, client clientBinding, sub wire.Sub
 		return false
 	}
 
-	if !client.subscribeEvents[sub.Subject] {
+	if !client.local && !client.subscribeEvents[sub.Subject] {
 		http.Error(w, "event subscription denied", http.StatusForbidden)
 		return false
 	}

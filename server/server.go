@@ -49,6 +49,10 @@ type Server struct {
 	eventLogger      *slog.Logger
 	eventLogSubjects map[string]bool
 	harnessProfiles  map[string]harnessProfile
+	localEnabled     bool
+	localDigest      [32]byte
+	connectedNodes   map[uint64]ConnectedNode
+	nextSession      uint64
 }
 
 // New creates an instance without opening sockets, starting goroutines, reading
@@ -147,6 +151,8 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	sessions := nodesession.NewHandler(ctx)
 
 	sessions.Authenticate = s.authenticate
+
+	sessions.OnConnect = s.trackNode
 	defer sessions.Close()
 
 	mux := http.NewServeMux()
