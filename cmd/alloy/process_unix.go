@@ -14,9 +14,22 @@ func supportedOS() error { return nil }
 func detach(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
 
 func runForeground(ctx context.Context, cmd *exec.Cmd) error {
+	return runForegroundObserved(ctx, cmd, nil)
+}
+
+func runForegroundObserved(ctx context.Context, cmd *exec.Cmd, started func() error) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return err
+	}
+
+	if started != nil {
+		if err := started(); err != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Wait()
+
+			return err
+		}
 	}
 
 	done := make(chan struct{})

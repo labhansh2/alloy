@@ -15,3 +15,7 @@ func supportedOS() error {
 func detach(cmd *exec.Cmd) {}
 
 func runForeground(ctx context.Context, cmd *exec.Cmd) error { return supportedOS() }
+
+func runForegroundObserved(ctx context.Context, cmd *exec.Cmd, started func() error) error {
+	return supportedOS()
+}

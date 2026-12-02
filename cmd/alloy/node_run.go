@@ -63,5 +63,5 @@ func (a *app) runNode(ctx context.Context, cfg config, name string) error {
 
 	cmd.Env = append(cmd.Env, "ALLOY_SERVER_NAME="+cfg.Name, "ALLOY_HOME="+a.root)
 
-	return runForeground(ctx, cmd)
+	return a.runTrackedNode(ctx, cfg, name, dir, cmd)
 }

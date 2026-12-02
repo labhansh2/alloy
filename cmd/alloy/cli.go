@@ -25,7 +25,7 @@ const help = `Alloy — personal local servers
   alloy <name> delete [--yes]     confirm permanent server deletion
   alloy <name> node create <path> [--name n] [--sdk path]
   alloy <name> node add <path>    register an existing node.yaml project
-  alloy <name> node list          show registered projects and live handshakes
+  alloy <name> node list          show projects, CLI-run processes, and sessions
   alloy <name> node run <node>    run a registered project in the foreground
   alloy <name> node remove <node> unregister without deleting source or stopping it
   alloy <name> services          show resource authentication status

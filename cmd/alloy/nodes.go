@@ -158,12 +158,14 @@ func (a *app) addNode(cfg config, path string) error {
 }
 
 type listedNode struct {
-	Name       string     `json:"name"`
-	Directory  string     `json:"directory,omitempty"`
-	Registered bool       `json:"registered"`
-	Definition string     `json:"definition,omitempty"`
-	Live       *bool      `json:"live"`
-	Sessions   []nodeView `json:"sessions"`
+	Name       string        `json:"name"`
+	Directory  string        `json:"directory,omitempty"`
+	Registered bool          `json:"registered"`
+	Definition string        `json:"definition,omitempty"`
+	Live       *bool         `json:"live"`
+	Sessions   []nodeView    `json:"sessions"`
+	Process    string        `json:"process"`
+	Processes  []nodeProcess `json:"processes"`
 }
 
 type nodeList struct {
@@ -173,6 +175,11 @@ type nodeList struct {
 }
 
 func (a *app) listNodes(ctx context.Context, cfg config) error {
+	processes, err := trackedNodeProcesses(a.root, cfg)
+	if err != nil {
+		return fmt.Errorf("read node process tracking: %w", err)
+	}
+
 	var sessions []nodeView
 
 	reachable := control(ctx, a.root, cfg.Name, "GET", "/nodes", &sessions) == nil
@@ -184,7 +191,7 @@ func (a *app) listNodes(ctx context.Context, cfg config) error {
 	indices := make(map[string]int)
 
 	for _, registered := range cfg.Nodes {
-		n := listedNode{Name: registered.Name, Directory: registered.Directory, Registered: true, Definition: "valid", Sessions: []nodeView{}}
+		n := listedNode{Name: registered.Name, Directory: registered.Directory, Registered: true, Definition: "valid", Sessions: []nodeView{}, Process: "unobserved", Processes: []nodeProcess{}}
 
 		definition, err := node.LoadDefinition(filepath.Join(registered.Directory, "node.yaml"))
 		switch {
@@ -210,12 +217,31 @@ func (a *app) listNodes(ctx context.Context, cfg config) error {
 		if !exists {
 			index = len(result.Nodes)
 			indices[session.Name] = index
-			result.Nodes = append(result.Nodes, listedNode{Name: session.Name, Sessions: []nodeView{}})
+			result.Nodes = append(result.Nodes, listedNode{Name: session.Name, Sessions: []nodeView{}, Process: "unobserved", Processes: []nodeProcess{}})
 		}
 
 		live := true
 		result.Nodes[index].Live = &live
 		result.Nodes[index].Sessions = append(result.Nodes[index].Sessions, session)
+	}
+
+	for _, process := range processes {
+		index, exists := indices[process.Name]
+		if !exists {
+			index = len(result.Nodes)
+			indices[process.Name] = index
+			n := listedNode{Name: process.Name, Directory: process.Directory, Sessions: []nodeView{}, Processes: []nodeProcess{}}
+
+			if reachable {
+				live := false
+				n.Live = &live
+			}
+
+			result.Nodes = append(result.Nodes, n)
+		}
+
+		result.Nodes[index].Process = "running"
+		result.Nodes[index].Processes = append(result.Nodes[index].Processes, process)
 	}
 
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].Name < result.Nodes[j].Name })
@@ -226,26 +252,31 @@ func (a *app) listNodes(ctx context.Context, cfg config) error {
 		}
 
 		for _, n := range result.Nodes {
-			status := "? unknown"
+			status := "session unknown"
 
 			if n.Live != nil {
 				if *n.Live {
-					status = "● live"
+					status = "● connected session"
 				} else {
-					status = "○ offline"
+					status = "○ no observed session"
 				}
 			}
 
-			kind := "unregistered session"
+			kind := "unregistered"
 			if n.Registered {
 				kind = "registered; definition " + n.Definition
 			}
 
-			fmt.Fprintf(a.out, "%s  %s  [%s]  %s\n", status, n.Name, kind, n.Directory)
+			process := "no tracked process"
+			if n.Process == "running" {
+				process = fmt.Sprintf("● process running (%d)", len(n.Processes))
+			}
+
+			fmt.Fprintf(a.out, "%s  %s  %s  [%s]  %s\n", n.Name, process, status, kind, n.Directory)
 		}
 
 		if len(result.Nodes) == 0 {
-			fmt.Fprintln(a.out, "No registered nodes or observed connected sessions.")
+			fmt.Fprintln(a.out, "No registered nodes, tracked processes, or observed connected sessions.")
 		}
 
 		if len(sessions) > 0 {
