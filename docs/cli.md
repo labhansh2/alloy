@@ -1,6 +1,6 @@
 # CLI
 
-**Status: initial local CLI implemented; broader workflows below remain proposals.** Build/install with `go install ./cmd/alloy`. The executable entry point is `cmd/alloy`; command behavior and managed-server composition live in `internal/cli`. Public SDK packages remain at the module root. See [current SDK contracts](sdk.md) and the [alpha workflow](../examples/alpha/README.md).
+**Status: initial local CLI implemented; broader workflows below remain proposals.** Build/install with `go install ./cmd/alloy`. The executable, command behavior, and managed-server composition live in `cmd/alloy`. Public SDK packages remain at the module root. See [current SDK contracts](sdk.md) and the [alpha workflow](../examples/alpha/README.md).
 
 This document owns command-line workflows and interaction proposals. [Server authoring](server.md) describes composition, [runtime](runtime.md) describes processes/helpers and provisioning behavior, and [security](security.md) defines authority and credential boundaries. The CLI must use those same boundaries, not create a privileged bypass.
 
@@ -72,24 +72,35 @@ alloy teralith node create ./examples/ --name notes-worker
 alloy teralith node create ./worker --name notes-worker --sdk /path/to/alloy
 alloy teralith node add ./existing-node
 alloy teralith node list --json
+alloy teralith node run notes-worker
 alloy teralith node remove notes-worker
 ```
 
-`create` scaffolds a new ordinary Go project with `main.go`, `go.mod`, `README.md`, and a project-local `node.yaml`. A new path names the exact destination. If the path already exists as a directory, `--name` is required and the scaffold is created as a child `<path>/<name>`; this does not overwrite existing parent contents. If the existing directory already contains `node.yaml`, use `add` instead. The YAML currently supports **only its node name**:
+`create` scaffolds a new ordinary Go project with `main.go`, `go.mod`, `README.md`, and a project-local `node.yaml`. A new path names the exact destination. If the path already exists as a directory, `--name` is required and the scaffold is created as a child `<path>/<name>`; this does not overwrite existing parent contents. If the existing directory already contains `node.yaml`, use `add` instead. The YAML contains a name and optional launch metadata, never a server binding:
 
 ```yaml
 name: notes-worker
+run:
+  command: ["go", "run", "."]
 ```
 
-The name defaults to the destination directory's basename; `--name` overrides it. YAML is bounded to 16 KiB, must contain one document, and rejects unknown fields, duplicate fields, non-string names, symlink manifests, and invalid SDK names. The generated program calls `node.LoadDefinition` at startup, so its actual handshake name comes from this definition, not a duplicated source constant. It selects the server using a `-server` flag defaulted to the chosen server; server bindings and credentials are not fields in YAML. Definitions are metadata, not permission to execute code. Future fields need an explicit schema extension.
+The name defaults to the destination directory's basename; `--name` overrides it. YAML is bounded to 16 KiB, must contain one document, and rejects unknown fields, duplicate fields, non-string names or command arguments, symlink manifests, and invalid SDK names. `run.command` must be a nonempty argument list with a nonempty executable. Name-only definitions remain valid for registration and SDK use but cannot be launched by the CLI. The generated program calls `node.LoadDefinition` at startup and selects its server through `-server` or `ALLOY_SERVER_NAME`; neither has a baked-in server default. Definitions are metadata, not permission to execute code.
 
-The SDK is still a local Go module named `alloy`, not a published import path. Scaffolds use a `go.mod` replacement pointing at a validated local checkout, discovered from the current directory or retained source metadata in a development CLI build. `--sdk` explicitly selects the checkout when auto-detection is unavailable. This adds no dependency downloads or execution to creation. To run the scaffold deliberately, enter its directory and run `go mod tidy`, then `go run .`. Move/update the replacement if the SDK checkout moves. CLI-managed `node run`/`node stop` are not implemented.
+The SDK is still a local Go module named `alloy`, not a published import path. Scaffolds use a `go.mod` replacement pointing at a validated local checkout, discovered from the current directory or retained source metadata in a development CLI build. `--sdk` explicitly selects the checkout when auto-detection is unavailable. Creation installs no dependencies and executes no code. Prepare the scaffold explicitly with `go mod tidy` inside its directory. Move/update the replacement if the SDK checkout moves.
 
 `add` reads an existing project's `node.yaml` and records its canonical absolute path without changing any project files. Re-adding the same name/path is idempotent; conflicting names or paths are rejected within a server. A renamed YAML definition must be explicitly unregistered and re-added. `create` refuses existing destinations rather than overwriting source. Both commands persist registrations in the selected server's `server.json` under `nodes`, each with `name` and `directory`. They work while the server is stopped and do not restart it or change resource grants.
 
 `list --json` returns an object with `server`, `reachable`, and `nodes`. Each entry separates `registered`, `directory`, definition status, `live`, and observed `sessions`. `live: null` means the server is unreachable, not proven offline. Missing, invalid, and renamed definitions remain visible for repair; they are not automatically removed. Live sessions are grouped by their self-declared name, including unregistered consumers; name matches do not verify project identity. This is local registration, not network/resource discovery.
 
 `remove` drops only the registration. It neither deletes source nor stops a process or revokes same-user access. Deleting the server also leaves registered project directories untouched. Keep source projects outside the server's private state directory so they do not obstruct its safe deletion.
+
+### Foreground node execution
+
+`alloy <server> node run <name>` reloads the registered project's definition, checks its name and canonical directory, verifies that the server is reachable, and executes `run.command` in that project directory. Review project code and YAML before running: this executes with your OS user's privileges, not in a sandbox. Arguments are passed literally without implicit shell expansion, interpolation, or shell operators. A shell can still be explicitly named and is equally trusted code.
+
+The CLI supplies `ALLOY_SERVER_NAME` and an absolute `ALLOY_HOME` at launch, replacing inherited values and removing inherited `ALLOY_SERVER_URL`/`ALLOY_CLIENT_TOKEN`. Programs must consume the selected binding (the generated Go program does); the CLI cannot force arbitrary programs to connect or prove their identity. The same unchanged project can be registered and run on multiple servers. Other environment variables are inherited, so this is not secret isolation.
+
+Runs stream stdout/stderr and inherit stdin without a PTY or interactive terminal job control; this first slice targets noninteractive node processes, with piped/file input supported. `--json` is rejected. Ctrl+C or termination sends SIGTERM to the child process group; after five seconds, a still-running group is forcibly killed. Startup and nonzero exit failures are reported. The CLI does not hold a server-operation lock for the process lifetime. It does not start a stopped server, install dependencies separately, supervise/restart a process, or implement background `node stop`. The declared command itself may build or download dependencies (for example, `go run` uses normal Go behavior). Ordinary SDK applications can still launch themselves with their own tools.
 
 ### Resource login, status, and logout
 

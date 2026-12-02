@@ -37,7 +37,7 @@ Local programs can connect to a CLI-managed server without manual client registr
 
 ### Project metadata and registration
 
-The CLI can scaffold or register local projects with `alloy <server> node create <path>` and `node add <path>`. Project-local `node.yaml` currently contains only `name`; `node.LoadDefinition(path)` reads and validates it without connecting or executing code. Registration records metadata, not grants or process ownership. `node list` separates definitions from observed same-name handshakes, and `node remove <name>` leaves source and processes untouched. Ordinary SDK applications remain free to omit this metadata. See [node project commands and YAML schema](cli.md#local-node-projects-and-yaml-definitions).
+The CLI can scaffold or register local projects with `alloy <server> node create <path>` and `node add <path>`. Project-local `node.yaml` contains `name` and optional `run.command` launch arguments; `node.LoadDefinition(path)` validates it without connecting or executing code. Definitions contain no server or credentials. The same project can register with several servers; `node run <name>` explicitly launches it in the foreground with the selected server in `ALLOY_SERVER_NAME`. Generated programs also accept `-server`; source has no fixed server default. Registration records metadata, not grants or process ownership. `node list` separates definitions from observed same-name handshakes, and `node remove <name>` leaves source and processes untouched. Ordinary SDK applications remain free to omit this metadata. See [node project commands and YAML schema](cli.md#local-node-projects-and-yaml-definitions) and [foreground execution](cli.md#foreground-node-execution).
 
 ### Use a registered MCP connection
 
@@ -65,13 +65,13 @@ Provider access is native-compatible access **through the server**, not a direct
 
 ### Future richer declarations
 
-The SDK node is the running participant. Today's optional `node.yaml` contains only project name metadata; it is not an execution manifest. A future, separately versioned declaration could supply requested capabilities, subscriptions, or execution metadata to the SDK or a managed runner. Code supplies behavior and handlers; declarations request access, while server policy grants it. How richer declarations interact with code and server policy remains open. **The current SDK does not require YAML.**
+The SDK node is the running participant. Today's optional `node.yaml` contains its name and optional launch arguments, not server bindings or permission grants. A future declaration could supply requested capabilities or subscriptions. Code supplies behavior and handlers; declarations request access, while server policy grants it. How richer declarations interact with code and server policy remains open. **The current SDK does not require YAML.**
 
 ### Dependencies and execution ownership
 
 For now, users prepare dependencies and launch each node with their normal tools: Go modules/builds, npm or pnpm, uv or a manually managed virtual environment, as appropriate. Only the Go node SDK exists today; other language examples below are proposals. Alloy supplies connectivity, not implicit package installation, shared virtual environments, or inherited server credentials. Node and server placement on the same machine does not change that boundary. Deliberately embedded Go nodes would instead share the server's build dependencies and privileges.
 
-Alloy-managed entry points, environment preparation, and supervision remain long-term goals, not requirements for a self-managed node. A future runner should install or execute only explicitly approved projects.
+The CLI can explicitly launch a declared command in the foreground. Environment preparation and supervision remain future work, not requirements for a self-managed node. Registration never installs or executes projects.
 
 ## Publish and subscribe to events
 
@@ -139,7 +139,7 @@ my-node/
 └── dependency lockfile
 ```
 
-This `alloy.node.yaml` example is a candidate future schema, distinct from the implemented `node.yaml` name-only file described above. In this candidate layout, the manifest tells Alloy **how to start the node and what it requests**. The code tells the SDK **what to do**. Whether this metadata must be a manifest, can be declared in code, or is needed for independently managed applications remains open. Metadata requests access; it never grants it.
+This `alloy.node.yaml` example is a candidate future schema, distinct from the implemented `node.yaml` name-and-command file described above. In this candidate layout, the manifest tells Alloy **how to start the node and what it requests**. The code tells the SDK **what to do**. Whether richer metadata must be a manifest, can be declared in code, or is needed for independently managed applications remains open. Metadata requests access; it never grants it.
 
 ```yaml
 apiVersion: alloy.dev/v1alpha1
