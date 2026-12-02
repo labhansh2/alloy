@@ -19,7 +19,7 @@ import (
 const help = `Alloy — personal local intelligence
 
 Overview
-  alloy                              grouped overview; first use starts a server
+  alloy                              live overview (TTY); first use starts a server
   alloy list [--json]                 static grouped server summary
   alloy <server> [--details]          focus or inspect a server
 
@@ -156,6 +156,10 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	if len(args) == 0 || args[0] == "list" {
+		if len(args) == 0 && a.interactive() && !a.details {
+			return a.dashboard(ctx, "")
+		}
+
 		return a.list(ctx)
 	}
 
@@ -178,6 +182,10 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	if len(args) == 1 {
+		if a.interactive() && !a.details {
+			return a.dashboard(ctx, cfg.Name)
+		}
+
 		return a.inspectServer(ctx, cfg)
 	}
 

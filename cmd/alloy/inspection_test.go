@@ -3,10 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"alloy/harness"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestResourceInspectionIsGroupedAndSafe(t *testing.T) {
@@ -75,5 +80,49 @@ func TestInspectionRedactsKnownSecretLocations(t *testing.T) {
 		if strings.Contains(string(data), secret) {
 			t.Fatal("secret/control escaped redaction", string(data))
 		}
+	}
+}
+
+func TestOverviewProgressiveDisclosureAndRefresh(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	a := &app{root: filepath.Join(t.TempDir(), "missing")}
+	m := newOverviewModel(a, t.Context(), "")
+	views := []serverOverview{{serverView: serverView{Name: "teralith", Live: true}, Resources: resourceGroups{Providers: []resourceView{{Name: "openai"}}, HarnessProfiles: []resourceView{{Name: "secret-profile"}}}, Nodes: []listedNode{{Name: "worker", Registered: true, Process: "running", Processes: []nodeProcess{{PID: 123}}}}}}
+	model, _ := m.Update(overviewMsg{views: views})
+
+	m = model.(overviewModel)
+	if strings.Contains(m.View().Content, "secret-profile") || strings.Contains(m.View().Content, "123") {
+		t.Fatal("details visible before expanding")
+	}
+
+	group := slices.IndexFunc(m.rows, func(r overviewRow) bool { return r.category == "harness-profiles" })
+	m.selected = group
+	model, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	m = model.(overviewModel)
+	if !strings.Contains(m.View().Content, "secret-profile") {
+		t.Fatal("expansion missing")
+	}
+
+	selected := m.rows[m.selected].key
+	model, _ = m.Update(overviewMsg{views: views})
+
+	m = model.(overviewModel)
+	if m.rows[m.selected].key != selected || !m.expanded[selected] {
+		t.Fatal("refresh lost navigation state")
+	}
+
+	model, _ = m.Update(tea.WindowSizeMsg{Width: 24, Height: 10})
+
+	m = model.(overviewModel)
+	for _, line := range strings.Split(m.View().Content, "\n") {
+		if ansi.StringWidth(line) > 24 {
+			t.Fatal("narrow layout overflow", line)
+		}
+	}
+
+	model, cmd := m.Update(tea.KeyPressMsg{Text: "q", Code: 'q'})
+	if model == nil || cmd == nil {
+		t.Fatal("quit not handled")
 	}
 }
