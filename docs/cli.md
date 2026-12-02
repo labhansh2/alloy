@@ -28,7 +28,7 @@ alloy teralith start
 alloy teralith status
 alloy teralith delete           # confirmation includes directory and data loss
 alloy teralith delete --yes     # explicit noninteractive approval
-alloy teralith node list --json # registered projects plus observed handshakes
+alloy teralith node list --json # projects, CLI-run processes, and observed sessions
 alloy teralith login            # interactive resource multi-selection
 alloy teralith login openai --method browser
 alloy teralith login openai --method token
@@ -62,7 +62,7 @@ n, err := node.New(node.Config{Name: "notes-worker", ServerName: "teralith"})
 
 Full-access mode is explicit through `Server.EnableLocalAccess`; ordinary SDK servers keep the existing scoped `AddClient` model. Full-access mode and public MCP tunneling cannot be combined. Scoped external key issuance, remote enrollment, runners, connected servers, and resource discovery remain future work.
 
-`node list` distinguishes registered project definitions from connected handshake sessions. Unregistered SDK consumers can still connect and use their existing authority; an application making provider/MCP/event calls without `Node.Run` has no observed handshake. Names are descriptive, may repeat in live sessions, and do not authorize access or prove a session came from a registered project. Same-user event inbox ownership uses the node's declared name, so use distinct stable names for independent inboxes. This is not isolation between processes of one user.
+`node list` distinguishes registered project definitions, CLI-launched processes, and connected handshake sessions. A project launched by `node run` shows **process running** even without `Node.Run`; it may independently show **no observed session**. An independently launched application making provider/MCP/event calls without `Node.Run` has neither a CLI process record nor an observed handshake; that does not prove it is stopped. Unregistered SDK consumers can still connect and use their existing authority. Names are descriptive, may repeat in live sessions, and do not authorize access or prove a session came from a registered project. Same-user event inbox ownership uses the node's declared name, so use distinct stable names for independent inboxes. This is not isolation between processes of one user.
 
 ### Local node projects and YAML definitions
 
@@ -90,7 +90,7 @@ The SDK is still a local Go module named `alloy`, not a published import path. S
 
 `add` reads an existing project's `node.yaml` and records its canonical absolute path without changing any project files. Re-adding the same name/path is idempotent; conflicting names or paths are rejected within a server. A renamed YAML definition must be explicitly unregistered and re-added. `create` refuses existing destinations rather than overwriting source. Both commands persist registrations in the selected server's `server.json` under `nodes`, each with `name` and `directory`. They work while the server is stopped and do not restart it or change resource grants.
 
-`list --json` returns an object with `server`, `reachable`, and `nodes`. Each entry separates `registered`, `directory`, definition status, `live`, and observed `sessions`. `live: null` means the server is unreachable, not proven offline. Missing, invalid, and renamed definitions remain visible for repair; they are not automatically removed. Live sessions are grouped by their self-declared name, including unregistered consumers; name matches do not verify project identity. This is local registration, not network/resource discovery.
+`list --json` returns an object with `server`, `reachable`, and `nodes`. Each entry separates `registered`, `directory`, definition status, `process`, tracked `processes`, `live`, and observed `sessions`. `process` is `running` when the CLI observes an owned launch, otherwise `unobserved` (not proven stopped). Each process records its launched PID, launcher PID, project directory, start time, server, and server account namespace; multiple launches remain separate records. `live` still describes handshake presence only: `false` means no observed session and `null` means the server is unreachable. Local process evidence remains available when the server is stopped. Missing, invalid, and renamed definitions remain visible for repair; they are not automatically removed. Running projects remain visible after unregistration. Sessions and launches are grouped by name for display, not verified as the same process. This is local observation, not network/resource discovery or a readiness check.
 
 `remove` drops only the registration. It neither deletes source nor stops a process or revokes same-user access. Deleting the server also leaves registered project directories untouched. Keep source projects outside the server's private state directory so they do not obstruct its safe deletion.
 
@@ -101,6 +101,8 @@ The SDK is still a local Go module named `alloy`, not a published import path. S
 The CLI supplies `ALLOY_SERVER_NAME` and an absolute `ALLOY_HOME` at launch, replacing inherited values and removing inherited `ALLOY_SERVER_URL`/`ALLOY_CLIENT_TOKEN`. Programs must consume the selected binding (the generated Go program does); the CLI cannot force arbitrary programs to connect or prove their identity. The same unchanged project can be registered and run on multiple servers. Other environment variables are inherited, so this is not secret isolation.
 
 Runs stream stdout/stderr and inherit stdin without a PTY or interactive terminal job control; this first slice targets noninteractive node processes, with piped/file input supported. `--json` is rejected. Ctrl+C or termination sends SIGTERM to the child process group; after five seconds, a still-running group is forcibly killed. Startup and nonzero exit failures are reported. The CLI does not hold a server-operation lock for the process lifetime. It does not start a stopped server, install dependencies separately, supervise/restart a process, or implement background `node stop`. The declared command itself may build or download dependencies (for example, `go run` uses normal Go behavior). Ordinary SDK applications can still launch themselves with their own tools.
+
+The foreground launcher holds a per-run file lease for the command lifetime, with private records under `<ALLOY_HOME>/.node-runs/`. Normal exit, cancellation, or launch failure removes its record. Crashing the launcher releases its lease; leftover files do not count as running, even if their saved PID happens to exist. PIDs are informational and never probed or signaled by listing. Loss of the launcher means process tracking is no longer available; it does not prove any orphaned children stopped. Records are scoped to the server's account namespace so deleting/recreating a server under the same name does not claim old processes. There is no automatic attachment to already-running CLI invocations, recent-request activity tracking, or heartbeat inference.
 
 ### Resource login, status, and logout
 

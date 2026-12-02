@@ -15,7 +15,7 @@ This document owns process lifetime, helper/local-resource behavior, provisionin
 - **Host runner:** optionally starts/supervises deliberately assigned nodes. Installing a helper must not implicitly give it permission to execute arbitrary projects.
 - **Local node/application:** ordinary code on the machine, with its own lifecycle and explicit permissions. It may use a helper integration or a direct authorized server connection where supported; helper installation must not make every local program privileged.
 
-An explicitly installed background service or remote helper remains future work. Service-manager integration and boot persistence remain open; the CLI's current detached-process controls do not imply supervision. Status distinguishes observed daemon liveness from resource authentication and node handshakes; none alone proves capability readiness.
+An explicitly installed background service or remote helper remains future work. Service-manager integration and boot persistence remain open; the CLI's current detached-process controls do not imply supervision. Status distinguishes observed daemon liveness, foreground CLI-owned node processes, resource authentication, and node handshakes; none alone proves capability readiness. Foreground node launches hold private per-run leases, allowing process presence to remain visible without an SDK handshake. Missing process/session observations mean unknown or unobserved, not proof that independently managed code is stopped. See [CLI process-tracking semantics](cli.md#foreground-node-execution).
 
 ### Local resource access and streaming
 
