@@ -1,0 +1,444 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"alloy/internal/localstate"
+
+	"charm.land/lipgloss/v2"
+	"golang.org/x/term"
+)
+
+const help = `Alloy — personal local servers
+
+  alloy                         create/start the first server, then list servers
+  alloy list [--json]            show configured servers and observed liveness
+  alloy create [path] [--name n]  create here/at path; default: ~/.alloy/
+  alloy <name> start|stop|status
+  alloy <name> delete [--yes]     confirm permanent server deletion
+  alloy <name> node create <path> [--name n] [--sdk path]
+  alloy <name> node add <path>    register an existing node.yaml project
+  alloy <name> node list          show registered projects and live handshakes
+  alloy <name> node remove <node> unregister without deleting source or stopping it
+  alloy <name> services          show resource authentication status
+  alloy <name> login [resource] [--method browser|token]
+  alloy <name> logout <resource>
+
+Resources: openai, notion, gemini, anthropic. Login without a resource opens
+a multi-select prompt (TTY only). JSON and explicit arguments never need a TUI.
+Name prompt: Tab: next name · Enter: accept · type your own name.
+Explicit paths create <path>/<name> directly; all servers stay
+addressable by name. State defaults to ~/.alloy/ (ALLOY_HOME overrides it).
+Containers and remote nodes
+must not receive these full-access local credentials. Scoped enrollment is future work.
+`
+
+type app struct {
+	root string
+	in   *os.File
+	out  io.Writer
+	json bool
+}
+
+// Run executes one CLI invocation. The executable owns signals and exit codes.
+func Run(ctx context.Context, args []string, in *os.File, out io.Writer) error {
+	root, err := localstate.Root()
+	if err != nil {
+		return err
+	}
+
+	a := &app{root: root, in: in, out: out}
+
+	filtered := make([]string, 0, len(args))
+	for _, arg := range args {
+		if arg == "--json" {
+			a.json = true
+		} else {
+			filtered = append(filtered, arg)
+		}
+	}
+
+	args = filtered
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
+		_, err := fmt.Fprint(out, help)
+		return err
+	}
+
+	if len(args) == 2 && args[0] == "_serve" {
+		return serve(ctx, root, args[1])
+	}
+
+	if err := supportedOS(); err != nil {
+		return err
+	}
+
+	// Validate commands before first-use side effects.
+	if err := validateCommand(args); err != nil {
+		return err
+	}
+
+	if info, err := os.Lstat(root); err == nil {
+		if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+			return errors.New("Alloy root must be private (0700), not a symlink")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	all, err := configs(root)
+	if err != nil {
+		return err
+	}
+
+	_, initializedErr := os.Lstat(filepath.Join(root, "initialized.json"))
+	if initializedErr != nil && !errors.Is(initializedErr, os.ErrNotExist) {
+		return initializedErr
+	}
+
+	if len(all) == 0 && errors.Is(initializedErr, os.ErrNotExist) && (len(args) == 0 || args[0] == "list") {
+		if err := a.create(ctx, "", "", true); err != nil {
+			return err
+		}
+	}
+
+	if len(args) == 0 || args[0] == "list" {
+		return a.list(ctx)
+	}
+
+	if args[0] == "create" {
+		path, name, err := parseCreateArgs(args[1:])
+		if err != nil {
+			return err
+		}
+
+		if err := a.create(ctx, path, name, false); err != nil {
+			return err
+		}
+
+		return a.list(ctx)
+	}
+
+	cfg, err := readConfig(root, args[0])
+	if err != nil {
+		return fmt.Errorf("server %q: %w", args[0], err)
+	}
+
+	if args[1] == "delete" {
+		return a.deleteServer(ctx, cfg, len(args) == 3)
+	}
+
+	l, err := lock(filepath.Join(root, "cli.lock"))
+	if err != nil {
+		return err
+	}
+
+	if err := l.Unlock(); err != nil {
+		return err
+	}
+
+	if mutatesServer(args) {
+		account := cfg.Account
+
+		dir, err := localstate.Directory(root, cfg.Name)
+		if err != nil {
+			return err
+		}
+
+		operation, err := lock(filepath.Join(dir, "operation.lock"))
+		if err != nil {
+			return err
+		}
+		defer operation.Unlock()
+
+		cfg, err = readConfig(root, args[0])
+		if err != nil {
+			return err
+		}
+
+		if cfg.Account != account {
+			return errors.New("server was replaced while waiting; retry the command")
+		}
+	}
+
+	switch args[1] {
+	case "start":
+		err = start(ctx, root, cfg.Name)
+	case "stop":
+		err = stop(ctx, root, cfg.Name)
+	case "status":
+		return a.status(ctx, cfg.Name)
+	case "node":
+		return a.nodes(ctx, cfg, args[2:])
+	case "services":
+		return a.services(ctx, cfg)
+	case "login":
+		return a.login(ctx, cfg, args[2:])
+	case "logout":
+		return a.logout(ctx, cfg, args[2])
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return a.status(ctx, cfg.Name)
+}
+
+func validateCommand(args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+
+	if args[0] == "list" && len(args) == 1 {
+		return nil
+	}
+
+	if args[0] == "create" {
+		_, _, err := parseCreateArgs(args[1:])
+		return err
+	}
+
+	if len(args) < 2 {
+		return errors.New("expected a command; run alloy --help")
+	}
+
+	switch args[1] {
+	case "delete":
+		if len(args) == 2 || (len(args) == 3 && args[2] == "--yes") {
+			return nil
+		}
+	case "start", "stop", "status", "services":
+		if len(args) == 2 {
+			return nil
+		}
+	case "node":
+		return validateNodeArgs(args[2:])
+	case "logout":
+		if len(args) == 3 && knownResource(args[2]) {
+			return nil
+		}
+	case "login":
+		if len(args) == 2 {
+			return nil
+		}
+
+		if knownResource(args[2]) && (len(args) == 3 || (len(args) == 5 && args[3] == "--method" && (args[4] == "token" || args[4] == "browser"))) {
+			return nil
+		}
+	}
+
+	return errors.New("unknown command or arguments; run alloy --help")
+}
+
+func mutatesServer(args []string) bool {
+	switch args[1] {
+	case "start", "stop", "login", "logout":
+		return true
+	case "node":
+		return args[2] != "list"
+	default:
+		return false
+	}
+}
+
+func (a *app) interactive() bool {
+	return !a.json && a.in != nil && term.IsTerminal(int(a.in.Fd())) && a.out == os.Stdout && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) error {
+	base := a.root
+
+	if path != "" {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+
+		base = absolute
+	}
+
+	locations, err := localstate.Locations(a.root)
+	if err != nil {
+		return err
+	}
+
+	available := func(candidate string) bool {
+		if locations[candidate] != "" {
+			return false
+		}
+
+		for _, dir := range []string{filepath.Join(a.root, candidate), filepath.Join(base, candidate)} {
+			if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	if name == "" {
+		suggestion := suggestedName()
+		for !available(suggestion) {
+			suggestion = suggestedName() + "-" + randomSuffix()
+		}
+
+		if a.interactive() {
+			choices := []string{suggestion}
+
+			for _, label := range alloyNames {
+				candidate := normalizeName(label)
+				if candidate != suggestion && available(candidate) {
+					choices = append(choices, candidate)
+				}
+			}
+
+			name, err = a.promptName(ctx, choices, base, available)
+			if err != nil {
+				// No directories or lock files have been created yet. Remove an
+				// existing empty default root, but never its contents or parents.
+				_ = os.Remove(a.root)
+				return err
+			}
+		}
+
+		if name == "" {
+			name = suggestion
+		}
+	}
+
+	if err := localstate.ValidateName(name); err != nil {
+		return err
+	}
+
+	if err := privateDirectory(a.root); err != nil {
+		return err
+	}
+
+	l, err := lock(filepath.Join(a.root, "cli.lock"))
+	if err != nil {
+		return err
+	}
+	defer l.Unlock()
+
+	if onlyIfFirst {
+		if _, err := os.Lstat(filepath.Join(a.root, "initialized.json")); err == nil {
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+
+		existing, err := configs(a.root)
+		if err != nil {
+			return err
+		}
+
+		if len(existing) > 0 {
+			return nil
+		}
+	}
+	// The registry may have changed while the user was choosing a name.
+	locations, err = localstate.Locations(a.root)
+	if err != nil {
+		return err
+	}
+
+	if !available(name) {
+		return fmt.Errorf("server name %q is already in use", name)
+	}
+
+	dir := filepath.Join(base, name)
+	if base != a.root {
+		if err := os.MkdirAll(base, 0755); err != nil {
+			return err
+		}
+	}
+
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return fmt.Errorf("create server: %w", err)
+	}
+	// Ignore only this new server directory, never the user's project root.
+	if err := localstate.WriteJSON(filepath.Join(dir, "server.json"), config{Name: name, Account: rand.Text(), Resources: []string{}}); err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0600); err != nil {
+		return err
+	}
+
+	if base != a.root {
+		locations[name] = dir
+		if err := localstate.WriteJSON(filepath.Join(a.root, "locations.json"), locations); err != nil {
+			return err
+		}
+	}
+
+	if err := localstate.WriteJSON(filepath.Join(a.root, "initialized.json"), true); err != nil {
+		return err
+	}
+
+	return start(ctx, a.root, name)
+}
+
+func (a *app) output(value any, text func()) error {
+	if a.json {
+		return json.NewEncoder(a.out).Encode(value)
+	}
+
+	text()
+
+	return nil
+}
+
+type serverView struct {
+	Name      string `json:"name"`
+	Live      bool   `json:"live"`
+	Directory string `json:"directory"`
+}
+
+func (a *app) view(ctx context.Context, name string) serverView {
+	dir, _ := localstate.Directory(a.root, name)
+	return serverView{Name: name, Directory: dir, Live: control(ctx, a.root, name, "GET", "/status", nil) == nil}
+}
+
+func (a *app) printServer(s serverView) {
+	label := "○ stopped"
+	if s.Live {
+		label = "● live"
+	}
+
+	if a.interactive() && s.Live {
+		label = lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Render(label)
+	}
+
+	fmt.Fprintf(a.out, "%s  %s  %s\n", label, s.Name, s.Directory)
+}
+
+func (a *app) list(ctx context.Context) error {
+	all, err := configs(a.root)
+	if err != nil {
+		return err
+	}
+
+	views := make([]serverView, 0, len(all))
+	for _, cfg := range all {
+		views = append(views, a.view(ctx, cfg.Name))
+	}
+
+	return a.output(views, func() {
+		for _, v := range views {
+			a.printServer(v)
+		}
+	})
+}
+
+func (a *app) status(ctx context.Context, name string) error {
+	v := a.view(ctx, name)
+	return a.output(v, func() { a.printServer(v) })
+}

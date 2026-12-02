@@ -218,6 +218,28 @@ func (s *Store) path() string {
 	return filepath.Join(s.config.Directory, s.config.Account+".enc")
 }
 
+// Delete removes this account record while its cross-process lease is held.
+// It does not delete the shared encryption key or other account records.
+func (r *Record) Delete() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.active {
+		return ErrRecordClosed
+	}
+
+	_, err := ReadPrivateFile(r.store.path())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return os.Remove(r.store.path())
+}
+
 func (s *Store) aead(create bool) (cipher.AEAD, error) {
 	encoded, err := s.keyGet()
 	if errors.Is(err, keyring.ErrNotFound) && create {

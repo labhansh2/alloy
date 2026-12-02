@@ -42,6 +42,10 @@ func TestInternalPackagesDoNotImportSDKFacades(t *testing.T) {
 		}
 
 		owner := filepath.ToSlash(relative)
+		// The CLI is an SDK consumer/composition root, not an SDK engine.
+		if owner == "cli" || strings.HasPrefix(owner, "cli/") {
+			return nil
+		}
 
 		for _, spec := range file.Imports {
 			importPath, err := strconv.Unquote(spec.Path.Value)

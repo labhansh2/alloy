@@ -20,7 +20,10 @@ import (
 
 const apiURL = "https://api.openai.com/v1"
 
-type settings struct{ account string }
+type settings struct {
+	account            string
+	disableEnvironment bool
+}
 
 type Option func(*settings)
 
@@ -28,6 +31,12 @@ type Option func(*settings)
 // cannot silently replace its verified ChatGPT identity with another account.
 func WithAccount(name string) Option {
 	return func(s *settings) { s.account = name }
+}
+
+// WithoutEnvironmentCredentials disables OPENAI_API_KEY fallback for managed
+// accounts whose explicit login/logout must not inherit ambient credentials.
+func WithoutEnvironmentCredentials() Option {
+	return func(s *settings) { s.disableEnvironment = true }
 }
 
 // Provider registers managed OpenAI auth. Saved account credentials take
@@ -40,6 +49,9 @@ func Provider(options ...Option) provider.Config {
 	}
 
 	m := newManager(s.account)
+	if s.disableEnvironment {
+		m.getenv = func(string) string { return "" }
+	}
 
 	return provider.Config{BaseURL: apiURL, Auth: m.authenticate, CheckAuth: m.check, Login: m.login}
 }
