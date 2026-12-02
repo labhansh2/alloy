@@ -126,8 +126,8 @@ func TestNodeScaffoldAndRegistration(t *testing.T) {
 	}
 
 	main, err := os.ReadFile(filepath.Join(project, "main.go"))
-	if err != nil || !strings.Contains(string(main), "node.LoadDefinition") || !strings.Contains(string(main), `"teralith"`) {
-		t.Fatal("generated main does not read its YAML or target its server")
+	if err != nil || !strings.Contains(string(main), "node.LoadDefinition") || !strings.Contains(string(main), "ALLOY_SERVER_NAME") || strings.Contains(string(main), `"teralith"`) {
+		t.Fatal("generated main must read its YAML and accept a runtime server binding")
 	}
 
 	if _, err := os.Stat(filepath.Join(project, "go.sum")); !os.IsNotExist(err) {

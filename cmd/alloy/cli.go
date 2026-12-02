@@ -26,6 +26,7 @@ const help = `Alloy — personal local servers
   alloy <name> node create <path> [--name n] [--sdk path]
   alloy <name> node add <path>    register an existing node.yaml project
   alloy <name> node list          show registered projects and live handshakes
+  alloy <name> node run <node>    run a registered project in the foreground
   alloy <name> node remove <node> unregister without deleting source or stopping it
   alloy <name> services          show resource authentication status
   alloy <name> login [resource] [--method browser|token]
@@ -66,6 +67,10 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) error {
 	}
 
 	args = filtered
+	if a.json && len(args) >= 3 && args[1] == "node" && args[2] == "run" {
+		return errors.New("node run streams process output; --json is not supported")
+	}
+
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
 		_, err := fmt.Fprint(out, help)
 		return err
@@ -242,7 +247,7 @@ func mutatesServer(args []string) bool {
 	case "start", "stop", "login", "logout":
 		return true
 	case "node":
-		return args[2] != "list"
+		return args[2] != "list" && args[2] != "run"
 	default:
 		return false
 	}

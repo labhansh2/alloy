@@ -175,7 +175,7 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 		return err
 	}
 
-	definition, err := yaml.Marshal(node.Definition{Name: name})
+	definition, err := yaml.Marshal(node.Definition{Name: name, Run: &node.RunDefinition{Command: []string{"go", "run", "."}}})
 	if err != nil {
 		return err
 	}
@@ -202,7 +202,7 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 		return err
 	}
 
-	main, err := format.Source([]byte(fmt.Sprintf(nodeMainTemplate, cfg.Name)))
+	main, err := format.Source([]byte(nodeMainTemplate))
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 		contents []byte
 	}{
 		{"node.yaml", definition}, {"go.mod", goMod}, {"main.go", main},
-		{"README.md", []byte("# " + name + "\n\nThis Go node is registered with Alloy server `" + cfg.Name + "`.\n\n`node.yaml` declares its name; it contains no credentials or execution instructions.\nThe Go module references a local Alloy SDK checkout. Update the replace directive if you move that checkout.\n\nCreation does not download dependencies or start code. To run explicitly from this directory:\n\n```sh\ngo mod tidy\ngo run .\n```\n\nUse `-server <name>` to choose another CLI-managed server. It must already be running.\nUse `-definition <path>` to select another node.yaml. The node reads the YAML name at startup.\nRegistration does not grant permissions; same-user local access is already full.\n")},
+		{"README.md", []byte("# " + name + "\n\nThis is a portable Go node. `node.yaml` declares its name and launch command, never a server or credentials.\nThe Go module references a local Alloy SDK checkout. Update the replace directive if you move that checkout.\n\nCreation does not download dependencies or start code. Prepare dependencies explicitly:\n\n```sh\ngo mod tidy\n```\n\nRun with `alloy <server> node run " + name + "` after registering the project with that server. The server must already be running.\nAlternatively, use `go run . -server <name>` directly from this directory.\nUse `-definition <path>` to select another node.yaml.\nRegistration does not grant permissions; same-user local access is already full. Review code and launch commands before running them.\n")},
 	}
 
 	if err := os.Mkdir(dir, 0755); err != nil {
@@ -259,7 +259,7 @@ func (a *app) createNode(cfg config, options nodeCreateOptions) error {
 	result := nodeChange{Server: cfg.Name, Name: name, Directory: dir, Registered: true, Created: true}
 
 	return a.output(result, func() {
-		fmt.Fprintf(a.out, "Created and registered %s at %s.\nDefinition: node.yaml (name only). No dependencies installed or code started.\nTo run explicitly, use go mod tidy and go run . inside the project.\n", name, dir)
+		fmt.Fprintf(a.out, "Created and registered %s at %s.\nDefinition: node.yaml (name and launch command; no server binding). No dependencies installed or code started.\nPrepare dependencies with go mod tidy inside the project, then use alloy %s node run %s.\n", name, dir, cfg.Name, name)
 	})
 }
 
@@ -278,9 +278,10 @@ import (
 )
 
 func main() {
-    server := flag.String("server", %q, "CLI-managed Alloy server name")
+    server := flag.String("server", os.Getenv("ALLOY_SERVER_NAME"), "CLI-managed Alloy server name (or ALLOY_SERVER_NAME)")
     path := flag.String("definition", "node.yaml", "node YAML definition")
     flag.Parse()
+    if *server == "" { log.Fatal("select a server with -server or ALLOY_SERVER_NAME") }
 
     definition, err := node.LoadDefinition(*path)
     if err != nil { log.Fatal(err) }

@@ -36,7 +36,7 @@ func validateNodeArgs(args []string) error {
 		return nil
 	}
 
-	if len(args) == 2 && args[0] == "remove" {
+	if len(args) == 2 && (args[0] == "remove" || args[0] == "run") {
 		return nodesession.ValidateName(args[1])
 	}
 
@@ -45,7 +45,7 @@ func validateNodeArgs(args []string) error {
 		return err
 	}
 
-	return errors.New("usage: alloy <server> node create <path> [--name n] [--sdk path] | add <path> | list | remove <name>")
+	return errors.New("usage: alloy <server> node create <path> [--name n] [--sdk path] | add <path> | list | run <name> | remove <name>")
 }
 
 func (a *app) nodes(ctx context.Context, cfg config, args []string) error {
@@ -61,6 +61,8 @@ func (a *app) nodes(ctx context.Context, cfg config, args []string) error {
 		return a.addNode(cfg, args[1])
 	case "list":
 		return a.listNodes(ctx, cfg)
+	case "run":
+		return a.runNode(ctx, cfg, args[1])
 	case "remove":
 		index := slices.IndexFunc(cfg.Nodes, func(n nodeRegistration) bool { return n.Name == args[1] })
 		if index < 0 {

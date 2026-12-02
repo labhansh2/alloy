@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os/exec"
 )
@@ -12,3 +13,5 @@ func supportedOS() error {
 }
 
 func detach(cmd *exec.Cmd) {}
+
+func runForeground(ctx context.Context, cmd *exec.Cmd) error { return supportedOS() }

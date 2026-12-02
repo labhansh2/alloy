@@ -13,6 +13,14 @@ func TestLoadDefinition(t *testing.T) {
 		valid          bool
 	}{
 		{"minimal", "name: notes-worker\n", true},
+		{"command", "name: notes-worker\nrun:\n  command: [go, run, '.']\n", true},
+		{"empty-command", "name: notes-worker\nrun: {command: []}\n", false},
+		{"missing-command", "name: notes-worker\nrun: {}\n", false},
+		{"shell-string", "name: notes-worker\nrun: {command: 'go run .'}\n", false},
+		{"number-argument", "name: notes-worker\nrun: {command: [echo, 42]}\n", false},
+		{"empty-executable", "name: notes-worker\nrun: {command: ['', arg]}\n", false},
+		{"unknown-run-field", "name: notes-worker\nrun: {command: [echo], server: home}\n", false},
+		{"server-binding", "name: notes-worker\nserver: home\n", false},
 		{"comments", "# ordinary project metadata\nname: 'notes-worker'\n", true},
 		{"unknown-field", "name: notes-worker\nrun: echo hello\n", false},
 		{"duplicate", "name: first\nname: second\n", false},
