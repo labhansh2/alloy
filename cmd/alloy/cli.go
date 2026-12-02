@@ -28,6 +28,9 @@ const help = `Alloy — personal local servers
   alloy <name> node list          show projects, CLI-run processes, and sessions
   alloy <name> node run <node>    run a registered project in the foreground
   alloy <name> node remove <node> unregister without deleting source or stopping it
+  alloy <name> [--details]       inspect grouped server configuration
+  alloy <name> resources [--details]
+  alloy <name> providers|mcps|harness-profiles [list|inspect <name>]
   alloy <name> services          show resource authentication status
   alloy <name> login [resource] [--method browser|token]
   alloy <name> logout <resource>
@@ -42,14 +45,17 @@ must not receive these full-access local credentials. Scoped enrollment is futur
 `
 
 type app struct {
-	root string
-	in   *os.File
-	out  io.Writer
-	json bool
+	root    string
+	in      *os.File
+	out     io.Writer
+	json    bool
+	details bool
+	kind    string
+	emitted bool
 }
 
 // Run executes one CLI invocation. The executable owns signals and exit codes.
-func Run(ctx context.Context, args []string, in *os.File, out io.Writer) error {
+func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (resultErr error) {
 	root, err := localstate.Root()
 	if err != nil {
 		return err
@@ -57,23 +63,44 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) error {
 
 	a := &app{root: root, in: in, out: out}
 
+	defer func() {
+		if resultErr != nil && a.json && !a.emitted {
+			_ = json.NewEncoder(out).Encode(errorEnvelope(resultErr))
+		}
+	}()
+
 	filtered := make([]string, 0, len(args))
 	for _, arg := range args {
 		if arg == "--json" {
 			a.json = true
+		} else if arg == "--details" {
+			a.details = true
 		} else {
 			filtered = append(filtered, arg)
 		}
 	}
 
 	args = filtered
-	if a.json && len(args) >= 3 && args[1] == "node" && args[2] == "run" {
+
+	explicitServer := len(args) > 0 && args[0] == "server"
+	if explicitServer {
+		if len(args) < 2 {
+			return cliFailure("server_not_found", "usage: alloy server <name> [command]")
+		}
+
+		args = args[1:]
+	}
+
+	a.kind = commandKind(args, explicitServer)
+	if a.json && (len(args) >= 2 && args[0] == "node" && args[1] == "run" && !explicitServer || len(args) >= 3 && args[1] == "node" && args[2] == "run") {
 		return errors.New("node run streams process output; --json is not supported")
 	}
 
-	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		_, err := fmt.Fprint(out, help)
-		return err
+	if wantsHelp(args) {
+		a.kind = "help"
+		text := commandHelp(args, explicitServer)
+
+		return a.output(map[string]string{"usage": text}, func() { fmt.Fprint(out, text) })
 	}
 
 	if len(args) == 2 && args[0] == "_serve" {
@@ -132,7 +159,11 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) error {
 
 	cfg, err := readConfig(root, args[0])
 	if err != nil {
-		return fmt.Errorf("server %q: %w", args[0], err)
+		return cliFailure("server_not_found", fmt.Sprintf("server %q: %v", args[0], err))
+	}
+
+	if len(args) == 1 {
+		return a.inspectServer(ctx, cfg)
 	}
 
 	if args[1] == "delete" {
@@ -183,6 +214,8 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) error {
 		return a.nodes(ctx, cfg, args[2:])
 	case "services":
 		return a.services(ctx, cfg)
+	case "resources", "providers", "mcps", "harness-profiles":
+		return a.inspectResources(ctx, cfg, args[1], args[2:])
 	case "login":
 		return a.login(ctx, cfg, args[2:])
 	case "logout":
@@ -210,6 +243,10 @@ func validateCommand(args []string) error {
 		return err
 	}
 
+	if len(args) == 1 {
+		return localstate.ValidateName(args[0])
+	}
+
 	if len(args) < 2 {
 		return errors.New("expected a command; run alloy --help")
 	}
@@ -225,6 +262,8 @@ func validateCommand(args []string) error {
 		}
 	case "node":
 		return validateNodeArgs(args[2:])
+	case "resources", "providers", "mcps", "harness-profiles":
+		return validateResourceArgs(args[1], args[2:])
 	case "logout":
 		if len(args) == 3 && knownResource(args[2]) {
 			return nil
@@ -318,7 +357,7 @@ func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) e
 		}
 	}
 
-	if err := localstate.ValidateName(name); err != nil {
+	if err := validateNewServerName(name); err != nil {
 		return err
 	}
 
@@ -393,7 +432,8 @@ func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) e
 
 func (a *app) output(value any, text func()) error {
 	if a.json {
-		return json.NewEncoder(a.out).Encode(value)
+		a.emitted = true
+		return json.NewEncoder(a.out).Encode(envelope{SchemaVersion: 1, Kind: a.kind, Data: safeOutput(value), Warnings: []string{}})
 	}
 
 	text()
@@ -426,21 +466,12 @@ func (a *app) printServer(s serverView) {
 }
 
 func (a *app) list(ctx context.Context) error {
-	all, err := configs(a.root)
+	views, err := a.overview(ctx, "")
 	if err != nil {
 		return err
 	}
 
-	views := make([]serverView, 0, len(all))
-	for _, cfg := range all {
-		views = append(views, a.view(ctx, cfg.Name))
-	}
-
-	return a.output(views, func() {
-		for _, v := range views {
-			a.printServer(v)
-		}
-	})
+	return a.output(views, func() { fmt.Fprint(a.out, renderOverview(views, a.details)) })
 }
 
 func (a *app) status(ctx context.Context, name string) error {

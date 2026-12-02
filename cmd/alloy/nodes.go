@@ -174,10 +174,10 @@ type nodeList struct {
 	Nodes     []listedNode `json:"nodes"`
 }
 
-func (a *app) listNodes(ctx context.Context, cfg config) error {
+func (a *app) nodeState(ctx context.Context, cfg config) (nodeList, error) {
 	processes, err := trackedNodeProcesses(a.root, cfg)
 	if err != nil {
-		return fmt.Errorf("read node process tracking: %w", err)
+		return nodeList{}, fmt.Errorf("read node process tracking: %w", err)
 	}
 
 	var sessions []nodeView
@@ -246,8 +246,17 @@ func (a *app) listNodes(ctx context.Context, cfg config) error {
 
 	sort.Slice(result.Nodes, func(i, j int) bool { return result.Nodes[i].Name < result.Nodes[j].Name })
 
+	return result, nil
+}
+
+func (a *app) listNodes(ctx context.Context, cfg config) error {
+	result, err := a.nodeState(ctx, cfg)
+	if err != nil {
+		return err
+	}
+
 	return a.output(result, func() {
-		if !reachable {
+		if !result.Reachable {
 			fmt.Fprintln(a.out, "Server unreachable; live sessions are unknown.")
 		}
 
@@ -279,7 +288,7 @@ func (a *app) listNodes(ctx context.Context, cfg config) error {
 			fmt.Fprintln(a.out, "No registered nodes, tracked processes, or observed connected sessions.")
 		}
 
-		if len(sessions) > 0 {
+		if slices.ContainsFunc(result.Nodes, func(n listedNode) bool { return len(n.Sessions) > 0 }) {
 			fmt.Fprintln(a.out, "Live sessions match by declared name, not verified project identity.")
 		}
 	})

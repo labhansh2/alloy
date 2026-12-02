@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,19 @@ func command(t *testing.T, args ...string) string {
 
 	if err := Run(ctx, args, nil, &out); err != nil {
 		t.Fatalf("%v: %v", args, err)
+	}
+
+	if slices.Contains(args, "--json") {
+		var response struct {
+			SchemaVersion int             `json:"schema_version"`
+			Kind          string          `json:"kind"`
+			Data          json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &response); err != nil || response.SchemaVersion != 1 || response.Kind == "" || response.Data == nil {
+			t.Fatalf("invalid CLI envelope: %s (%v)", out.String(), err)
+		}
+
+		return string(response.Data)
 	}
 
 	return out.String()
@@ -204,10 +218,18 @@ func TestFirstUseRepairsStaleProjectLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var servers []serverView
-	if err := json.Unmarshal(output.Bytes(), &servers); err != nil {
+	var (
+		servers  []serverView
+		response struct {
+			Data []serverView `json:"data"`
+		}
+	)
+
+	if err := json.Unmarshal(output.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
+
+	servers = response.Data
 
 	if len(servers) != 1 || !servers[0].Live {
 		t.Fatalf("first-use servers = %+v", servers)

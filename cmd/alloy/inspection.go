@@ -1,0 +1,436 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"unicode"
+)
+
+type resourceView struct {
+	Name     string         `json:"name"`
+	Category string         `json:"category"`
+	Auth     string         `json:"auth,omitempty"`
+	Details  map[string]any `json:"details,omitempty"`
+}
+
+type resourceGroups struct {
+	Providers       []resourceView `json:"providers"`
+	MCPs            []resourceView `json:"mcps"`
+	HarnessProfiles []resourceView `json:"harness_profiles"`
+}
+
+type serverOverview struct {
+	serverView
+	Resources resourceGroups `json:"resources"`
+	Nodes     []listedNode   `json:"nodes"`
+}
+
+func validateResourceArgs(group string, args []string) error {
+	if len(args) == 0 || len(args) == 1 && args[0] == "list" {
+		return nil
+	}
+
+	if group != "resources" && len(args) == 2 && args[0] == "inspect" && args[1] != "" {
+		return nil
+	}
+
+	return errors.New("usage: alloy <server> resources | providers|mcps|harness-profiles [list|inspect <name>] [--details] [--json]")
+}
+
+func resourceCatalog(cfg config, details bool) resourceGroups {
+	groups := resourceGroups{Providers: []resourceView{}, MCPs: []resourceView{}, HarnessProfiles: []resourceView{}}
+
+	for _, name := range cfg.Resources {
+		category := "providers"
+		if name == "notion" {
+			category = "mcps"
+		}
+
+		v := resourceView{Name: name, Category: category, Auth: "not checked"}
+		if slices.Contains(cfg.SignedOut, name) {
+			v.Auth = "signed out"
+		}
+
+		if details {
+			endpoints := map[string]string{"openai": "https://api.openai.com/v1", "gemini": "https://generativelanguage.googleapis.com", "anthropic": "https://api.anthropic.com", "notion": "https://mcp.notion.com/mcp"}
+
+			v.Details = map[string]any{"integration": name, "endpoint": endpoints[name], "authentication_method": "unknown (not read during inspection)", "upstream_tested": false}
+			if name == "notion" {
+				v.Details["transport"] = "Streamable HTTP"
+				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 300, "max_concurrent_requests": 64, "max_sessions": 1024, "session_ttl_seconds": 1800}
+			} else {
+				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 60}
+			}
+
+			if name == "openai" {
+				v.Details["compatibility"] = "API-key and ChatGPT browser accounts have different entitlements. Browser-plan Responses calls require message-list input, streaming, and store:false; the gateway does not rewrite requests."
+			}
+		}
+
+		if category == "mcps" {
+			groups.MCPs = append(groups.MCPs, v)
+		} else {
+			groups.Providers = append(groups.Providers, v)
+		}
+	}
+
+	for name, profile := range cfg.HarnessProfiles {
+		v := resourceView{Name: name, Category: "harness_profiles"}
+
+		if details {
+			kind := "invalid"
+			options := any(nil)
+
+			if profile.Codex != nil {
+				kind = "codex"
+				options = profile.Codex
+			}
+
+			if profile.OpenCode != nil {
+				kind = "opencode"
+				options = profile.OpenCode
+			}
+
+			problems := []string{}
+			if err := profile.Validate(); err != nil {
+				problems = append(problems, err.Error())
+			}
+
+			if !slices.Contains(cfg.Resources, profile.Provider) || profile.Provider == "notion" {
+				problems = append(problems, "provider dependency is not configured")
+			}
+
+			for _, dep := range profile.MCP {
+				if dep != "notion" || !slices.Contains(cfg.Resources, dep) {
+					problems = append(problems, "MCP dependency is not configured: "+dep)
+				}
+			}
+
+			v.Details = map[string]any{"harness": kind, "provider": profile.Provider, "mcps": profile.MCP, "options": options, "problems": problems}
+		}
+
+		groups.HarnessProfiles = append(groups.HarnessProfiles, v)
+	}
+
+	for _, entries := range [][]resourceView{groups.Providers, groups.MCPs, groups.HarnessProfiles} {
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	}
+
+	return groups
+}
+
+func (a *app) inspectResources(ctx context.Context, cfg config, group string, args []string) error {
+	details := a.details || len(args) > 0 && args[0] == "inspect"
+
+	groups := resourceCatalog(cfg, details)
+	if group == "resources" {
+		return a.output(groups, func() {
+			if !details {
+				fmt.Fprint(a.out, renderResources(groups, false, ""))
+				return
+			}
+
+			for _, g := range []struct {
+				name    string
+				entries []resourceView
+			}{{"Providers", groups.Providers}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
+				fmt.Fprintf(a.out, "%s  %d configured\n", g.name, len(g.entries))
+
+				for _, entry := range g.entries {
+					fmt.Fprint(a.out, renderResource(entry, true, "  "))
+				}
+			}
+		})
+	}
+
+	entries := groups.Providers
+	if group == "mcps" {
+		entries = groups.MCPs
+	}
+
+	if group == "harness-profiles" {
+		entries = groups.HarnessProfiles
+	}
+
+	if len(args) > 0 && args[0] == "inspect" {
+		for _, v := range entries {
+			if v.Name == args[1] {
+				return a.output(v, func() { fmt.Fprint(a.out, renderResource(v, true, "")) })
+			}
+		}
+
+		return cliFailure("resource_not_found", "no configured "+group+" entry named "+args[1])
+	}
+
+	return a.output(entries, func() {
+		if len(entries) == 0 {
+			fmt.Fprintln(a.out, "No configured entries.")
+		}
+
+		for _, v := range entries {
+			fmt.Fprint(a.out, renderResource(v, details, ""))
+		}
+	})
+}
+
+func (a *app) nodeSnapshot(ctx context.Context, cfg config) ([]listedNode, error) {
+	state, err := a.nodeState(ctx, cfg)
+	return state.Nodes, err
+}
+
+func (a *app) overview(ctx context.Context, server string) ([]serverOverview, error) {
+	all, err := configs(a.root)
+	if err != nil {
+		return nil, err
+	}
+
+	result := []serverOverview{}
+
+	for _, cfg := range all {
+		if server != "" && cfg.Name != server {
+			continue
+		}
+
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		nodes, err := a.nodeSnapshot(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		result = append(result, serverOverview{serverView: a.view(ctx, cfg.Name), Resources: resourceCatalog(cfg, false), Nodes: nodes})
+	}
+
+	return result, nil
+}
+
+func (a *app) inspectServer(ctx context.Context, cfg config) error {
+	views, err := a.overview(ctx, cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	if len(views) == 0 {
+		return cliFailure("server_not_found", "server is no longer configured")
+	}
+
+	return a.output(views[0], func() { fmt.Fprint(a.out, renderOverview(views, a.details)) })
+}
+
+func renderOverview(views []serverOverview, details bool) string {
+	var b strings.Builder
+
+	if len(views) == 0 {
+		return "No servers configured. Create one with alloy create.\n"
+	}
+
+	for i, v := range views {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+
+		state := "○ stopped / unreachable"
+		if v.Live {
+			state = "● running"
+		}
+
+		fmt.Fprintf(&b, "%s  %s\n", safeText(v.Name), state)
+
+		if details {
+			fmt.Fprintf(&b, "  State directory  %s\n", safeText(v.Directory))
+		}
+
+		fmt.Fprint(&b, renderResources(v.Resources, details, "  "))
+		b.WriteString("  Nodes\n")
+
+		if len(v.Nodes) == 0 {
+			b.WriteString("    none\n")
+		}
+
+		for _, n := range v.Nodes {
+			state := "○ no tracked process"
+			if n.Process == "running" {
+				state = fmt.Sprintf("● running · %d instance(s)", len(n.Processes))
+			} else if n.Live != nil && *n.Live {
+				state = "● connected session"
+			}
+
+			if !n.Registered {
+				state += " · unregistered"
+			}
+
+			fmt.Fprintf(&b, "    %s  %s\n", safeText(n.Name), state)
+
+			if details {
+				fmt.Fprintf(&b, "      Project  %s\n      Definition  %s\n", safeText(n.Directory), n.Definition)
+
+				sessionState := "unknown (server unreachable)"
+				if n.Live != nil {
+					sessionState = fmt.Sprintf("%d observed", len(n.Sessions))
+				}
+
+				fmt.Fprintf(&b, "      Sessions  %s\n", sessionState)
+
+				for _, p := range n.Processes {
+					fmt.Fprintf(&b, "      PID %d · started %s\n", p.PID, p.StartedAt.Format("2006-01-02 15:04:05Z07:00"))
+				}
+			}
+		}
+	}
+
+	return b.String()
+}
+
+func renderResources(groups resourceGroups, details bool, indent string) string {
+	var b strings.Builder
+	for _, group := range []struct {
+		name    string
+		entries []resourceView
+	}{{"Providers", groups.Providers}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
+		fmt.Fprintf(&b, "%s%s  %d configured\n", indent, group.name, len(group.entries))
+
+		if details {
+			for _, v := range group.entries {
+				// Server-level details expand names, not every profile's options.
+				fmt.Fprintf(&b, "%s  %s\n", indent, safeText(v.Name))
+			}
+		}
+	}
+
+	return b.String()
+}
+
+func renderResource(v resourceView, details bool, indent string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s\n", indent, safeText(v.Name))
+
+	if v.Auth != "" {
+		fmt.Fprintf(&b, "%s  Authentication  %s\n", indent, v.Auth)
+	}
+
+	if details {
+		data, _ := json.MarshalIndent(safeOutput(v.Details), indent+"  ", "  ")
+		fmt.Fprintf(&b, "%s  %s\n", indent, data)
+	}
+
+	return b.String()
+}
+
+var credentialPattern = regexp.MustCompile(`(?i)(bearer\s+[^\s"']+|sk-[a-z0-9_-]+)`)
+
+func colorsEnabled() bool {
+	_, disabled := os.LookupEnv("NO_COLOR")
+	return !disabled && os.Getenv("TERM") != "dumb"
+}
+
+func safeText(value string) string {
+	value = credentialPattern.ReplaceAllString(value, "[redacted]")
+
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+
+		return r
+	}, value)
+	if strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://") {
+		if u, err := url.Parse(value); err == nil {
+			u.User = nil
+			u.RawQuery = ""
+			u.Fragment = ""
+			value = u.String()
+		}
+	}
+
+	return value
+}
+
+func safeOutput(value any) any {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+
+	var raw any
+	if json.Unmarshal(encoded, &raw) != nil {
+		return nil
+	}
+
+	var visit func(any) any
+
+	visit = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, v := range x {
+				lower := strings.ToLower(k)
+				if lower == "token" || lower == "password" || lower == "secret" || lower == "api_key" || lower == "authorization" || lower == "access_token" || lower == "refresh_token" || lower == "client_secret" || lower == "client_token" || lower == "apikey" {
+					x[k] = "[redacted]"
+					continue
+				}
+
+				if lower == "command" {
+					if argv, ok := v.([]any); ok {
+						redactNext := false
+
+						for i, arg := range argv {
+							s, ok := arg.(string)
+							if !ok {
+								continue
+							}
+
+							if redactNext {
+								argv[i] = "[redacted]"
+								redactNext = false
+
+								continue
+							}
+
+							l := strings.ToLower(s)
+							if strings.HasPrefix(l, "--") && (strings.Contains(l, "token") || strings.Contains(l, "key") || strings.Contains(l, "password") || strings.Contains(l, "secret")) {
+								if j := strings.Index(s, "="); j >= 0 {
+									argv[i] = s[:j] + "=[redacted]"
+								} else {
+									redactNext = true
+								}
+
+								continue
+							}
+
+							argv[i] = safeText(s)
+						}
+
+						x[k] = argv
+
+						continue
+					}
+				}
+
+				x[k] = visit(v)
+			}
+
+			return x
+		case []any:
+			for i, v := range x {
+				x[i] = visit(v)
+			}
+
+			return x
+		case string:
+			return safeText(x)
+		default:
+			return v
+		}
+	}
+
+	return visit(raw)
+}

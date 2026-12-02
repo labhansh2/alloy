@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 )
 
@@ -14,7 +15,10 @@ func main() {
 	defer stop()
 
 	if err := Run(ctx, os.Args[1:], os.Stdin, os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "alloy:", err)
+		if !slices.Contains(os.Args[1:], "--json") {
+			fmt.Fprintln(os.Stderr, "alloy:", safeText(err.Error()))
+		}
+
 		os.Exit(1)
 	}
 }
