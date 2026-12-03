@@ -104,6 +104,7 @@ try {
         JSON.stringify({
           runtime,
           environmentProxyRequests: metrics.proxyHits,
+          environmentProxySawFixtureToken: metrics.proxyCredentials > 0,
           note: "runtime fetch owns proxy policy; disposable fixture credentials only",
         }),
       );

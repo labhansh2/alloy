@@ -51,7 +51,12 @@ export async function safeFetch(
   try {
     if (request.signal.aborted)
       throw new AlloyError("aborted", "Alloy request aborted");
-    const response = await fetcher(request);
+    // Pass policy at dispatch too: Bun 1.4.5 does not reflect Request.credentials
+    // from the Request constructor. Never depend on that getter for enforcement.
+    const response = await fetcher(request, {
+      redirect: "error",
+      credentials: "omit",
+    });
     if (response.redirected || (response.url && response.url !== request.url)) {
       await discard(response);
       protocol();

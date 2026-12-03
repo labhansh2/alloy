@@ -4,7 +4,7 @@
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "sdk:build": "tsc -p sdk/typescript/tsconfig.json",
-    "sdk:test": "pnpm sdk:build && node --test sdk/typescript/test/*.test.mjs",
+    "sdk:test": "pnpm sdk:build && tsc -p sdk/typescript/tsconfig.types.json && node --test sdk/typescript/test/*.test.mjs",
     "sdk:integration": "pnpm sdk:build && node sdk/typescript/test/integration.mjs",
     "format": "bash scripts/format.sh",
     "format:check": "bash scripts/format.sh --check"

@@ -42,7 +42,7 @@ func run() error {
 	}
 	defer os.RemoveAll(dir)
 
-	var streamCanceled, redirectHits, proxyHits atomic.Int32
+	var streamCanceled, redirectHits, proxyHits, proxyCredentials atomic.Int32
 
 	notes := native.NewServer(&native.Implementation{Name: "fixture-notes", Version: "1"}, nil)
 	native.AddTool(notes, &native.Tool{Name: "read_note"}, func(_ context.Context, _ *native.CallToolRequest, _ struct{}) (*native.CallToolResult, any, error) {
@@ -214,7 +214,7 @@ func run() error {
 		case "/revoke":
 			result = map[string]any{"revoked": s.RevokeClient("revoked")}
 		case "/metrics":
-			result = map[string]any{"streamCanceled": streamCanceled.Load(), "redirectHits": redirectHits.Load(), "proxyHits": proxyHits.Load()}
+			result = map[string]any{"streamCanceled": streamCanceled.Load(), "redirectHits": redirectHits.Load(), "proxyHits": proxyHits.Load(), "proxyCredentials": proxyCredentials.Load()}
 		default:
 			http.NotFound(w, r)
 			return
@@ -236,8 +236,13 @@ func run() error {
 	}))
 	defer redirect.Close()
 
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyHits.Add(1)
+
+		if r.Header.Get("Authorization") == "Bearer "+tokens["worker"] {
+			proxyCredentials.Add(1)
+		}
+
 		http.Error(w, "proxy must not receive Alloy credentials", 502)
 	}))
 	defer proxy.Close()

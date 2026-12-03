@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { AlloyNode, AlloyError } from "../dist/index.js";
 import { wire } from "../dist/protocol.js";
+import { Transport, readJSON } from "../dist/transport.js";
 
 const token = "a".repeat(64);
 const base = "http://127.0.0.1:32123";
@@ -10,6 +11,37 @@ const config = { name: "worker", serverURL: base, clientToken: token };
 const fixture = JSON.parse(
   await readFile(new URL("../../protocol/v1.json", import.meta.url), "utf8"),
 );
+
+test("control deadlines include response streaming and sanitize abort/transport causes", async () => {
+  const transport = new Transport(base, "worker", token, async (request) => {
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          request.signal.addEventListener(
+            "abort",
+            () => controller.error(new Error(token)),
+            { once: true },
+          );
+          controller.enqueue(new TextEncoder().encode('{"incomplete":'));
+        },
+      }),
+    );
+  });
+  await assert.rejects(
+    transport.request(
+      "/test",
+      undefined,
+      200,
+      (r) => readJSON(r, 1024),
+      {},
+      10,
+    ),
+    (error) =>
+      error.code === "timeout" &&
+      error.cause === undefined &&
+      !String(error).includes(token),
+  );
+});
 
 test("wire routes and limits match the Go-checked shared snapshot", () => {
   assert.deepEqual(wire, { ...fixture.routes, ...fixture.limits });
@@ -70,10 +102,12 @@ test("construction is inert and rejects normalized/remote URLs", () => {
 
 test("native fetch is authenticated, endpoint-bound, redirect-free and redacted", async () => {
   const calls = [];
+  const policies = [];
   const n = new AlloyNode({
     ...config,
-    fetch: async (request) => {
+    fetch: async (request, init) => {
       calls.push(request);
+      policies.push(init);
       return new Response(null, {
         status:
           request.url.endsWith("/http") || request.url.includes("/http/")
@@ -96,8 +130,9 @@ test("native fetch is authenticated, endpoint-bound, redirect-free and redacted"
     assert.equal(request.headers.get("Authorization"), `Bearer ${token}`);
     assert.equal(request.headers.get("Cookie"), null);
     assert.equal(request.redirect, "error");
-    assert.equal(request.credentials, "omit");
   }
+  for (const policy of policies)
+    assert.deepEqual(policy, { redirect: "error", credentials: "omit" });
   for (const url of [
     "https://example.com/",
     base + "/v1/events",
