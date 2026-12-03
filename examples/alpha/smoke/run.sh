@@ -4,6 +4,12 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$root"
 
+if ! docker buildx version >/dev/null 2>&1; then
+  echo "The smoke run requires Docker Buildx/BuildKit; install or configure the CLI plugin first." >&2
+  exit 1
+fi
+export DOCKER_BUILDKIT=1
+
 for target in server events codex opencode; do
   docker build -f examples/alpha/smoke/Dockerfile --target "$target" -t "alloy-alpha-smoke:$target" .
 done
@@ -75,7 +81,7 @@ docker start "$subscriber" >/dev/null
 wait_for log_contains "$subscriber" "Received $message_id from event-publisher-node: \"published while offline\""
 ALLOY_CLIENT_TOKEN="$SMOKE_OPENCODE_TOKEN" docker run -d --name "$opencode" "${binding[@]}" alloy-alpha-smoke:opencode >/dev/null
 wait_for log_contains "$opencode" "Listening for alpha.harness.codex.message.v1"
-ALLOY_CLIENT_TOKEN="$SMOKE_CODEX_TOKEN" docker run -d --name "$codex" "${binding[@]}" alloy-alpha-smoke:codex -start >/dev/null
+ALLOY_CLIENT_TOKEN="$SMOKE_CODEX_TOKEN" docker run -d --name "$codex" "${binding[@]}" alloy-alpha-smoke:codex codex-relay-node -start >/dev/null
 
 verified() {
   docker exec "$server" python3 /fixture.py "$message_id" 2>/dev/null

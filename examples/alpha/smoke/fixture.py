@@ -99,19 +99,30 @@ def verify(message_id):
             "JOIN events ON events.sequence = deliveries.event_sequence "
             "ORDER BY event_sequence"
         ).fetchall()
+        db.row_factory = sqlite3.Row
+        events = db.execute(
+            "SELECT id AS event_id, subject, producer, correlation_id, causation_id, payload "
+            "FROM events WHERE subject IN (?, ?) ORDER BY sequence",
+            ("alpha.harness.codex.message.v1", "alpha.harness.opencode.message.v1"),
+        ).fetchall()
 
-    rows = [json.loads(line) for line in Path("/tmp/relay.jsonl").read_text().splitlines()]
-    assert len(rows) >= 6, rows
+    # Production route logs intentionally omit payloads, identities and lineage.
+    # Inspect only this disposable fixture's DB; do not expand production logging.
+    logged = [json.loads(line) for line in Path("/tmp/relay.jsonl").read_text().splitlines()]
+    rows = {row["event_id"]: row for row in logged}
+    assert len(events) >= 6, len(events)
     assert deliveries[0] == ("event-subscriber-node", "acknowledged", 1, message_id), deliveries
-    for index, row in enumerate(rows[:6]):
+    for index, row in enumerate(events[:6]):
         producer = "opencode" if index % 2 else "codex"
         receiver = "codex" if index % 2 else "opencode"
         assert row["subject"] == f"alpha.harness.{producer}.message.v1", row
         assert row["producer"] == producer + "-relay-node", row
-        assert row["correlation_id"] == rows[0]["event_id"], row
-        assert row["route"] == "/v1/events", row
-        assert row["causation_id"] == (rows[index - 1]["event_id"] if index else ""), row
-        assert row["payload"] == f"General Notes discussion point {index + 1} connects to the study journal.", row
+        assert row["correlation_id"] == events[0]["event_id"], dict(row)
+        assert rows[row["event_id"]]["route"] == "/v1/events", rows
+        assert rows[row["event_id"]]["subject"] == row["subject"], rows
+        assert not {"payload", "producer", "correlation_id", "causation_id"}.intersection(rows[row["event_id"]]), rows
+        assert row["causation_id"] == (events[index - 1]["event_id"] if index else ""), dict(row)
+        assert json.loads(row["payload"]) == f"General Notes discussion point {index + 1} connects to the study journal.", dict(row)
         if index < 5:
             assert deliveries[index + 1] == (receiver + "-relay-node", "acknowledged", 1, row["event_id"]), deliveries
 

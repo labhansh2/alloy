@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "routes": {
+    "providerPrefix": "/alloy/providers/",
+    "mcpPrefix": "/v1/mcp/",
+    "publicEndpointHeader": "Alloy-MCP-Endpoint",
+    "profilePrefix": "/v1/harness/profiles/",
+    "publishPath": "/v1/events",
+    "subscribePath": "/v1/events/subscriptions",
+    "claimPath": "/v1/events/subscriptions/claim",
+    "finishPath": "/v1/events/subscriptions/finish"
+  },
+  "limits": {
+    "maxPayloadBytes": 524288,
+    "maxProfileBytes": 65536,
+    "pollMilliseconds": 10000,
+    "leaseMilliseconds": 300000
+  },
+  "examples": {
+    "encodedPayload": "\"\\u003c\\u003e\\u0026\\u2028\\u2029\"",
+    "publish": {
+      "subject": "input.v1",
+      "payload": { "text": "hello", "count": 2 },
+      "correlationId": "root-event",
+      "causationId": "previous-event"
+    },
+    "published": { "id": "accepted-event" },
+    "subscription": { "name": "inbox", "subject": "input.v1" },
+    "leasedEvent": {
+      "event": {
+        "id": "accepted-event",
+        "subject": "input.v1",
+        "producer": "sender",
+        "correlationId": "root-event",
+        "causationId": "previous-event",
+        "publishedAt": "2026-12-03T12:00:00Z",
+        "payload": { "text": "hello", "count": 2 }
+      },
+      "lease": "lease-id",
+      "expiresAt": "2026-12-03T12:05:00Z"
+    },
+    "finish": {
+      "name": "inbox",
+      "subject": "input.v1",
+      "lease": "lease-id",
+      "outcome": "ack"
+    },
+    "profile": {
+      "provider": "fixture",
+      "mcp": ["notes"],
+      "codex": {
+        "model": "fixture-model",
+        "sandboxMode": "read-only",
+        "disableShell": true
+      }
+    }
+  }
+}

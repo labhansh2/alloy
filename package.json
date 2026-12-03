@@ -3,10 +3,16 @@
   "private": true,
   "packageManager": "pnpm@12.21.0",
   "scripts": {
+    "sdk:build": "tsc -p sdk/typescript/tsconfig.json",
+    "sdk:test": "pnpm sdk:build && tsc -p sdk/typescript/tsconfig.types.json && node --test sdk/typescript/test/*.test.mjs",
+    "sdk:integration": "pnpm sdk:build && node sdk/typescript/test/integration.mjs",
     "format": "bash scripts/format.sh",
     "format:check": "bash scripts/format.sh --check"
   },
   "devDependencies": {
-    "prettier": "3.10.1"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "openai": "^6.49.0",
+    "prettier": "3.10.1",
+    "typescript": "~5.9.3"
   }
 }
