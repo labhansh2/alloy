@@ -2,6 +2,7 @@
 /docs/private
 /docs/prototype
 node_modules/
+/sdk/typescript/dist/
 
 # Local alpha harness event log.
 harness-events.jsonl

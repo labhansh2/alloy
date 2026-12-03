@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { AlloyNode, AlloyError } from "../dist/index.js";
+import { wire } from "../dist/protocol.js";
+
+const token = "a".repeat(64);
+const base = "http://127.0.0.1:32123";
+const config = { name: "worker", serverURL: base, clientToken: token };
+const fixture = JSON.parse(
+  await readFile(new URL("../../protocol/v1.json", import.meta.url), "utf8"),
+);
+
+test("wire routes and limits match the Go-checked shared snapshot", () => {
+  assert.deepEqual(wire, { ...fixture.routes, ...fixture.limits });
+});
+
+test("construction is inert and rejects normalized/remote URLs", () => {
+  let calls = 0;
+  const fetch = async () => {
+    calls++;
+    throw new Error("unexpected I/O");
+  };
+  for (const serverURL of [
+    base,
+    "http://127.2.3.4:80/",
+    "http://[::1]:1234",
+    "http://[::ffff:127.0.0.1]:1234",
+    "http://host.docker.internal:1234",
+  ]) {
+    new AlloyNode({ ...config, serverURL, fetch });
+  }
+  for (const serverURL of [
+    "http://localhost:1234",
+    "https://127.0.0.1:1234",
+    "http://127.0.0.1",
+    "http://127.1:1234",
+    "http://2130706433:1234",
+    "http://0177.0.0.1:1234",
+    "http://127.0.0.1:0",
+    "http://127.0.0.1:65536",
+    "http://127.0.0.1:1234/./",
+    "http://127.0.0.1:1234?",
+    "http://127.0.0.1:1234#",
+    "http://user@127.0.0.1:1234",
+    "http://192.0.2.1:1234",
+    "http://127.0.0.1:1234\n",
+  ]) {
+    assert.throws(
+      () => new AlloyNode({ ...config, serverURL, fetch }),
+      AlloyError,
+      serverURL,
+    );
+  }
+  for (const clientToken of [
+    "",
+    "short",
+    "a".repeat(4097),
+    token + "\n",
+    token + "é",
+  ]) {
+    assert.throws(
+      () => new AlloyNode({ ...config, clientToken, fetch }),
+      AlloyError,
+    );
+  }
+  assert.equal(calls, 0);
+});
+
+test("native fetch is authenticated, endpoint-bound, redirect-free and redacted", async () => {
+  const calls = [];
+  const n = new AlloyNode({
+    ...config,
+    fetch: async (request) => {
+      calls.push(request);
+      return new Response(null, {
+        status:
+          request.url.endsWith("/http") || request.url.includes("/http/")
+            ? 200
+            : 204,
+      });
+    },
+  });
+  const provider = await n.provider("fixture");
+  const mcp = await n.mcp("notes");
+  await provider.fetch(provider.baseURL + "responses", {
+    method: "POST",
+    body: "{}",
+    redirect: "follow",
+    credentials: "include",
+    headers: { Cookie: "ambient", Authorization: "other" },
+  });
+  await mcp.fetch(mcp.url, { method: "POST", body: "{}" });
+  for (const request of calls) {
+    assert.equal(request.headers.get("Authorization"), `Bearer ${token}`);
+    assert.equal(request.headers.get("Cookie"), null);
+    assert.equal(request.redirect, "error");
+    assert.equal(request.credentials, "omit");
+  }
+  for (const url of [
+    "https://example.com/",
+    base + "/v1/events",
+    provider.baseURL + "../other",
+    provider.baseURL + "%2fescape",
+  ]) {
+    await assert.rejects(provider.fetch(url), AlloyError);
+  }
+  for (const url of [mcp.url + "?x=1", mcp.url + "/", "https://example.com/"])
+    await assert.rejects(mcp.fetch(url), AlloyError);
+  assert.equal(calls.length, 4);
+  assert.equal(provider.token, token);
+  assert.equal(mcp.token, token);
+  assert.ok(!JSON.stringify({ n, provider, mcp }).includes(token));
+  assert.ok(!String(provider).includes(token));
+});
+
+test("resource validation happens before I/O; HTTP and transport failures are sanitized", async () => {
+  let calls = 0;
+  const n = new AlloyNode({
+    ...config,
+    fetch: async () => {
+      calls++;
+      return new Response(token, { status: 403 });
+    },
+  });
+  for (const name of [".", "..", "bad/name", "", "x".repeat(129)])
+    await assert.rejects(n.provider(name), { code: "invalid_argument" });
+  assert.equal(calls, 0);
+  await assert.rejects(
+    n.provider("fixture"),
+    (e) =>
+      e.code === "forbidden" && e.status === 403 && !String(e).includes(token),
+  );
+  const broken = new AlloyNode({
+    ...config,
+    fetch: async () => {
+      throw new Error(token);
+    },
+  });
+  await assert.rejects(
+    broken.mcp("notes"),
+    (e) =>
+      e.code === "transport" &&
+      !String(e).includes(token) &&
+      e.cause === undefined,
+  );
+  const abort = new AbortController();
+  abort.abort(token);
+  await assert.rejects(n.mcp("notes", { signal: abort.signal }), {
+    code: "aborted",
+  });
+  assert.equal(calls, 1);
+});
+
+test("profile resolution validates structure, dependencies and body bound", async () => {
+  const create = (value) =>
+    new AlloyNode({ ...config, fetch: async () => Response.json(value) });
+  const resolved = await create(fixture.examples.profile).harnessProfile(
+    "notes",
+  );
+  assert.equal(
+    resolved.provider.baseURL,
+    base + "/alloy/providers/fixture/http/",
+  );
+  assert.equal(resolved.mcp.get("notes").url, base + "/v1/mcp/notes/http");
+  assert.deepEqual(resolved.profile, fixture.examples.profile);
+  assert.ok(!JSON.stringify(resolved).includes(token));
+  for (const value of [
+    {},
+    { provider: "fixture", codex: {}, opencode: {} },
+    { provider: "fixture", codex: {}, mcp: ["notes", "notes"] },
+    { provider: "fixture", codex: {}, mcp: ["notes.account"] },
+    { provider: "fixture", opencode: { model: "x", api: "unsupported" } },
+    { provider: "fixture", codex: { model: 3 } },
+    { ...fixture.examples.profile, extra: "x".repeat(65536) },
+  ]) {
+    await assert.rejects(create(value).harnessProfile("notes"), {
+      code: "protocol",
+    });
+  }
+});
+
+test("public MCP only accepts a validated HTTPS endpoint", async () => {
+  for (const endpoint of [
+    "http://example.com/mcp",
+    "https://u:p@example.com/mcp",
+    "https://example.com/mcp?",
+    "https://example.com/mcp#",
+    "",
+  ]) {
+    const n = new AlloyNode({
+      ...config,
+      fetch: async () =>
+        new Response(null, {
+          status: 204,
+          headers: { "Alloy-MCP-Endpoint": endpoint },
+        }),
+    });
+    await assert.rejects(n.publicMCP("notes"), { code: "protocol" });
+  }
+  const n = new AlloyNode({
+    ...config,
+    fetch: async () =>
+      new Response(null, {
+        status: 204,
+        headers: { "Alloy-MCP-Endpoint": "https://example.com/mcp" },
+      }),
+  });
+  assert.equal((await n.publicMCP("notes")).url, "https://example.com/mcp");
+});
