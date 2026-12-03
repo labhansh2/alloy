@@ -88,7 +88,7 @@ export class Transport {
   async request<T>(
     path: string,
     body: string | undefined,
-    status: number,
+    status: number | readonly number[],
     consume: (response: Response) => Promise<T>,
     options: RequestOptions = {},
     timeout = 5_000,
@@ -115,7 +115,11 @@ export class Transport {
           credentials: "omit",
         }),
       );
-      if (response.status !== status) {
+      if (
+        Array.isArray(status)
+          ? !status.includes(response.status)
+          : response.status !== status
+      ) {
         await discard(response);
         throw rejected(response.status);
       }

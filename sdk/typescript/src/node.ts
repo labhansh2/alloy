@@ -1,4 +1,5 @@
 import { invalid } from "./errors.js";
+import { EventClient, type JSONValue, type Subscription } from "./events.js";
 import { ProviderConnection, MCPConnection } from "./connections.js";
 import { parseProfile, type HarnessConnection } from "./profiles.js";
 import {
@@ -20,13 +21,14 @@ export interface NodeConfig {
   name: string;
   serverURL: string;
   clientToken: string;
-  /** Trusted implementation; controls runtime/global proxy behavior. Never receives upstream credentials. */
-  fetch?: Fetch;
+  /** Required trusted transport: its runtime/global proxy policy is caller-owned. */
+  fetch: Fetch;
 }
 
 /** An HTTP node consumer; construction performs no I/O and starts no session/process. */
 export class AlloyNode {
   #transport: Transport;
+  #events: EventClient;
 
   constructor(config: NodeConfig) {
     if (!validName(config.name)) invalid("Invalid Alloy node name");
@@ -41,13 +43,32 @@ export class AlloyNode {
       );
     if (typeof config.serverURL !== "string")
       invalid("Invalid Alloy server URL");
+    if (typeof config.fetch !== "function")
+      invalid("An explicit trusted fetch transport is required");
     const url = serverURL(config.serverURL);
     this.#transport = new Transport(
       url,
       config.name,
       config.clientToken,
-      config.fetch ?? globalThis.fetch.bind(globalThis),
+      config.fetch,
     );
+    this.#events = new EventClient(this.#transport);
+  }
+
+  publish(
+    subject: string,
+    payload: JSONValue,
+    options?: RequestOptions,
+  ): Promise<string> {
+    return this.#events.publish(subject, payload, options);
+  }
+
+  subscribe<T = JSONValue>(
+    name: string,
+    subject: string,
+    options?: RequestOptions,
+  ): Promise<Subscription<T>> {
+    return this.#events.subscribe<T>(name, subject, options);
   }
 
   async provider(

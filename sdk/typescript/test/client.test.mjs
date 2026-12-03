@@ -16,6 +16,7 @@ test("wire routes and limits match the Go-checked shared snapshot", () => {
 });
 
 test("construction is inert and rejects normalized/remote URLs", () => {
+  assert.throws(() => new AlloyNode(config), { code: "invalid_argument" });
   let calls = 0;
   const fetch = async () => {
     calls++;

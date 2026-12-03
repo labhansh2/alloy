@@ -8,3 +8,10 @@ export type {
   HarnessConnection,
 } from "./profiles.js";
 export type { Fetch, RequestOptions } from "./transport.js";
+export {
+  Subscription,
+  type JSONValue,
+  type Event,
+  type EventContext,
+  type EventHandler,
+} from "./events.js";
