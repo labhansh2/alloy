@@ -73,7 +73,7 @@ The SDK node is the running participant. Today's optional `node.yaml` contains i
 
 ### Dependencies and execution ownership
 
-For now, users prepare dependencies and launch each node with their normal tools: Go modules/builds, npm or pnpm, uv or a manually managed virtual environment, as appropriate. Only the Go node SDK exists today; other language examples below are proposals. Alloy supplies connectivity, not implicit package installation, shared virtual environments, or inherited server credentials. Node and server placement on the same machine does not change that boundary. Deliberately embedded Go nodes would instead share the server's build dependencies and privileges.
+For now, users prepare dependencies and launch each node with their normal tools: Go modules/builds, npm or pnpm, uv or a manually managed virtual environment, as appropriate. Go and the experimental [TypeScript HTTP node client](../sdk/typescript/README.md) exist today; richer cross-language declarations below remain proposals. Alloy supplies connectivity, not implicit package installation, shared virtual environments, or inherited server credentials. Node and server placement on the same machine does not change that boundary. Deliberately embedded Go nodes would instead share the server's build dependencies and privileges.
 
 The CLI can explicitly launch a declared command in the foreground. Environment preparation and supervision remain future work, not requirements for a self-managed node. Registration never installs or executes projects.
 
@@ -108,7 +108,7 @@ return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
 
 Start the subscription once before publishing requests that must reach it. Alloy retains subsequent requests while the worker is offline and acknowledges only after the worker reports success. A node that's part of another application keeps that application's lifecycle. Payloads use JSON; use a shared Go type or a documented payload contract and a versioned subject. Neither node needs the handshake-only `n.Run`.
 
-See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes) and the [runnable alpha example](../examples/alpha/events.md#run-the-durable-event-demo).
+See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes) and the [runnable alpha example](../examples/alpha/events.md#run-the-durable-event-demo). TypeScript nodes use `publish`, `subscribe` and `subscription.run`; an explicit handler `context.publish` carries lineage to follow-ups. Their runtime-neutral core requires a trusted fetch transport and does not start a handshake session or read CLI-managed bindings. See the [TypeScript usage and transport boundaries](../sdk/typescript/README.md).
 
 ### Proposed `Send` and `OnReceive`
 

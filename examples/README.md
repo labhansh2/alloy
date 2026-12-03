@@ -2,6 +2,8 @@
 
 These are standalone programs, not a shipped Alloy CLI.
 
+The Codex event relay uses the experimental [TypeScript node SDK](../sdk/typescript/README.md) directly; its native harness runner is application-owned. Other Go executables continue using the Go module below.
+
 - [Alpha](alpha/README.md): current Go SDK examples for provider and MCP access, plus durable node-to-node events.
 
 Each Go executable is its own `package main`, but all Go examples remain in the root `alloy` module. There are no separate example Go modules or workspace setup steps. Run `go test ./...` from the repository root to include their tests. The Codex SDK runner retains its own package manifest and lockfile.

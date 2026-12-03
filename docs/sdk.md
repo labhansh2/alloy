@@ -1,6 +1,6 @@
-# SDK: current Go contracts
+# SDK: current contracts
 
-**Status: implemented local Go SDK, with proposed extensions marked separately.** This document describes current public contracts and limitations, not production readiness. See [server design](server.md), [security proposals](security.md), and [runtime proposals](runtime.md).
+**Status: implemented local Go server/node SDK and experimental TypeScript node consumer, with proposed extensions marked separately.** This document describes current contracts and limitations, not production readiness. See [server design](server.md), [security proposals](security.md), and [runtime proposals](runtime.md).
 
 ## Scope and package ownership
 
@@ -15,7 +15,7 @@
 - `alloy/credentials`: opaque, locked credential records and a namespaced encrypted local store. Integration-specific login, refresh, identity, and entitlement rules are not part of this storage contract. See [credential storage](../credentials/README.md).
 - `internal/` packages implement protocols, gateway enforcement, and storage internals; they are not public extension APIs.
 
-Only the Go node/server SDK is implemented. Experiments in the repository do not establish support in this SDK.
+Server authoring remains Go-only. The [TypeScript node SDK](../sdk/typescript/README.md) implements HTTP connection/profile resolution and durable events against the same Go server, with a runtime-neutral Web API core and explicit trusted fetch injection. It has no runtime dependencies, browser access, CLI binding reader or handshake-only session implementation. The [shared protocol snapshot](../sdk/protocol/README.md) has Go/TypeScript drift tests; it is not a new version negotiation mechanism or stability guarantee. Other repository experiments do not establish SDK support.
 
 ### Internal implementation boundaries
 
@@ -267,11 +267,11 @@ For Pi, Codex, and Claude Code, the current direction is to configure the harnes
 
 OpenAI's `@openai/codex-sdk` is a harness SDK, distinct from the native OpenAI inference SDK supported above. The [local alpha runner](../examples/alpha/inference.md#codex-sdk-validation-2026-11-30) exercised Alloy-backed ChatGPT-plan inference and local Notion MCP through the current Go SDK. Broader SDK, CLI, and app support still requires verifying endpoint selection, authentication, transports, entitlements, request size, and stream deadlines. The earlier Codex prototype remains separate evidence.
 
-### Proposed first non-Go node SDK
+### Experimental TypeScript node SDK
 
-Use the Codex relay as the first TypeScript consumer. Specify the authenticated HTTP contract for resolving harness profiles and their connections, publishing events, and subscribing, claiming, and finishing deliveries. Keep the wire contract and fixtures language-neutral; the TypeScript SDK can use them directly and call the native Codex SDK in the same process. The current internal routes are implementation details until that contract is published.
+The [TypeScript package](../sdk/typescript/README.md) resolves provider/MCP/public-MCP connections and harness profiles, publishes events, and runs durable subscription handlers. It uses the shared [protocol snapshot and fixtures](../sdk/protocol/README.md); no Go wire routes or event semantics are changed. Handler follow-ups use explicit `EventContext.publish` to preserve lineage without runtime-specific async-local storage. Exceptions fail, caller cancellation releases, and success acknowledges. Applications still own payload validation, idempotency and supervision.
 
-The acceptance test is the existing relay with a TypeScript Codex node and the Go OpenCode node: it must preserve subject grants, correlation and causation IDs, and durable retry/acknowledgement behavior without a Go launcher in the Codex container. CLI-managed same-user access and the [future remote credential-issuance workflow](cli.md#proposed-interactive-key-issuance) are independent of the SDK language.
+The account-free integration suite runs unchanged on Node 22.23.3, Bun 1.4.5 and Deno 2.9.6 against a temporary Go server, including native OpenAI/MCP JavaScript SDKs against fixtures, grants, revocation, retries, cancellation, durable inboxes and Go→TypeScript→Go lineage. The [Codex relay](../examples/alpha/events.md#run-the-codexopencode-event-relay) now uses that client and invokes Codex in its own JavaScript process, without a Go launcher; the OpenCode relay remains Go. The native harness relay's container smoke fixture is separate from live provider/Notion validation. The core requires a trusted fetch implementation because Web APIs cannot portably disable runtime proxies; see its security notes. CLI-managed same-user access and the [future remote credential-issuance workflow](cli.md#proposed-interactive-key-issuance) are independent of the SDK language and not added to this client.
 
 ### Future helper capability delivery
 
@@ -281,6 +281,6 @@ Generic harness composition remains [proposed design](server.md#harness-options-
 
 ## Explicitly outside the current product slice
 
-Interactive `alloy key-gen`, server-issued workload credentials, delegation policies, persistent machine identities, SSH provisioning, helpers, remote enrollment/TLS, OIDC workload exchange, general capability registries/resource APIs, remote or browser event delivery, managed execution, and other-language SDKs are not implemented here. Existing credential storage is a local building block, not an administrative vault service or client-token issuance system.
+Interactive `alloy key-gen`, server-issued workload credentials, delegation policies, persistent machine identities, SSH provisioning, helpers, remote enrollment/TLS, OIDC workload exchange, general capability registries/resource APIs, remote or browser event delivery, managed execution, and SDKs beyond Go and the experimental TypeScript node client are not implemented here. Existing credential storage is a local building block, not an administrative vault service or client-token issuance system.
 
 See [proposed key issuance](security.md#proposed-interactive-key-issuance-and-delegation) and [proposed SSH-assisted enrollment](runtime.md#proposed-ssh-assisted-helper-enrollment) for the selected direction and remaining open details.
