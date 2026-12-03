@@ -67,9 +67,16 @@ function serialize(payload: JSONValue): string {
     });
     if (encoded === undefined)
       invalid("Event payload must be JSON serializable");
-    if (new TextEncoder().encode(encoded).byteLength > wire.maxPayloadBytes)
+    // Match encoding/json's HTML-safe encoding before measuring. Otherwise Go's
+    // delivery encoder can expand an accepted payload past both SDKs' read cap.
+    const compatible = encoded.replace(
+      /[<>&\u2028\u2029]/g,
+      (character) =>
+        "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"),
+    );
+    if (new TextEncoder().encode(compatible).byteLength > wire.maxPayloadBytes)
       invalid("Event payload exceeds 512 KiB");
-    return encoded;
+    return compatible;
   } catch (error) {
     if (error instanceof AlloyError) throw error;
     return invalid("Event payload must be JSON serializable");

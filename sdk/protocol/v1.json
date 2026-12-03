@@ -17,6 +17,7 @@
     "leaseMilliseconds": 300000
   },
   "examples": {
+    "encodedPayload": "\"\\u003c\\u003e\\u0026\\u2028\\u2029\"",
     "publish": {
       "subject": "input.v1",
       "payload": { "text": "hello", "count": 2 },

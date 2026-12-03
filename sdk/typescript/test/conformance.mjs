@@ -247,7 +247,30 @@ try {
   await poisonRun;
 }
 check(failures === 3, "server retry policy changed");
-await sender.publish("boundary.v1", "x".repeat(524286));
+const boundary = await worker.subscribe("boundary", "boundary.v1");
+const asciiID = await sender.publish("boundary.v1", "x".repeat(524286));
+const htmlID = await sender.publish("boundary.v1", "<".repeat(87381));
+const boundaryStop = new AbortController();
+const boundaryRun = boundary.run(
+  (event) => {
+    check(
+      event.id === asciiID
+        ? event.payload === "x".repeat(524286)
+        : event.id === htmlID && event.payload === "<".repeat(87381),
+      "encoded boundary payload changed or exceeded delivery response limit",
+    );
+  },
+  { signal: boundaryStop.signal },
+);
+try {
+  for (const id of [asciiID, htmlID])
+    await until(
+      async () => (await control(`/state?id=${id}`)).state === "acknowledged",
+    );
+} finally {
+  boundaryStop.abort();
+  await boundaryRun;
+}
 await rejects(
   () => sender.publish("boundary.v1", "x".repeat(524287)),
   "invalid_argument",

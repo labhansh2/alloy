@@ -18,6 +18,12 @@ import (
 // snapshot does not add version negotiation or promise indefinite wire stability.
 func TestSharedSDKProtocolFixture(t *testing.T) {
 	payload := json.RawMessage(`{"text":"hello","count":2}`)
+
+	encodedPayload, err := json.Marshal("<>&\u2028\u2029")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	publishedAt := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	sub := events.Subscription{Name: "inbox", Subject: "input.v1"}
 	actual := map[string]any{
@@ -39,9 +45,10 @@ func TestSharedSDKProtocolFixture(t *testing.T) {
 			"leaseMilliseconds": events.LeaseDuration.Milliseconds(),
 		},
 		"examples": map[string]any{
-			"publish":      events.PublishRequest{Subject: sub.Subject, Payload: payload, CorrelationID: "root-event", CausationID: "previous-event"},
-			"published":    events.Published{ID: "accepted-event"},
-			"subscription": sub,
+			"encodedPayload": string(encodedPayload),
+			"publish":        events.PublishRequest{Subject: sub.Subject, Payload: payload, CorrelationID: "root-event", CausationID: "previous-event"},
+			"published":      events.Published{ID: "accepted-event"},
+			"subscription":   sub,
 			"leasedEvent": events.LeasedEvent{Event: events.Event{
 				ID: "accepted-event", Subject: sub.Subject, Producer: "sender",
 				CorrelationID: "root-event", CausationID: "previous-event", PublishedAt: publishedAt, Payload: payload,
