@@ -5,7 +5,6 @@ RUN CGO_ENABLED=0 go build -o /bin/alpha-smoke ./examples/alpha/smoke && \
     CGO_ENABLED=0 go build -o /out/ \
         ./examples/alpha/nodes/event-publisher-node \
         ./examples/alpha/nodes/event-subscriber-node \
-        ./examples/alpha/nodes/codex-relay-node \
         ./examples/alpha/nodes/opencode-relay-node
 
 FROM python:3.13-slim-bookworm AS server
@@ -18,12 +17,24 @@ FROM alpine:3.23 AS events
 COPY --from=build /out/event-publisher-node /out/event-subscriber-node /usr/local/bin/
 USER 1000:1000
 
+FROM node:22-bookworm-slim AS typescript
+WORKDIR /src
+COPY package.json pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile
+COPY sdk/typescript/package.json sdk/typescript/tsconfig.json ./sdk/typescript/
+COPY sdk/typescript/src ./sdk/typescript/src
+RUN pnpm sdk:build
+
 FROM node:22-bookworm-slim AS codex
-COPY --from=build /out/codex-relay-node /usr/local/bin/
+COPY --from=typescript /src/sdk/typescript/dist /sdk/typescript/dist
+COPY sdk/typescript/package.json /sdk/typescript/package.json
+COPY examples/alpha/nodes/codex-relay-node/entrypoint.sh /usr/local/bin/codex-relay-node
+RUN chmod +x /usr/local/bin/codex-relay-node
 WORKDIR /nodes/mcp-call-codex-node
 COPY examples/alpha/nodes/mcp-call-codex-node/package.json examples/alpha/nodes/mcp-call-codex-node/pnpm-lock.yaml examples/alpha/nodes/mcp-call-codex-node/run.mjs ./
 RUN corepack enable && pnpm install --frozen-lockfile
 WORKDIR /nodes/codex-relay-node
+COPY examples/alpha/nodes/codex-relay-node/run.mjs examples/alpha/nodes/codex-relay-node/relay.mjs ./
 COPY examples/alpha/containers/entrypoint.sh /usr/local/bin/alpha-entrypoint
 USER node
 ENTRYPOINT ["/usr/local/bin/alpha-entrypoint"]

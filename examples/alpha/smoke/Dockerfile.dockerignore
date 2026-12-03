@@ -1,6 +1,11 @@
 **
 !go.mod
 !go.sum
+!package.json
+!pnpm-lock.yaml
+!sdk/typescript/package.json
+!sdk/typescript/tsconfig.json
+!sdk/typescript/src/**/*.ts
 !credentials/**/*.go
 !harness/**/*.go
 !internal/**/*.go
@@ -14,6 +19,8 @@
 !examples/alpha/nodes/mcp-call-codex-node/package.json
 !examples/alpha/nodes/mcp-call-codex-node/pnpm-lock.yaml
 !examples/alpha/nodes/mcp-call-codex-node/run.mjs
+!examples/alpha/nodes/codex-relay-node/*.mjs
+!examples/alpha/nodes/codex-relay-node/entrypoint.sh
 !examples/alpha/smoke/main.go
 !examples/alpha/smoke/fixture.py
 

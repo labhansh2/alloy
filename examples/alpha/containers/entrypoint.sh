@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 
-set -a
-. /run/secrets/node.env
-set +a
+if [ -f /run/secrets/node.env ]; then
+  set -a
+  . /run/secrets/node.env
+  set +a
+fi
 
 exec "$@"

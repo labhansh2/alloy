@@ -36,15 +36,12 @@ export function codexOptions(settings, workspace) {
   };
 }
 
-async function main() {
-  let input = "";
-  for await (const chunk of process.stdin) input += chunk;
-  const settings = JSON.parse(input);
+// Applications may run a turn in-process; the Go example retains stdin CLI usage.
+export async function runCodexTurn(settings, { signal, onEvent } = {}) {
   const workspace = await mkdtemp(join(tmpdir(), "alloy-mcp-call-"));
-  const abort = new AbortController();
-  const stop = () => abort.abort();
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  const report =
+    onEvent ??
+    ((event) => console.error("ALLOY_EVENT:" + JSON.stringify(event)));
 
   try {
     await mkdir(join(workspace, ".codex"), { mode: 0o700 });
@@ -58,7 +55,9 @@ async function main() {
       webSearchMode: settings.codex.webSearchMode,
     });
     const streamed = await thread.runStreamed(settings.prompt, {
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(300_000)]),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(300_000)])
+        : AbortSignal.timeout(300_000),
     });
     let finalResponse = "";
     let completedCalls = 0;
@@ -74,15 +73,12 @@ async function main() {
 
       if (item.type === "mcp_tool_call") {
         if (event.type === "item.started" || event.type === "item.completed") {
-          console.error(
-            "ALLOY_EVENT:" +
-              JSON.stringify({
-                type: "tool",
-                server: item.server,
-                tool: item.tool,
-                status: item.status,
-              }),
-          );
+          report({
+            type: "tool",
+            server: item.server,
+            tool: item.tool,
+            status: item.status,
+          });
         }
         if (event.type === "item.completed" && item.status === "completed")
           completedCalls++;
@@ -93,17 +89,29 @@ async function main() {
         const delta = item.text.startsWith(previous)
           ? item.text.slice(previous.length)
           : "";
-        if (delta)
-          console.error(
-            "ALLOY_EVENT:" + JSON.stringify({ type: "text", text: delta }),
-          );
+        if (delta) report({ type: "text", text: delta });
         shownText.set(item.id, item.text);
         finalResponse = item.text;
       }
     }
 
     console.error(`Completed MCP calls: ${completedCalls}`);
-    console.log(finalResponse);
+    return finalResponse;
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  let input = "";
+  for await (const chunk of process.stdin) input += chunk;
+  const settings = JSON.parse(input);
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  try {
+    console.log(await runCodexTurn(settings, { signal: abort.signal }));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(message.replaceAll(settings.token, "[redacted]"));
@@ -111,7 +119,6 @@ async function main() {
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
-    await rm(workspace, { recursive: true, force: true });
   }
 }
 
