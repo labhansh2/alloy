@@ -43,5 +43,3 @@ func (m *Manager) authorize(ctx context.Context, listener net.Listener, state, l
 
 	return values.Get("code"), err
 }
-
-var openBrowser = upstream.OpenBrowser

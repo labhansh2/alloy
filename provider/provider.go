@@ -42,16 +42,8 @@ type LoginOptions struct {
 // HTTPClient supplies a native client with no environment proxy, no redirects,
 // and a one-minute request timeout. It contains no provider or Alloy secrets.
 func (c Connection) HTTPClient() *http.Client {
-	return &http.Client{
-		Transport: nativeTransport,
-		Timeout:   time.Minute,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("provider redirects are not supported")
-		},
-	}
+	return upstream.Client(time.Minute)
 }
-
-var nativeTransport = &http.Transport{Proxy: nil, IdleConnTimeout: 30 * time.Second}
 
 // BearerToken creates server-side bearer authentication, for example an API key.
 // It does not implement browser login or imply subscription-backed API access.

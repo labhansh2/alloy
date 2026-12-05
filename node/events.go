@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"alloy/internal/events/wire"
+	upstream "alloy/internal/http"
 )
 
 // Event is a message accepted by Alloy. ID stays stable across delivery
@@ -191,16 +192,7 @@ func invokeEventHandler(ctx context.Context, handler EventHandler, event Event) 
 	return handler(ctx, event) == nil
 }
 
-var eventClient = &http.Client{
-	Transport: &http.Transport{
-		IdleConnTimeout: 30 * time.Second,
-		MaxIdleConns:    32,
-	},
-	Timeout: wire.PollDuration + 5*time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
-}
+var eventClient = upstream.Client(wire.PollDuration + 5*time.Second)
 
 func (n *Node) eventRequest(ctx context.Context, path string, value any, want int, target any) (int, error) {
 	if n.token == "" {

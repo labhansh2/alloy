@@ -1,10 +1,51 @@
 package http
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
+
+func TestSharedClientPoliciesAndEndpointAuthority(t *testing.T) {
+	first, second := Client(time.Second), Client(0)
+	if first.Transport != second.Transport || second.Timeout != 0 || first.Timeout != time.Second {
+		t.Fatal("transport is not reused or timeout policy leaked between clients")
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer alloy" {
+			t.Error("wrong authority")
+		}
+
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer server.Close()
+
+	client := EndpointClient(server.URL, "alloy")
+	defer client.CloseIdleConnections()
+
+	r, _ := http.NewRequest(http.MethodPost, server.URL, strings.NewReader("body"))
+	r.Header.Set("Authorization", "Bearer caller")
+
+	response, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response.Body.Close()
+
+	if r.Header.Get("Authorization") != "Bearer caller" {
+		t.Fatal("mutated caller headers")
+	}
+
+	r.Host = "other.invalid"
+	if _, err := client.Do(r); err == nil {
+		t.Fatal("host override accepted")
+	}
+}
 
 func TestOriginAndRedirectBoundaries(t *testing.T) {
 	calls := 0

@@ -11,10 +11,6 @@ import (
 	"golang.org/x/term"
 )
 
-func PrintLogin(message string) {
-	fmt.Fprintln(os.Stderr, message)
-}
-
 // ReadSecret reads bounded hidden terminal input or a single line from stdin.
 // Only explicit login calls may invoke it; request authentication never does.
 func ReadSecret(prompt string) (string, error) {

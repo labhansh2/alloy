@@ -26,6 +26,44 @@ func RejectRedirect(*http.Request, []*http.Request) error {
 	return errors.New("outbound redirects are not supported")
 }
 
+// Client shares the process-wide secret-free transport while keeping timeout and
+// redirect policy local to each client. No client-wide timeout means the caller
+// owns request cancellation and streaming duration.
+func Client(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: nativeTransport, Timeout: timeout, CheckRedirect: RejectRedirect}
+}
+
+var nativeTransport = Transport(0)
+
+// EndpointClient adds an Alloy credential only for one exact endpoint. It is
+// deliberately separate from upstream gateway authentication: it does not strip
+// native service headers, own credential persistence, or grant resource access.
+func EndpointClient(endpoint, token string) *http.Client {
+	client := Client(0)
+	client.Transport = endpointTransport{endpoint: endpoint, token: token}
+
+	return client
+}
+
+type endpointTransport struct{ endpoint, token string }
+
+func (t endpointTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.String() != t.endpoint || (r.Host != "" && r.Host != r.URL.Host) {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+
+		return nil, errors.New("client may only contact its configured Alloy endpoint")
+	}
+
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+t.token)
+
+	return nativeTransport.RoundTrip(r)
+}
+
+func (endpointTransport) CloseIdleConnections() { nativeTransport.CloseIdleConnections() }
+
 // URL accepts an operator-approved HTTPS endpoint or literal loopback HTTP.
 // Discovery and resource-specific path validation remain integration policy.
 func URL(value string) (*url.URL, error) {

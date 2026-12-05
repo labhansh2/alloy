@@ -93,7 +93,7 @@ func New(config Config) (*Manager, error) {
 		},
 		env:     os.Getenv,
 		output:  func(message string) { fmt.Fprintln(os.Stderr, message) },
-		browser: openBrowser,
+		browser: upstream.OpenBrowser,
 	}, nil
 }
 

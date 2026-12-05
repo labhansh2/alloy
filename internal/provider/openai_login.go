@@ -125,7 +125,7 @@ func (m *OpenAI) browserLogin(ctx context.Context, record credentialRecord) erro
 	idToken, _ := token.Extra("id_token").(string)
 	scopes, _ := token.Extra("scope").(string)
 
-	subject, email, err := m.verify(ctx, idToken, config.ClientID, nonce, token.AccessToken)
+	subject, email, err := upstream.VerifyIdentity(ctx, m.client, m.issuer, idToken, config.ClientID, nonce, token.AccessToken)
 	if err != nil || !hasPlanScopes(scopes) || token.AccessToken == "" || token.RefreshToken == "" || !token.Expiry.After(time.Now()) {
 		return errors.New("OpenAI identity, expiry, or plan-usage scopes could not be verified; no credentials changed")
 	}
@@ -149,10 +149,6 @@ func (m *OpenAI) browserLogin(ctx context.Context, record credentialRecord) erro
 	return nil
 }
 
-func (m *OpenAI) verify(ctx context.Context, raw, clientID, nonce, accessToken string) (string, string, error) {
-	return upstream.VerifyIdentity(ctx, m.client, m.issuer, raw, clientID, nonce, accessToken)
-}
-
 func (m *OpenAI) refresh(ctx context.Context, record credentialRecord, saved *credential) error {
 	renewed, err := upstream.Refresh(ctx, m.client, m.endpoint.TokenURL, saved.ClientID, apiURL, saved.Token.RefreshToken, upstream.RefreshPolicy{RequireExpiry: true, MaxLifetime: 365 * 24 * time.Hour})
 	if err != nil {
@@ -168,7 +164,7 @@ func (m *OpenAI) refresh(ctx context.Context, record credentialRecord, saved *cr
 	}
 
 	if renewed.IDToken != "" {
-		subject, email, err := m.verify(ctx, renewed.IDToken, saved.ClientID, "", renewed.Token.AccessToken)
+		subject, email, err := upstream.VerifyIdentity(ctx, m.client, m.issuer, renewed.IDToken, saved.ClientID, "", renewed.Token.AccessToken)
 		if err != nil || subject != saved.Subject {
 			return errors.New("OpenAI refresh changed account identity; reauthenticate on the server")
 		}

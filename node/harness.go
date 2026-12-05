@@ -11,6 +11,7 @@ import (
 
 	"alloy/harness"
 	"alloy/internal/harness/wire"
+	upstream "alloy/internal/http"
 	mcpwire "alloy/internal/mcp/wire"
 	providerwire "alloy/internal/provider/wire"
 	"alloy/mcp"
@@ -36,13 +37,8 @@ func (n *Node) HarnessProfile(ctx context.Context, name string) (harness.Connect
 
 	request.Header.Set("Authorization", "Bearer "+n.token)
 
-	transport := &http.Transport{Proxy: nil}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{
-		Transport: transport, Timeout: 5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	client := upstream.Client(5 * time.Second)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	response, err := client.Do(request)
 	if err != nil {

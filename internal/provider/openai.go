@@ -70,7 +70,7 @@ func NewOpenAI(account string, disableEnvironment bool) *OpenAI {
 			AuthStyle: oauth2.AuthStyleInParams,
 		},
 		client: &http.Client{Transport: upstream.Origins(upstream.Transport(20*time.Second), "https://auth.openai.com"), Timeout: 20 * time.Second, CheckRedirect: upstream.RejectRedirect},
-		open:   upstream.OpenBrowser, output: upstream.PrintLogin,
+		open:   upstream.OpenBrowser, output: func(message string) { fmt.Fprintln(os.Stderr, message) },
 		secret: func() (string, error) {
 			return upstream.ReadSecret("OpenAI API key (hidden; stored using the OS credential store): ")
 		}, getenv: getenv,

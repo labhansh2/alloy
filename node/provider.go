@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	upstream "alloy/internal/http"
+
 	"alloy/internal/nodesession"
 	providerwire "alloy/internal/provider/wire"
 	"alloy/provider"
@@ -33,16 +35,7 @@ func (n *Node) Provider(ctx context.Context, name string) (provider.Connection, 
 
 	r.Header.Set("Authorization", "Bearer "+n.token)
 
-	transport := &http.Transport{Proxy: nil}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("Alloy provider redirects are not supported")
-		},
-	}
+	client := upstream.Client(5 * time.Second)
 
 	response, err := client.Do(r)
 	if err != nil {

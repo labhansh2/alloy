@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	upstream "alloy/internal/http"
+
 	"alloy/internal/localstate"
 	"alloy/internal/nodesession"
 
@@ -162,15 +164,7 @@ func (n *Node) Run(ctx context.Context) error {
 func (n *Node) run(ctx context.Context) error {
 	// Do not route local connections through environment-configured proxies or
 	// follow redirects to a host outside the explicitly selected server.
-	transport := &http.Transport{Proxy: nil}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("Alloy node redirects are not supported")
-		},
-	}
+	client := upstream.Client(0)
 
 	handshakeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
