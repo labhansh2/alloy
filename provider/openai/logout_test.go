@@ -3,10 +3,15 @@ package openai
 import (
 	"net/http/httptest"
 	"testing"
+
+	"github.com/zalando/go-keyring"
 )
 
 func TestAPIKeyLoginLogoutAndEnvironmentOptOut(t *testing.T) {
-	_ = isolatedStore(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
 	t.Setenv("OPENAI_API_KEY", "ambient-key-must-not-restore-login")
 
 	options := []Option{WithAccount("test"), WithoutEnvironmentCredentials()}

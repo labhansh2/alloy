@@ -1,25 +1,24 @@
-package openai
+package http
 
 import (
 	"bufio"
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
-	upstream "alloy/internal/http"
-
 	"golang.org/x/term"
 )
 
-func printLogin(message string) {
+func PrintLogin(message string) {
 	fmt.Fprintln(os.Stderr, message)
 }
 
-func readAPIKey() (string, error) {
-	fmt.Fprint(os.Stderr, "OpenAI API key (hidden; stored using the OS credential store): ")
+// ReadSecret reads bounded hidden terminal input or a single line from stdin.
+// Only explicit login calls may invoke it; request authentication never does.
+func ReadSecret(prompt string) (string, error) {
+	fmt.Fprint(os.Stderr, prompt)
 
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		value, err := term.ReadPassword(int(os.Stdin.Fd()))
@@ -39,8 +38,4 @@ func readAPIKey() (string, error) {
 	}
 
 	return strings.TrimSpace(value), nil
-}
-
-func openBrowser(ctx context.Context, url string) error {
-	return upstream.OpenBrowser(ctx, url)
 }

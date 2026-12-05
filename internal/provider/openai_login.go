@@ -1,10 +1,8 @@
-package openai
+package provider
 
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"net"
 	"net/url"
@@ -13,16 +11,13 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
-	"alloy/provider"
-
-	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
 
 const planScopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 
-func (m *manager) login(ctx context.Context, options provider.LoginOptions) error {
-	if options.Method != "" && options.Method != "browser" && options.Method != "token" {
+func (m *OpenAI) Login(ctx context.Context, method string) error {
+	if method != "" && method != "browser" && method != "token" {
 		return errors.New("OpenAI login method must be browser or token")
 	}
 
@@ -34,7 +29,7 @@ func (m *manager) login(ctx context.Context, options provider.LoginOptions) erro
 	}
 
 	return m.store.locked(ctx, func(record credentialRecord) error {
-		if options.Method == "token" {
+		if method == "token" {
 			key, err := m.secret()
 			if err != nil {
 				return err
@@ -53,7 +48,7 @@ func (m *manager) login(ctx context.Context, options provider.LoginOptions) erro
 	})
 }
 
-func (m *manager) browserLogin(ctx context.Context, record credentialRecord) error {
+func (m *OpenAI) browserLogin(ctx context.Context, record credentialRecord) error {
 	previous, err := record.load()
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("existing OpenAI credentials could not be read; refusing to overwrite them")
@@ -69,7 +64,7 @@ func (m *manager) browserLogin(ctx context.Context, record credentialRecord) err
 		clientID = previous.ClientID
 	}
 
-	state, nonce, verifier := randomValue(), randomValue(), oauth2.GenerateVerifier()
+	state, nonce, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -154,49 +149,11 @@ func (m *manager) browserLogin(ctx context.Context, record credentialRecord) err
 	return nil
 }
 
-func randomValue() string {
-	value := make([]byte, 32)
-	if _, err := rand.Read(value); err != nil {
-		panic("cryptographic random source unavailable")
-	}
-
-	return base64.RawURLEncoding.EncodeToString(value)
+func (m *OpenAI) verify(ctx context.Context, raw, clientID, nonce, accessToken string) (string, string, error) {
+	return upstream.VerifyIdentity(ctx, m.client, m.issuer, raw, clientID, nonce, accessToken)
 }
 
-func (m *manager) verify(ctx context.Context, raw, clientID, nonce, accessToken string) (string, string, error) {
-	ctx = oidc.ClientContext(ctx, m.client)
-
-	issuer, err := oidc.NewProvider(ctx, m.issuer)
-	if err != nil {
-		return "", "", errors.New("OpenAI identity verification unavailable")
-	}
-
-	verified, err := issuer.Verifier(&oidc.Config{ClientID: clientID, SupportedSigningAlgs: []string{"RS256", "ES256"}}).Verify(ctx, raw)
-	if err != nil || verified.Subject == "" || (nonce != "" && subtle.ConstantTimeCompare([]byte(verified.Nonce), []byte(nonce)) != 1) {
-		return "", "", errors.New("OpenAI identity verification failed")
-	}
-
-	if verified.IssuedAt.IsZero() || verified.IssuedAt.After(time.Now().Add(time.Minute)) ||
-		(verified.AccessTokenHash != "" && verified.VerifyAccessToken(accessToken) != nil) {
-		return "", "", errors.New("OpenAI token time or access-token binding is invalid")
-	}
-
-	var claims struct {
-		Email           string `json:"email"`
-		AuthorizedParty string `json:"azp"`
-	}
-	if err := verified.Claims(&claims); err != nil {
-		return "", "", errors.New("invalid OpenAI identity claims")
-	}
-
-	if (claims.AuthorizedParty != "" && claims.AuthorizedParty != clientID) || (len(verified.Audience) > 1 && claims.AuthorizedParty == "") {
-		return "", "", errors.New("invalid OpenAI authorized party")
-	}
-
-	return verified.Subject, claims.Email, nil
-}
-
-func (m *manager) refresh(ctx context.Context, record credentialRecord, saved *credential) error {
+func (m *OpenAI) refresh(ctx context.Context, record credentialRecord, saved *credential) error {
 	renewed, err := upstream.Refresh(ctx, m.client, m.endpoint.TokenURL, saved.ClientID, apiURL, saved.Token.RefreshToken, upstream.RefreshPolicy{RequireExpiry: true, MaxLifetime: 365 * 24 * time.Hour})
 	if err != nil {
 		return err

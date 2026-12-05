@@ -1,11 +1,11 @@
-package openai
+package provider
 
 import (
 	"context"
 	"errors"
 	"os"
 
-	"alloy/provider"
+	upstream "alloy/internal/http"
 
 	"golang.org/x/oauth2"
 )
@@ -13,13 +13,7 @@ import (
 // LoginAPIKey saves an explicitly supplied API key in the selected encrypted
 // account. Callers must use protected input, never command-line arguments.
 // Like interactive token login, it refuses to overwrite a ChatGPT account.
-func LoginAPIKey(ctx context.Context, key string, options ...Option) error {
-	s := settings{account: "default"}
-	for _, option := range options {
-		option(&s)
-	}
-
-	m := newManager(s.account)
+func (m *OpenAI) LoginAPIKey(ctx context.Context, key string) error {
 	if err := m.ensureStore(); err != nil {
 		return err
 	}
@@ -28,7 +22,7 @@ func LoginAPIKey(ctx context.Context, key string, options ...Option) error {
 }
 
 func saveAPIKey(ctx context.Context, record credentialRecord, key string) error {
-	if _, err := provider.BearerToken(key); err != nil {
+	if err := upstream.ValidateToken(key); err != nil {
 		return err
 	}
 
