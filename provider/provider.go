@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"alloy/internal/httpauth"
+	upstream "alloy/internal/http"
 )
 
 // Authenticator applies upstream authentication to a server-owned request.
@@ -42,25 +42,17 @@ type LoginOptions struct {
 // HTTPClient supplies a native client with no environment proxy, no redirects,
 // and a one-minute request timeout. It contains no provider or Alloy secrets.
 func (c Connection) HTTPClient() *http.Client {
-	return &http.Client{
-		Transport: nativeTransport,
-		Timeout:   time.Minute,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("provider redirects are not supported")
-		},
-	}
+	return upstream.Client(time.Minute)
 }
-
-var nativeTransport = &http.Transport{Proxy: nil, IdleConnTimeout: 30 * time.Second}
 
 // BearerToken creates server-side bearer authentication, for example an API key.
 // It does not implement browser login or imply subscription-backed API access.
 func BearerToken(token string) (Authenticator, error) {
-	auth, err := httpauth.BearerToken(token)
+	auth, err := upstream.BearerToken(token)
 	switch err {
-	case httpauth.ErrEmptyCredential:
+	case upstream.ErrEmptyCredential:
 		return nil, errors.New("provider bearer token must be nonempty and contain no whitespace")
-	case httpauth.ErrInvalidCredential:
+	case upstream.ErrInvalidCredential:
 		return nil, errors.New("invalid provider bearer token")
 	default:
 		return auth, err

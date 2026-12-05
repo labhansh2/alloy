@@ -1,4 +1,4 @@
-package openai
+package provider
 
 import (
 	"context"
@@ -8,13 +8,8 @@ import (
 
 // Logout removes the selected local account's saved credentials, not its shared
 // encryption key. It does not revoke upstream tokens or clear environment keys.
-func Logout(ctx context.Context, options ...Option) error {
-	s := settings{account: "default"}
-	for _, option := range options {
-		option(&s)
-	}
-
-	store, err := newStore(s.account)
+func (m *OpenAI) Logout(ctx context.Context) error {
+	store, err := newStore(m.account)
 	if err != nil {
 		return err
 	}

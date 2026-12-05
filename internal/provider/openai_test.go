@@ -1,4 +1,4 @@
-package openai
+package provider
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,8 +18,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"alloy/provider"
 
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
@@ -74,14 +71,14 @@ func (s *memoryStore) hostID() (string, error) {
 }
 
 func TestMissingAuthAndTokenLogin(t *testing.T) {
-	m := newManager("test")
+	m := NewOpenAI("test", false)
 	m.store = &memoryStore{}
 	m.getenv = func(string) string { return "" }
 	m.output = func(string) {}
 	m.secret = func() (string, error) { return "saved-api-key", nil }
 	ctx := context.Background()
 
-	if err := m.check(ctx); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY") || strings.Contains(err.Error(), "--") {
+	if err := m.Check(ctx); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY") || strings.Contains(err.Error(), "--") {
 		t.Fatal("missing credentials did not give login guidance")
 	}
 
@@ -90,7 +87,7 @@ func TestMissingAuthAndTokenLogin(t *testing.T) {
 		t.Fatal("explicit environment key did not work")
 	}
 
-	if err := m.login(ctx, provider.LoginOptions{Method: "token"}); err != nil {
+	if err := m.Login(ctx, "token"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -212,12 +209,13 @@ func newOAuthFixture(t *testing.T) *oauthFixture {
 	return f
 }
 
-func (f *oauthFixture) manager(t *testing.T) *manager {
+func (f *oauthFixture) manager(t *testing.T) *OpenAI {
 	t.Helper()
 
-	m := newManager("test")
+	m := NewOpenAI("test", false)
 	m.store = &memoryStore{}
 	m.issuer = f.server.URL
+	m.client = f.server.Client()
 	m.endpoint = oauth2.Endpoint{AuthURL: f.server.URL + "/authorize", TokenURL: f.server.URL + "/token", AuthStyle: oauth2.AuthStyleInParams}
 	m.getenv = func(string) string { return "" }
 	m.output = func(string) {}
@@ -271,7 +269,7 @@ func TestBrowserLoginAndReauthorization(t *testing.T) {
 	m := f.manager(t)
 
 	ctx := context.Background()
-	if err := m.login(ctx, provider.LoginOptions{}); err != nil {
+	if err := m.Login(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -279,7 +277,7 @@ func TestBrowserLoginAndReauthorization(t *testing.T) {
 		t.Fatalf("browser auth: %v", err)
 	}
 
-	if err := m.login(ctx, provider.LoginOptions{}); err != nil {
+	if err := m.Login(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -295,7 +293,7 @@ func TestRejectsInvalidBrowserIdentityAndScopes(t *testing.T) {
 
 			m := f.manager(t)
 			if kind == "subject" {
-				if err := m.login(context.Background(), provider.LoginOptions{}); err != nil {
+				if err := m.Login(context.Background(), ""); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -321,7 +319,7 @@ func TestRejectsInvalidBrowserIdentityAndScopes(t *testing.T) {
 
 			f.mu.Unlock()
 
-			if err := m.login(context.Background(), provider.LoginOptions{}); err == nil {
+			if err := m.Login(context.Background(), ""); err == nil {
 				t.Fatal("invalid authorization was accepted")
 			}
 
@@ -359,7 +357,7 @@ func TestInvalidStateDoesNotConsumeLogin(t *testing.T) {
 
 		return valid(ctx, authorize)
 	}
-	if err := m.login(context.Background(), provider.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -372,7 +370,7 @@ func TestRefreshSerializesAndPersistsRotatingTokens(t *testing.T) {
 	f := newOAuthFixture(t)
 
 	m := f.manager(t)
-	if err := m.login(context.Background(), provider.LoginOptions{}); err != nil {
+	if err := m.Login(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -382,7 +380,7 @@ func TestRefreshSerializesAndPersistsRotatingTokens(t *testing.T) {
 	other.store = store
 
 	var wg sync.WaitGroup
-	for _, manager := range []*manager{m, other} {
+	for _, manager := range []*OpenAI{m, other} {
 		wg.Add(1)
 
 		go func() {
@@ -402,7 +400,7 @@ func TestRefreshSerializesAndPersistsRotatingTokens(t *testing.T) {
 }
 
 func TestBrowserCancellationDoesNotSaveCredentials(t *testing.T) {
-	m := newManager("test")
+	m := NewOpenAI("test", false)
 	m.store = &memoryStore{}
 	m.output = func(string) {}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -410,28 +408,11 @@ func TestBrowserCancellationDoesNotSaveCredentials(t *testing.T) {
 
 	defer cancel()
 
-	if err := m.login(ctx, provider.LoginOptions{}); err == nil {
+	if err := m.Login(ctx, ""); err == nil {
 		t.Fatal("cancellation was ignored")
 	}
 
 	if _, err := m.store.(*memoryStore).load(); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("canceled login saved credentials")
-	}
-}
-
-func TestNativeClientUsesAlloyAuth(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/models" || r.Header.Get("Authorization") != "Bearer alloy-token" {
-			t.Error("native client connection settings were not applied")
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"data":[],"object":"list"}`)
-	}))
-	defer upstream.Close()
-
-	client := Client(provider.NewConnection(upstream.URL+"/", "alloy-token"))
-	if _, err := client.Models.List(context.Background()); err != nil {
-		t.Fatal(err)
 	}
 }

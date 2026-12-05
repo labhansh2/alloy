@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"alloy/credentials"
+	upstream "alloy/internal/http"
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
@@ -184,9 +185,7 @@ func (m *Manager) browserLogin(ctx context.Context, record credentials.Record, s
 		return err
 	}
 
-	clientCtx := context.WithValue(ctx, oauth2.HTTPClient, m.client)
-
-	token, err := saved.Config.Exchange(clientCtx, code, oauth2.VerifierOption(verifier), resource)
+	token, err := upstream.Exchange(ctx, m.client, saved.Config, code, verifier, resource)
 	if err != nil || !validFreshToken(token) {
 		return errors.New("MCP OAuth exchange failed or omitted a usable bearer token")
 	}

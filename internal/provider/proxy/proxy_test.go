@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"alloy/internal/httpauth"
+	httpx "alloy/internal/http"
 )
 
 func TestInvalidConfiguration(t *testing.T) {
-	auth, _ := httpauth.BearerToken("server-secret")
+	auth, _ := httpx.BearerToken("server-secret")
 	for _, config := range []Config{
 		{BaseURL: "https://api.example.com"},
 		{BaseURL: "http://example.com", Auth: auth},
@@ -40,7 +40,7 @@ func TestRequestLimitsAndPaths(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := httpauth.BearerToken("server-secret")
+	auth, _ := httpx.BearerToken("server-secret")
 
 	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth, MaxRequestBytes: 4})
 	if err != nil {
@@ -93,7 +93,7 @@ func TestRedirectIsNotFollowedOrReturned(t *testing.T) {
 			}))
 			defer upstream.Close()
 
-			auth, _ := httpauth.BearerToken("server-secret")
+			auth, _ := httpx.BearerToken("server-secret")
 
 			gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth})
 			if err != nil {
@@ -126,7 +126,7 @@ func TestConditionalResponseIsPreserved(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := httpauth.BearerToken("server-secret")
+	auth, _ := httpx.BearerToken("server-secret")
 
 	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth})
 	if err != nil {
@@ -159,7 +159,7 @@ func TestTimeoutCancelsUpstream(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := httpauth.BearerToken("server-secret")
+	auth, _ := httpx.BearerToken("server-secret")
 
 	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth, Timeout: 100 * time.Millisecond})
 	if err != nil {
@@ -242,7 +242,7 @@ func TestCallerGoogleKeyIsNotForwarded(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	auth, _ := httpauth.BearerToken("server-secret")
+	auth, _ := httpx.BearerToken("server-secret")
 
 	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth})
 	if err != nil {

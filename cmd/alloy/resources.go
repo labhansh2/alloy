@@ -15,6 +15,8 @@ import (
 	"alloy/internal/localstate"
 	"alloy/mcp"
 	"alloy/provider"
+	"alloy/provider/anthropic"
+	"alloy/provider/google"
 	"alloy/provider/openai"
 	"alloy/server"
 
@@ -45,40 +47,14 @@ func keyProvider(cfg config, name string) (provider.Config, error) {
 		return provider.Config{}, err
 	}
 
-	base, header := "https://api.anthropic.com", "X-Api-Key"
-	if name == "gemini" {
-		base, header = "https://generativelanguage.googleapis.com", "X-Goog-Api-Key"
+	switch name {
+	case "gemini":
+		return google.Managed(store)
+	case "anthropic":
+		return anthropic.Managed(store)
+	default:
+		return provider.Config{}, errors.New("unknown API-key provider")
 	}
-
-	load := func(ctx context.Context) (string, error) {
-		var key string
-
-		err := store.WithRecord(ctx, func(record credentials.Record) error { data, err := record.Load(); key = string(data); return err })
-
-		return key, err
-	}
-
-	return provider.Config{BaseURL: base, CheckAuth: func(ctx context.Context) error { _, err := load(ctx); return err }, Auth: func(r *http.Request) error {
-		key, err := load(r.Context())
-		if err != nil {
-			return err
-		}
-
-		if name == "gemini" {
-			q := r.URL.Query()
-			q.Del("key")
-			q.Del("access_token")
-			r.URL.RawQuery = q.Encode()
-			r.Header.Del("X-Goog-User-Project")
-		}
-
-		auth, err := provider.APIKey(header, key)
-		if err != nil {
-			return err
-		}
-
-		return auth(r)
-	}}, nil
 }
 
 func compose(cfg config) (*server.Server, error) {
@@ -307,16 +283,20 @@ func (a *app) loginResource(ctx context.Context, cfg config, name, method string
 	}
 
 	key := strings.TrimSpace(string(secret))
-	if _, err := provider.APIKey("X-Api-Key", key); err != nil {
-		return err
-	}
 
 	store, err := resourceStore(cfg, name)
 	if err != nil {
 		return err
 	}
 
-	return store.WithRecord(ctx, func(record credentials.Record) error { return record.Save([]byte(key)) })
+	switch name {
+	case "gemini":
+		return google.LoginAPIKey(ctx, store, key)
+	case "anthropic":
+		return anthropic.LoginAPIKey(ctx, store, key)
+	default:
+		return errors.New("unknown API-key provider")
+	}
 }
 
 func (a *app) saveResources(ctx context.Context, cfg config) error {

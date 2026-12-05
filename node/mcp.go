@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"time"
 
+	upstream "alloy/internal/http"
+
 	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
 	"alloy/mcp"
@@ -48,13 +50,7 @@ func (n *Node) mcpConnection(ctx context.Context, name string, public bool) (mcp
 		r.URL.RawQuery = "public=true"
 	}
 
-	transport := &http.Transport{Proxy: nil}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{
-		Transport: transport, Timeout: 5 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("Alloy MCP redirects are not supported") },
-	}
+	client := upstream.Client(5 * time.Second)
 
 	response, err := client.Do(r)
 	if err != nil {

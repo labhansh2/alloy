@@ -3,9 +3,10 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
+
+	upstream "alloy/internal/http"
 )
 
 // Config registers one fixed Streamable HTTP MCP endpoint. Registration grants
@@ -62,25 +63,5 @@ func (c Connection) GoString() string { return c.String() }
 // It rejects redirects and environment proxies. Callers own request deadlines
 // and stream cleanup; there is no client-wide timeout cutting off SSE.
 func (c Connection) HTTPClient() *http.Client {
-	return &http.Client{
-		Transport: connectionTransport{connection: c},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("MCP redirects are not supported")
-		},
-	}
-}
-
-var nativeTransport = &http.Transport{Proxy: nil, IdleConnTimeout: 30 * time.Second}
-
-type connectionTransport struct{ connection Connection }
-
-func (t connectionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.String() != t.connection.url {
-		return nil, errors.New("MCP client may only contact its configured Alloy endpoint")
-	}
-
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+t.connection.token)
-
-	return nativeTransport.RoundTrip(r)
+	return upstream.EndpointClient(c.url, c.token)
 }

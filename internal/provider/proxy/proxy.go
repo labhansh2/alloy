@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	upstream "alloy/internal/http"
 )
 
 type Gateway struct {
@@ -46,15 +48,7 @@ func New(config Config) (*Gateway, error) {
 		config.MaxRequestBytes = 1 << 20
 	}
 
-	transport := &http.Transport{
-		Proxy:                  nil,
-		DialContext:            (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSHandshakeTimeout:    10 * time.Second,
-		ResponseHeaderTimeout:  config.Timeout,
-		IdleConnTimeout:        30 * time.Second,
-		MaxResponseHeaderBytes: 64 << 10,
-		DisableCompression:     true,
-	}
+	transport := upstream.Transport(config.Timeout)
 
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -65,12 +59,7 @@ func New(config Config) (*Gateway, error) {
 			// Remove Alloy authority, ambient cookies, forwarding identity, and
 			// common auth headers before the server authenticator runs. Native
 			// service-specific policy belongs in the registered authenticator.
-			for _, header := range []string{
-				"Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key", "Api-Key", "X-Goog-Api-Key",
-				"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
-			} {
-				r.Out.Header.Del(header)
-			}
+			upstream.StripCallerAuthority(r.Out.Header)
 		},
 		Transport:     authenticatedTransport{base: transport, auth: config.Auth},
 		FlushInterval: -1,

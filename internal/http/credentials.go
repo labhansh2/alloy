@@ -1,6 +1,6 @@
-// Package httpauth implements protocol-neutral HTTP credential validation and
-// authentication. It does not depend on Alloy's public SDK packages.
-package httpauth
+// Package http implements outbound HTTP, authentication, and OAuth mechanics.
+// Integration policy and credential persistence remain separate.
+package http
 
 import (
 	"errors"
@@ -16,6 +16,18 @@ var (
 	ErrEmptyHeader       = errors.New("HTTP credential header must be nonempty")
 	ErrInvalidHeader     = errors.New("invalid HTTP credential header")
 )
+
+// StripCallerAuthority removes common ambient and Alloy credentials before an
+// upstream adapter supplies its own authority. Adapters own vendor query/header
+// credentials beyond this common set.
+func StripCallerAuthority(header http.Header) {
+	for _, name := range []string{
+		"Authorization", "Proxy-Authorization", "Cookie", "X-Api-Key", "Api-Key", "X-Goog-Api-Key",
+		"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
+	} {
+		header.Del(name)
+	}
+}
 
 // ValidateToken accepts the printable, non-whitespace ASCII credentials used by
 // Alloy's bearer-token and API-key helpers. It never includes values in errors.
