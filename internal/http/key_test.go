@@ -83,7 +83,7 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 		t.Fatal("saved key unavailable")
 	}
 
-	if err := key.Logout(ctx); err != nil {
+	if err := credentials.Delete(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 

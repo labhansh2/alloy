@@ -76,7 +76,7 @@ func TestInternalPackagesDoNotImportSDKFacades(t *testing.T) {
 					}
 
 					identifier, ok := selector.X.(*ast.Ident)
-					if ok && identifier.Name == name && selector.Sel.Name != "Store" && selector.Sel.Name != "Record" && !(owner == "http" && selector.Sel.Name == "Delete") {
+					if ok && identifier.Name == name && selector.Sel.Name != "Store" && selector.Sel.Name != "Record" {
 						t.Errorf("%s: OAuth engine may consume credential Store/Record contracts, not credentials.%s", positions.Position(selector.Pos()), selector.Sel.Name)
 					}
 
@@ -127,6 +127,35 @@ func TestFoundationsDoNotDependOnIntegrations(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestPublicProviderAdaptersDoNotOwnCredentialEngines(t *testing.T) {
+	for _, directory := range []string{"../../provider/openai", "../../provider/google", "../../provider/anthropic"} {
+		entries, err := filepath.Glob(filepath.Join(directory, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, path := range entries {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, spec := range file.Imports {
+				value, _ := strconv.Unquote(spec.Path.Value)
+				for _, forbidden := range []string{"os", "crypto", "encoding", "bufio", "sync", "golang.org/x/oauth2", "github.com/coreos/go-oidc"} {
+					if value == forbidden || strings.HasPrefix(value, forbidden+"/") {
+						t.Errorf("%s: public adapter owns implementation dependency %s", path, value)
+					}
+				}
+			}
 		}
 	}
 }

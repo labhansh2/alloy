@@ -82,6 +82,3 @@ func (k *Key) Authenticate(r *http.Request) error {
 
 	return nil
 }
-
-// Logout deletes local authority, not the remote API key itself.
-func (k *Key) Logout(ctx context.Context) error { return credentials.Delete(ctx, k.store) }
