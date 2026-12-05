@@ -28,7 +28,7 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 - `internal/http`: shared outbound transports and native clients, destination restrictions, caller-header cleanup, bearer/API-key helpers, managed key lifecycle, bounded secret input, OIDC verification, and OAuth callback/exchange/refresh mechanics. These are files in one internal package, not new public SDK layers. Adapters retain discovery, issuer/account selection, scopes, and entitlement policy.
 - `internal/tunnel/ngrok`: ngrok process startup announcements, cancellation, and cleanup, without public SDK dependencies.
 - `internal/events` and `internal/events/wire`: SQLite event history, delivery state and leases, delivery notifications, and the private node/server event protocol.
-- `internal/credentialstore`: encrypted files, keyring access, and locking; `internal/nodesession` owns the optional node handshake/session transport. Experiments remain under `internal/prototype`.
+- `internal/credentialstore`: encrypted files, keyring access, and locking; `internal/nodesession` owns the optional node handshake/session transport.
 
 `server.AddMCP` and `server.AddProvider` translate public configs into forwarding-only configs; login/preflight hooks stay in server setup. Internal HTTP authentication and MCP OAuth consume the public credential contracts to support injected stores, but do not select the default backend. Official MCP SDK helpers remain valid internal implementation dependencies. `internal/architecture` tests guard these boundaries. Existing registration contracts, credential formats, and wire protocols remain unchanged; no public OAuth or generic HTTP client API is introduced.
 
