@@ -5,12 +5,14 @@ package openai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	upstream "alloy/internal/http"
 	"alloy/provider"
 
 	native "github.com/openai/openai-go/v3"
@@ -68,7 +70,7 @@ func Client(connection provider.Connection) native.Client {
 	)
 }
 
-var errLoginRequired = errors.New("OpenAI authentication required; set OPENAI_API_KEY on the server or use its explicit login flow (browser for eligible ChatGPT access, token for API-key entry)")
+var errLoginRequired = fmt.Errorf("OpenAI authentication required; set OPENAI_API_KEY on the server or use its explicit login flow (browser for eligible ChatGPT access, token for API-key entry): %w", upstream.ErrLoginRequired)
 
 type credential struct {
 	Mode     string        `json:"mode"`
@@ -112,10 +114,8 @@ func newManager(account string) *manager {
 			TokenURL:  "https://auth.openai.com/api/accounts/oauth/token",
 			AuthStyle: oauth2.AuthStyleInParams,
 		},
-		client: &http.Client{Transport: &http.Transport{Proxy: nil, IdleConnTimeout: 30 * time.Second}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("authentication redirects are not supported")
-		}},
-		open: openBrowser, output: printLogin, secret: readAPIKey, getenv: os.Getenv,
+		client: &http.Client{Transport: upstream.Origins(upstream.Transport(20*time.Second), "https://auth.openai.com"), Timeout: 20 * time.Second, CheckRedirect: upstream.RejectRedirect},
+		open:   openBrowser, output: printLogin, secret: readAPIKey, getenv: os.Getenv,
 	}
 }
 

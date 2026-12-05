@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"alloy/internal/httpauth"
+	httpauth "alloy/internal/http"
 )
 
 // Authenticator applies upstream authentication to a server-owned request.

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,10 +13,10 @@ import (
 	"time"
 
 	"alloy/credentials"
-	"alloy/internal/httpauth"
+	upstream "alloy/internal/http"
 )
 
-var errLoginRequired = errors.New("MCP OAuth authentication required; run explicit server login")
+var errLoginRequired = fmt.Errorf("MCP OAuth authentication required; run explicit server login: %w", upstream.ErrLoginRequired)
 
 type Config struct {
 	URL                 string
@@ -88,13 +87,9 @@ func New(config Config) (*Manager, error) {
 	return &Manager{
 		config: config, endpoint: config.URL, resourceOrigin: resourceOrigin,
 		client: &http.Client{
-			Transport: originTransport{origins: []string{resourceOrigin, issuerOrigin}, base: &http.Transport{
-				IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
-			}},
-			Timeout: 30 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("MCP OAuth redirects are not supported")
-			},
+			Transport:     upstream.Origins(upstream.Transport(30*time.Second), resourceOrigin, issuerOrigin),
+			Timeout:       30 * time.Second,
+			CheckRedirect: upstream.RejectRedirect,
 		},
 		env:     os.Getenv,
 		output:  func(message string) { fmt.Fprintln(os.Stderr, message) },
@@ -112,7 +107,7 @@ func (m *Manager) environmentAuth() (func(*http.Request) error, bool, error) {
 		return nil, false, nil
 	}
 
-	auth, err := httpauth.BearerToken(value)
+	auth, err := upstream.BearerToken(value)
 	if err != nil {
 		return nil, true, fmt.Errorf("%s must contain a printable bearer token without whitespace", m.config.TokenEnv)
 	}
@@ -153,35 +148,12 @@ func (m *Manager) Authenticate(r *http.Request) error {
 	return nil
 }
 
-type originTransport struct {
-	origins []string
-	base    http.RoundTripper
-}
-
-func (t originTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if !slices.Contains(t.origins, origin(r.URL)) || r.URL.User != nil {
-		return nil, errors.New("MCP OAuth request outside approved origins")
-	}
-
-	return t.base.RoundTrip(r)
-}
-
 func origin(u *url.URL) string {
-	return u.Scheme + "://" + u.Host
+	return upstream.Origin(u)
 }
 
 func parseURL(value string) (*url.URL, error) {
-	u, err := url.Parse(value)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("invalid OAuth URL")
-	}
-
-	ip := net.ParseIP(u.Hostname())
-	if u.Scheme != "https" && !(u.Scheme == "http" && ip != nil && ip.IsLoopback()) {
-		return nil, errors.New("OAuth URLs require HTTPS or literal loopback HTTP")
-	}
-
-	return u, nil
+	return upstream.URL(value)
 }
 
 func sameOrigin(value, approved string) bool {

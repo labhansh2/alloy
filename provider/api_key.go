@@ -3,7 +3,7 @@ package provider
 import (
 	"errors"
 
-	"alloy/internal/httpauth"
+	httpauth "alloy/internal/http"
 )
 
 // APIKey applies a server-owned key in the given HTTP header. Use BearerToken

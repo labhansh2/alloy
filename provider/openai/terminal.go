@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
+
+	authflow "alloy/internal/http"
 
 	"golang.org/x/term"
 )
@@ -42,16 +42,5 @@ func readAPIKey() (string, error) {
 }
 
 func openBrowser(ctx context.Context, url string) error {
-	var command *exec.Cmd
-
-	switch runtime.GOOS {
-	case "darwin":
-		command = exec.CommandContext(ctx, "open", url)
-	case "windows":
-		command = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", url)
-	default:
-		command = exec.CommandContext(ctx, "xdg-open", url)
-	}
-
-	return command.Run()
+	return authflow.OpenBrowser(ctx, url)
 }

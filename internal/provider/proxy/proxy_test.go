@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"alloy/internal/httpauth"
+	httpauth "alloy/internal/http"
 )
 
 func TestInvalidConfiguration(t *testing.T) {

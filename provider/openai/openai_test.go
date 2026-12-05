@@ -218,6 +218,7 @@ func (f *oauthFixture) manager(t *testing.T) *manager {
 	m := newManager("test")
 	m.store = &memoryStore{}
 	m.issuer = f.server.URL
+	m.client = f.server.Client()
 	m.endpoint = oauth2.Endpoint{AuthURL: f.server.URL + "/authorize", TokenURL: f.server.URL + "/token", AuthStyle: oauth2.AuthStyleInParams}
 	m.getenv = func(string) string { return "" }
 	m.output = func(string) {}

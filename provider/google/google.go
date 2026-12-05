@@ -3,14 +3,34 @@
 package google
 
 import (
+	"alloy/credentials"
 	"context"
 	"net/http"
 
-	"alloy/internal/httpauth"
+	httpauth "alloy/internal/http"
 	"alloy/provider"
 
 	"google.golang.org/genai"
 )
+
+// Managed uses an explicit encrypted record with no ambient environment fallback.
+func Managed(store credentials.Store) (provider.Config, error) {
+	key, err := httpauth.NewKey(store, "X-Goog-Api-Key")
+	if err != nil {
+		return provider.Config{}, err
+	}
+
+	return configuration(key.Check, key.Authenticate), nil
+}
+
+func LoginAPIKey(ctx context.Context, store credentials.Store, value string) error {
+	key, err := httpauth.NewKey(store, "X-Goog-Api-Key")
+	if err != nil {
+		return err
+	}
+
+	return key.Login(ctx, value)
+}
 
 // Provider registers the Gemini Developer API using a server-side API key.
 // GOOGLE_API_KEY takes precedence over GEMINI_API_KEY. Keys are read lazily;
@@ -22,9 +42,13 @@ func Provider() provider.Config {
 		"GOOGLE_API_KEY", "GEMINI_API_KEY",
 	)
 
+	return configuration(key.Check, key.Authenticate)
+}
+
+func configuration(check func(context.Context) error, authenticate func(*http.Request) error) provider.Config {
 	return provider.Config{
 		BaseURL:   "https://generativelanguage.googleapis.com",
-		CheckAuth: key.Check,
+		CheckAuth: check,
 		Auth: func(request *http.Request) error {
 			// Gemini also accepts query credentials. Never let caller credentials
 			// select upstream authority or billing instead of the server's key.
@@ -34,7 +58,7 @@ func Provider() provider.Config {
 			request.URL.RawQuery = query.Encode()
 			request.Header.Del("X-Goog-User-Project")
 
-			return key.Authenticate(request)
+			return authenticate(request)
 		},
 	}
 }

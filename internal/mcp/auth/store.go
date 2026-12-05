@@ -10,10 +10,9 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"alloy/credentials"
-	"alloy/internal/httpauth"
+	upstream "alloy/internal/http"
 
 	"golang.org/x/oauth2"
 )
@@ -126,7 +125,7 @@ func validToken(token *oauth2.Token) bool {
 		return false
 	}
 
-	return httpauth.ValidateToken(token.AccessToken) == nil
+	return upstream.ValidateToken(token.AccessToken) == nil
 }
 
 func (m *Manager) token(ctx context.Context) (string, error) {
@@ -176,62 +175,12 @@ func (m *Manager) token(ctx context.Context) (string, error) {
 // refresh runs only while the credential record is locked, including saving
 // rotating tokens before releasing that lock. invalid_grant is terminal.
 func (m *Manager) refresh(ctx context.Context, saved *savedConnection) (bool, error) {
-	if saved.Token.RefreshToken == "" {
-		return true, errLoginRequired
-	}
-
-	form := url.Values{
-		"grant_type": {"refresh_token"}, "client_id": {saved.Config.ClientID},
-		"refresh_token": {saved.Token.RefreshToken}, "resource": {m.endpoint},
-	}
-
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, saved.Config.Endpoint.TokenURL, strings.NewReader(form.Encode()))
+	renewed, err := upstream.Refresh(ctx, m.client, saved.Config.Endpoint.TokenURL, saved.Config.ClientID, m.endpoint, saved.Token.RefreshToken, upstream.RefreshPolicy{})
 	if err != nil {
-		return false, errors.New("cannot create MCP OAuth refresh request")
+		return errors.Is(err, upstream.ErrLoginRequired), err
 	}
 
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	response, err := m.client.Do(r)
-	if err != nil {
-		return false, errors.New("MCP OAuth token refresh failed")
-	}
-	defer response.Body.Close()
-
-	data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
-		return false, errors.New("invalid MCP OAuth refresh response")
-	}
-
-	var result struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		TokenType    string `json:"token_type"`
-		ExpiresIn    *int64 `json:"expires_in"`
-		Error        string `json:"error"`
-	}
-	if json.Unmarshal(data, &result) != nil {
-		return false, errors.New("invalid MCP OAuth refresh response")
-	}
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return result.Error == "invalid_grant", errors.New("MCP OAuth refresh failed; explicit login may be required")
-	}
-
-	if result.RefreshToken == "" {
-		result.RefreshToken = saved.Token.RefreshToken
-	}
-
-	token := &oauth2.Token{AccessToken: result.AccessToken, RefreshToken: result.RefreshToken, TokenType: result.TokenType}
-	if !validToken(token) || (result.ExpiresIn != nil && (*result.ExpiresIn <= 0 || *result.ExpiresIn > 366*24*60*60)) {
-		return false, errors.New("invalid MCP OAuth refreshed token")
-	}
-
-	if result.ExpiresIn != nil {
-		token.Expiry = time.Now().Add(time.Duration(*result.ExpiresIn) * time.Second)
-	}
-
-	saved.Token = token
+	saved.Token = renewed.Token
 
 	return false, nil
 }

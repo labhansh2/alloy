@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	httpclient "alloy/internal/http"
 )
 
 const sessionHeader = "Mcp-Session-Id"
@@ -79,19 +81,11 @@ func New(config Config) (*Gateway, error) {
 	}
 
 	return &Gateway{
-		config:   config,
-		url:      u,
-		sessions: make(map[string]session),
-		slots:    make(chan struct{}, config.MaxConcurrentRequests),
-		transport: &http.Transport{
-			Proxy:                  nil,
-			DialContext:            (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-			TLSHandshakeTimeout:    10 * time.Second,
-			ResponseHeaderTimeout:  config.Timeout,
-			IdleConnTimeout:        30 * time.Second,
-			MaxResponseHeaderBytes: 64 << 10,
-			DisableCompression:     true,
-		},
+		config:    config,
+		url:       u,
+		sessions:  make(map[string]session),
+		slots:     make(chan struct{}, config.MaxConcurrentRequests),
+		transport: httpclient.Transport(config.Timeout),
 	}, nil
 }
 
