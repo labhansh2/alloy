@@ -1,8 +1,10 @@
-package openai
+package openai_test
 
 import (
 	"net/http/httptest"
 	"testing"
+
+	"alloy/provider/openai"
 
 	"github.com/zalando/go-keyring"
 )
@@ -14,16 +16,16 @@ func TestAPIKeyLoginLogoutAndEnvironmentOptOut(t *testing.T) {
 	t.Cleanup(keyring.MockInit)
 	t.Setenv("OPENAI_API_KEY", "ambient-key-must-not-restore-login")
 
-	options := []Option{WithAccount("test"), WithoutEnvironmentCredentials()}
-	if err := Provider(options...).CheckAuth(t.Context()); err == nil {
+	options := []openai.Option{openai.WithAccount("test"), openai.WithoutEnvironmentCredentials()}
+	if err := openai.Provider(options...).CheckAuth(t.Context()); err == nil {
 		t.Fatal("managed account inherited environment key")
 	}
 
-	if err := LoginAPIKey(t.Context(), "saved-account-key", options...); err != nil {
+	if err := openai.LoginAPIKey(t.Context(), "saved-account-key", options...); err != nil {
 		t.Fatal(err)
 	}
 
-	cfg := Provider(options...)
+	cfg := openai.Provider(options...)
 
 	r := httptest.NewRequest("GET", "https://example.com", nil)
 	if err := cfg.Auth(r); err != nil {
@@ -34,7 +36,7 @@ func TestAPIKeyLoginLogoutAndEnvironmentOptOut(t *testing.T) {
 		t.Fatal("wrong credential used")
 	}
 
-	if err := Logout(t.Context(), options...); err != nil {
+	if err := openai.Logout(t.Context(), options...); err != nil {
 		t.Fatal(err)
 	}
 
@@ -42,7 +44,7 @@ func TestAPIKeyLoginLogoutAndEnvironmentOptOut(t *testing.T) {
 		t.Fatal("logout retained authority or fell back to environment")
 	}
 
-	if err := Logout(t.Context(), options...); err != nil {
+	if err := openai.Logout(t.Context(), options...); err != nil {
 		t.Fatal("logout is not idempotent:", err)
 	}
 }
