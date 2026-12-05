@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	httpauth "alloy/internal/http"
+	upstream "alloy/internal/http"
 )
 
 // Authenticator applies upstream authentication to a server-owned request.
@@ -56,11 +56,11 @@ var nativeTransport = &http.Transport{Proxy: nil, IdleConnTimeout: 30 * time.Sec
 // BearerToken creates server-side bearer authentication, for example an API key.
 // It does not implement browser login or imply subscription-backed API access.
 func BearerToken(token string) (Authenticator, error) {
-	auth, err := httpauth.BearerToken(token)
+	auth, err := upstream.BearerToken(token)
 	switch err {
-	case httpauth.ErrEmptyCredential:
+	case upstream.ErrEmptyCredential:
 		return nil, errors.New("provider bearer token must be nonempty and contain no whitespace")
-	case httpauth.ErrInvalidCredential:
+	case upstream.ErrInvalidCredential:
 		return nil, errors.New("invalid provider bearer token")
 	default:
 		return auth, err

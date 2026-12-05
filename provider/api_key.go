@@ -3,7 +3,7 @@ package provider
 import (
 	"errors"
 
-	httpauth "alloy/internal/http"
+	upstream "alloy/internal/http"
 )
 
 // APIKey applies a server-owned key in the given HTTP header. Use BearerToken
@@ -11,15 +11,15 @@ import (
 // printable ASCII without whitespace. Header names must be valid HTTP tokens.
 // It neither obtains nor persists credentials, and does not implement login.
 func APIKey(header, key string) (Authenticator, error) {
-	auth, err := httpauth.APIKey(header, key)
+	auth, err := upstream.APIKey(header, key)
 	switch err {
-	case httpauth.ErrEmptyHeader:
+	case upstream.ErrEmptyHeader:
 		return nil, errors.New("provider API key header must be nonempty")
-	case httpauth.ErrInvalidHeader:
+	case upstream.ErrInvalidHeader:
 		return nil, errors.New("invalid provider API key header")
-	case httpauth.ErrEmptyCredential:
+	case upstream.ErrEmptyCredential:
 		return nil, errors.New("provider API key must be nonempty")
-	case httpauth.ErrInvalidCredential:
+	case upstream.ErrInvalidCredential:
 		return nil, errors.New("invalid provider API key")
 	default:
 		return auth, err

@@ -7,7 +7,7 @@ import (
 	"context"
 	"net/http"
 
-	httpauth "alloy/internal/http"
+	upstream "alloy/internal/http"
 	"alloy/provider"
 
 	"google.golang.org/genai"
@@ -15,7 +15,7 @@ import (
 
 // Managed uses an explicit encrypted record with no ambient environment fallback.
 func Managed(store credentials.Store) (provider.Config, error) {
-	key, err := httpauth.NewKey(store, "X-Goog-Api-Key")
+	key, err := upstream.NewKey(store, "X-Goog-Api-Key")
 	if err != nil {
 		return provider.Config{}, err
 	}
@@ -24,7 +24,7 @@ func Managed(store credentials.Store) (provider.Config, error) {
 }
 
 func LoginAPIKey(ctx context.Context, store credentials.Store, value string) error {
-	key, err := httpauth.NewKey(store, "X-Goog-Api-Key")
+	key, err := upstream.NewKey(store, "X-Goog-Api-Key")
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func LoginAPIKey(ctx context.Context, store credentials.Store, value string) err
 // preflight checks local configuration, not remote entitlement or key validity.
 // Browser login, credential persistence, and Vertex AI are not implemented.
 func Provider() provider.Config {
-	key := httpauth.NewEnvironmentKey(
+	key := upstream.NewEnvironmentKey(
 		"X-Goog-Api-Key",
 		"GOOGLE_API_KEY", "GEMINI_API_KEY",
 	)

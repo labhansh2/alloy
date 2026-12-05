@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	httpclient "alloy/internal/http"
+	upstream "alloy/internal/http"
 )
 
 const sessionHeader = "Mcp-Session-Id"
@@ -85,7 +85,7 @@ func New(config Config) (*Gateway, error) {
 		url:       u,
 		sessions:  make(map[string]session),
 		slots:     make(chan struct{}, config.MaxConcurrentRequests),
-		transport: httpclient.Transport(config.Timeout),
+		transport: upstream.Transport(config.Timeout),
 	}, nil
 }
 

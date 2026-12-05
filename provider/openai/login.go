@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	authflow "alloy/internal/http"
+	upstream "alloy/internal/http"
 	"alloy/provider"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -94,7 +94,7 @@ func (m *manager) browserLogin(ctx context.Context, record credentialRecord) err
 	// Do not put retained ID tokens in displayed/logged authorization URLs.
 	authorizeURL := config.AuthCodeURL(state, options...)
 
-	values, err := authflow.Authorize(ctx, listener, "/auth/callback", state, func(ctx context.Context) {
+	values, err := upstream.Authorize(ctx, listener, "/auth/callback", state, func(ctx context.Context) {
 		m.output("Continue with ChatGPT to authorize eligible plan usage for this local Alloy account. This is separate from API-key billing.")
 		m.output("Authorize in your browser: " + authorizeURL)
 
@@ -122,7 +122,7 @@ func (m *manager) browserLogin(ctx context.Context, record credentialRecord) err
 		config.ClientID = issued
 	}
 
-	token, err := authflow.Exchange(ctx, m.client, config, values.Get("code"), verifier, oauth2.SetAuthURLParam("resource", apiURL))
+	token, err := upstream.Exchange(ctx, m.client, config, values.Get("code"), verifier, oauth2.SetAuthURLParam("resource", apiURL))
 	if err != nil {
 		return errors.New("OpenAI code exchange failed; retry the server's explicit login flow")
 	}
@@ -197,7 +197,7 @@ func (m *manager) verify(ctx context.Context, raw, clientID, nonce, accessToken 
 }
 
 func (m *manager) refresh(ctx context.Context, record credentialRecord, saved *credential) error {
-	renewed, err := authflow.Refresh(ctx, m.client, m.endpoint.TokenURL, saved.ClientID, apiURL, saved.Token.RefreshToken, authflow.RefreshPolicy{RequireExpiry: true, MaxLifetime: 365 * 24 * time.Hour})
+	renewed, err := upstream.Refresh(ctx, m.client, m.endpoint.TokenURL, saved.ClientID, apiURL, saved.Token.RefreshToken, upstream.RefreshPolicy{RequireExpiry: true, MaxLifetime: 365 * 24 * time.Hour})
 	if err != nil {
 		return err
 	}

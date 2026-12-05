@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	authflow "alloy/internal/http"
+	upstream "alloy/internal/http"
 
 	"golang.org/x/term"
 )
@@ -42,5 +42,5 @@ func readAPIKey() (string, error) {
 }
 
 func openBrowser(ctx context.Context, url string) error {
-	return authflow.OpenBrowser(ctx, url)
+	return upstream.OpenBrowser(ctx, url)
 }

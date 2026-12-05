@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	authflow "alloy/internal/http"
+	upstream "alloy/internal/http"
 )
 
 func validRedirect(value string) bool {
@@ -24,7 +24,7 @@ func validRedirect(value string) bool {
 }
 
 func (m *Manager) authorize(ctx context.Context, listener net.Listener, state, link, issuer string, requireIssuer bool) (string, error) {
-	values, err := authflow.Authorize(ctx, listener, "/oauth/callback", state, func(ctx context.Context) {
+	values, err := upstream.Authorize(ctx, listener, "/oauth/callback", state, func(ctx context.Context) {
 		m.output("MCP OAuth: authorize access in your browser. If it does not open, visit:\n" + link)
 
 		browserCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -44,4 +44,4 @@ func (m *Manager) authorize(ctx context.Context, listener net.Listener, state, l
 	return values.Get("code"), err
 }
 
-var openBrowser = authflow.OpenBrowser
+var openBrowser = upstream.OpenBrowser

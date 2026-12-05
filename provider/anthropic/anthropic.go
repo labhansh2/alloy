@@ -4,7 +4,7 @@ package anthropic
 
 import (
 	"alloy/credentials"
-	httpauth "alloy/internal/http"
+	upstream "alloy/internal/http"
 	"alloy/provider"
 	"context"
 
@@ -14,7 +14,7 @@ import (
 
 // Managed uses an explicit encrypted record with no ambient environment fallback.
 func Managed(store credentials.Store) (provider.Config, error) {
-	key, err := httpauth.NewKey(store, "X-Api-Key")
+	key, err := upstream.NewKey(store, "X-Api-Key")
 	if err != nil {
 		return provider.Config{}, err
 	}
@@ -23,7 +23,7 @@ func Managed(store credentials.Store) (provider.Config, error) {
 }
 
 func LoginAPIKey(ctx context.Context, store credentials.Store, value string) error {
-	key, err := httpauth.NewKey(store, "X-Api-Key")
+	key, err := upstream.NewKey(store, "X-Api-Key")
 	if err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func LoginAPIKey(ctx context.Context, store credentials.Store, value string) err
 // remote entitlement or key validity. Browser/Claude subscription login and
 // credential persistence are not implemented.
 func Provider() provider.Config {
-	key := httpauth.NewEnvironmentKey("X-Api-Key", "ANTHROPIC_API_KEY")
+	key := upstream.NewEnvironmentKey("X-Api-Key", "ANTHROPIC_API_KEY")
 
 	return provider.Config{
 		BaseURL:   "https://api.anthropic.com",
