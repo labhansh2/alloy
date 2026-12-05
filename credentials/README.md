@@ -66,7 +66,7 @@ Credential reads reject symlinks, nonregular files, and permissive modes. Lock f
 
 ## OpenAI compatibility
 
-OpenAI now uses the same internal storage engine through its own typed adapter, but **does not migrate existing login data into the new namespace layout**. It retains:
+OpenAI uses the same internal storage engine through its typed adapter in `internal/provider`, but **does not migrate existing login data into the new namespace layout**. Its public SDK package does not implement storage. It retains:
 
 - `alloy/providers/openai/<account>.enc` and the existing `credentials.lock`.
 - Keyring service `alloy.openai` and the existing directory-derived key identifier.
