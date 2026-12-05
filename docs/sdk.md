@@ -24,12 +24,24 @@ Public SDK packages own authoring contracts and assemble registrations; engines 
 - `internal/mcp/auth`: upstream MCP OAuth discovery, explicit browser setup, and locked credential refresh. The public `mcp.OAuth` adapter maps its configuration into this engine.
 - `internal/mcp/proxy` and `internal/mcp/wire`: MCP forwarding/session enforcement and shared route definitions.
 - `internal/provider/proxy` and `internal/provider/wire`: native provider forwarding and route definitions. Provider and MCP forwarding stay separate because their protocol and security requirements differ.
-- `internal/httpauth`: protocol-neutral bearer/API-key validation, header application, and lazy environment-key resolution. Public provider helpers delegate to it; provider integrations construct their own public configs.
+- `internal/http`: shared outbound transports, destination restrictions, caller-header cleanup, bearer/API-key helpers, managed key lifecycle, and OAuth callback/exchange/refresh mechanics. These are files in one internal package, not new public SDK layers. Adapters retain discovery, identity, scopes, and entitlement policy.
 - `internal/tunnel/ngrok`: ngrok process startup announcements, cancellation, and cleanup, without public SDK dependencies.
 - `internal/events` and `internal/events/wire`: SQLite event history, delivery state and leases, delivery notifications, and the private node/server event protocol.
 - `internal/credentialstore`: encrypted files, keyring access, and locking; `internal/nodesession` owns the optional node handshake/session transport. Experiments remain under `internal/prototype`.
 
-`server.AddMCP` and `server.AddProvider` translate public configs into forwarding-only configs; login/preflight hooks stay in server setup. Internal OAuth intentionally consumes the public `credentials.Store`/`Record` interfaces to support injected stores, but does not construct the default backend. Official MCP SDK helpers remain valid internal implementation dependencies. `internal/architecture` tests guard these import boundaries and the credential-contract exception. No public registration API, credential format, or native wire protocol is changed by this organization.
+`server.AddMCP` and `server.AddProvider` translate public configs into forwarding-only configs; login/preflight hooks stay in server setup. Internal HTTP authentication and MCP OAuth consume the public credential contracts to support injected stores, but do not select the default backend. Official MCP SDK helpers remain valid internal implementation dependencies. `internal/architecture` tests guard these boundaries. Existing registration contracts, credential formats, and wire protocols remain unchanged; no public OAuth or generic HTTP client API is introduced.
+
+### Shared authentication foundations
+
+HTTP and HTTP-based authentication share `internal/http`; encrypted persistence stays in `internal/credentialstore`, behind the existing public `credentials` contract. The HTTP package never imports provider/MCP integrations, server authorization, or node execution.
+
+- Provider and MCP proxies reuse transport defaults but keep their separate protocol engines, streaming limits, and authorization checks.
+- OAuth adapters share state/host-checked, single-use loopback callbacks, S256 verifier exchange, and bounded refresh parsing. MCP still owns issuer/resource discovery and client registration; OpenAI still owns signed identity validation and account continuity.
+- Refresh runs within the adapter's existing load/refresh/save lock. Rotated credentials are saved before releasing it. Missing refresh credentials and an HTTP 400 `invalid_grant` are terminal; outages, malformed responses, and other failures do not erase saved tokens. Normal traffic never initiates interactive login or automatically replays a rejected upstream request.
+- `google.Managed(store)` and `anthropic.Managed(store)` use explicit persisted keys with no environment fallback. Their `LoginAPIKey(ctx, store, key)` helpers validate and save keys; `credentials.Delete` performs local logout. Existing zero-argument `Provider()` constructors retain their environment-key behavior. Google owns query-key and billing-header sanitization in both modes.
+- CLI composition chooses stores and adapters and collects user input; it does not implement credential decoding or vendor request authentication. Harness profiles continue to compose connections, not own another login.
+
+Device authorization, client-credentials acquisition, workload identity, signing, mTLS provisioning, third-party resource registration, and node CLI utility access are not implemented by this extraction. Future adapters can reuse the internal machinery without exposing OAuth mechanics as a user-facing SDK hierarchy.
 
 ## Server construction and lifetime
 

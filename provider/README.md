@@ -10,10 +10,10 @@ Alloy manages access and server-side authentication without translating inferenc
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.
 - `alloy/credentials`: public opaque-record storage contract and a namespaced OS-keyring-backed store for custom integrations; see [credential storage](../credentials/README.md).
 - `internal/credentialstore`: shared encryption, atomic file I/O, and cross-process locking. OpenAI uses it with its legacy identifiers.
-- `internal/httpauth`: shared, protocol-neutral HTTP credential validation, header application, and lazy environment-key resolution. Public helpers delegate to it; first-party adapters assemble their own public provider configs.
+- `internal/http`: shared transports, HTTP authentication, managed keys, and OAuth mechanics. Public helpers delegate to this single internal package; first-party adapters own service policy.
 - `internal/provider/proxy` and `internal/provider/wire`: gateway enforcement and Alloy wire details, not public SDK APIs. The server maps public registration configs into forwarding-only internal settings.
 
-OpenAI retains its credential schema, OAuth policy, and registration identity inside its integration; encryption and locked persistence use the shared storage engine without moving existing logins. Google and Anthropic currently use server-provisioned environment keys; they have no Alloy-managed persistence or browser login.
+OpenAI retains its credential schema, OAuth policy, and registration identity inside its integration; encryption and locked persistence use the shared storage engine without moving existing logins. Google and Anthropic support both existing environment-key constructors and explicit `Managed(store)` registrations. `LoginAPIKey(ctx, store, key)` persists a validated key without a prompt or network probe. Managed registrations have no environment fallback; local logout uses `credentials.Delete(ctx, store)`. Neither adapter supplies browser login.
 
 ## Register Gemini and Anthropic
 

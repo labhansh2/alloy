@@ -35,7 +35,7 @@ return store.WithRecord(ctx, func(record credentials.Record) error {
 })
 ```
 
-Imports are `alloy/credentials`, `errors`, and `os`. The illustrative `refreshOrAcquire` function belongs to the integration; no common token format is imposed. Custom implementations can satisfy the `Store` and `Record` interfaces without importing Alloy internals. The existing first-party provider constructors do not yet expose a custom-store option.
+Imports are `alloy/credentials`, `errors`, and `os`. The illustrative `refreshOrAcquire` function belongs to the integration; no common token format is imposed. Custom implementations can satisfy the `Store` and `Record` interfaces without importing Alloy internals. Google and Anthropic accept injected stores through `Managed(store)`; OpenAI retains its legacy store adapter.
 
 ### Lock and record semantics
 
@@ -75,6 +75,6 @@ OpenAI now uses the same internal storage engine through its own typed adapter, 
 
 The legacy OpenAI namespace remains user-profile/account-scoped rather than automatically isolated per server. Explicit per-server wiring and migration need a separate design; extracting the engine must not silently invalidate or move existing credentials.
 
-Google and Anthropic still use environment keys. This refactor adds storage building blocks, not new login/key-entry flows. Likewise, when Alloy controls an already-authenticated CLI, that CLI should normally retain ownership of its credentials and refresh lifecycle.
+Google and Anthropic optionally use explicit managed stores; their existing environment constructors remain available. CLI-managed keys retain their raw-key records and existing namespaces. Shared HTTP authentication mechanics live in one `internal/http` package and do not change encrypted storage formats. Future node CLI utility authentication and credential handoff remain separate design work.
 
-Key rotation, deletion/logout, backup/import tooling, alternate headless unlock sources, and a setup UI are not implemented by this store.
+Encryption-key rotation, backup/import tooling, and alternate headless unlock sources are not implemented by this store. Local deletion/logout is supported as described above; remote revocation remains integration-specific.
