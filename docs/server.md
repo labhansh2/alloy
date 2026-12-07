@@ -6,15 +6,17 @@ This document describes how to define and compose that foundation. [Architecture
 
 ## Authoring model and current status
 
-- **Available today:** one versioned `server.json` defines each CLI-managed server's resources, authentication, native harness profiles, and explicit same-user access. Edit it directly or validate/save a candidate through `configure`; `apply` restarts with a pinned validated revision. Credential setup and logout do not restart the daemon.
+- **Available today:** the CLI adds, updates, removes, and inspects resources, authentication profiles, and native harness profiles incrementally. One versioned `server.json` backs each CLI-managed server with explicit same-user access; users need not author it. CLI edits validate before saving, restart running servers to apply, and leave stopped servers stopped. Credential setup and logout do not restart the daemon.
 - **Go embedding:** applications can register HTTP/provider/MCP connections, inline auth or optional named profiles, client grants, harness profiles, and durable events. An experimental TypeScript SDK consumes provider/MCP connections and events; it does not declare servers or resolve general HTTP connections.
 - **Separate execution modes:** a CLI-managed server owns its configuration/lifecycle; a Go-embedded server belongs to its application. Do not silently merge JSON with Go/TypeScript definitions or require language-specific declaration SDKs.
+
+New CLI servers start with explicit unauthenticated provider and harness declarations; `create --clean` opts out. See the [CLI onboarding defaults](cli.md#creation-names-and-locations) for aliases, methods, and profile defaults. These are creation-time conveniences, not hidden runtime registrations, automatic login, or upstream readiness. Existing/edited definitions are not reseeded on restart.
 
 Nodes may live in separate projects and own their lifecycle. Registering a node project does not install it, execute it, or grant access. See [local project behavior](node.md#cli-managed-local-projects).
 
 ## JSON-first server definition
 
-`alloy definition validate <file>` checks a version 1 definition without applying it; `alloy definition schema` prints its editor JSON Schema. The CLI compiles this definition into the existing Go server registrations, not a parallel runtime. Pre-release private catalog configurations are rejected with recreate guidance, not migrated or reinterpreted. Go embedding remains independent.
+JSON is the canonical backing format and an advanced/agent-editable escape hatch; [CLI authoring](cli.md#capability-authoring) is the normal interface. `alloy definition validate <file>` checks a version 1 definition without applying it; `alloy definition schema` prints its editor JSON Schema. The CLI compiles this definition into the existing Go server registrations, not a parallel runtime. Pre-release private catalog configurations are rejected with recreate guidance, not migrated or reinterpreted. Go embedding remains independent.
 
 ```json
 {
@@ -81,7 +83,7 @@ CLI edits and manual edits must use the same strict validation/composition path.
 
 Loading, inspecting, or validating a definition never logs in, refreshes credentials, executes extensions, or installs dependencies. `configure` validates a complete candidate before an atomic write; CLI writers serialize with the server operation lock and reject detected concurrent edits. `apply` validates/composes before stopping the existing daemon and pins the candidate in private `launch.json` so a racing manual edit cannot change the child startup revision. Invalid candidates leave the daemon running. `status` reports pending/invalid definitions separately from liveness, and `stop` still works with an invalid authored file.
 
-Configuration changes restart the daemon and invalidate old local SDK bindings; there is no hot reload. `last-applied.json` and `previous-applied.json` retain accepted definitions for manual recovery. Activation failures retain the candidate and report the failure; recovery is not a transactional rollback of SQLite or upstream effects. To recover, restore a valid accepted definition into `server.json` and apply it. Failed candidate validation does not replace these snapshots.
+CLI authoring applies changes by restarting a running daemon, invalidating old local SDK bindings; explicitly stopped servers stay stopped. Whole-file `configure` and direct edits still require explicit `apply`. There is no hot reload. `last-applied.json` and `previous-applied.json` retain accepted definitions for recovery. The [installed default's supervisor](cli.md#installation-and-startup) restarts from the last accepted snapshot after a crash/sign-in, never from pending manual edits; explicit stops are durable. Other servers remain detached unless selected for installation. Activation failures retain the candidate and report the failure; automatic recovery may resume the accepted revision but is not a transactional rollback of SQLite or upstream effects. To restore the authored definition itself, copy a valid accepted snapshot into `server.json` and apply it. Failed candidate validation does not replace these snapshots.
 
 ### Source and deployment state
 
@@ -107,7 +109,7 @@ MCP is the JSON-specific exception to requiring an explicit auth declaration: om
 
 Explicit setup owns discovery/consent and retains MCP issuer/resource/client approval rules. Inspection remains offline, and ordinary calls never open a browser, follow challenge URLs to arbitrary origins, or replay operations after login. An absent record is not authenticated readiness. Explicit `none` disables negotiation for an intentionally public endpoint. Go callers can opt into the same behavior with `mcp.NativeAuthorization{}`; existing zero-value `mcp.Config` semantics are unchanged.
 
-Go inspection reports `not_required` and setup is a no-op. Future CLI inspection should show the equivalent state. Alloy-side grants, endpoint/transport limits, and caller-credential stripping still apply. No upstream login does not mean public node access or public network exposure.
+Go and CLI inspection report `not_required` for explicit no-auth, and setup is a no-op. Alloy-side grants, endpoint/transport limits, and caller-credential stripping still apply. No upstream login does not mean public node access or public network exposure.
 
 ### Share access, not upstream secrets
 

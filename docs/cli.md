@@ -1,12 +1,46 @@
 # CLI
 
-**Status: implemented local macOS/Linux CLI; future workflows are marked below.** Install from this checkout with `go install ./cmd/alloy`. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See the [SDK reference](sdk-reference/README.md) for API contracts and [alpha examples](../examples/alpha/README.md) for application code.
+**Status: implemented local macOS/Linux CLI; future workflows are marked below.** Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See the [SDK reference](sdk-reference/README.md) for API contracts and [alpha examples](../examples/alpha/README.md) for application code.
 
 ## Responsibilities and interaction
 
 The CLI separates project definitions, server registrations, running processes, connected sessions, and resource authentication. None of those alone proves application health. Creation, registration, authentication, and execution are deliberate, separate operations. The interface uses progressive disclosure: overview → group → named item → details. JSON output provides the same inspection data without terminal interaction.
 
 ## Implemented: personal local servers
+
+### Installation and startup
+
+From the repository root, as your normal OS user:
+
+```sh
+./scripts/install.sh
+```
+
+The installer builds this checkout, installs the binary to `GOBIN` (or the first `GOPATH/bin` when unset), and runs `alloy install`. It prints build/install progress, the selected server and service, configured provider/harness names, and **run `alloy login`** guidance. `--bin-dir <directory>` chooses another binary destination; the installer reports PATH mismatches instead of silently invoking another binary. Go and a signed-in macOS GUI launchd domain or Linux systemd user session are required. No sudo, release download, or remote installation is performed.
+
+On a fresh setup, installation creates and starts a server named `default` with the [onboarding configurations](#creation-names-and-locations), without a naming prompt or upstream login. With one existing server it adopts that server without changing its definition. Multiple servers require `--server <name>`; an already installed default is reused. Reinstalling does not reseed defaults, reset credentials/identity, or resume an explicit stop.
+
+For a build-only installation, or to adopt a deliberately empty server:
+
+```sh
+go install ./cmd/alloy              # copies the binary only; no setup hook
+alloy install                       # initialize/register persistent startup
+alloy service status --json
+
+# Alternative on a fresh setup:
+alloy create --clean --name personal
+alloy install --server personal
+```
+
+The checkout installer also accepts `--server <existing-server>`. `alloy install --json` returns one `installation.result` document with service/supervisor/liveness states, configured providers/profiles, and `next_steps`; it emits no progress chatter or prompts. Failed service-manager preflight does not initialize a server. Later activation failures return a nonzero exit and preserve configuration for inspection/retry rather than claim successful startup.
+
+macOS uses a per-user `~/Library/LaunchAgents/dev.alloy.server.<root-hash>.plist`; Linux uses `alloy-<root-hash>.service` beneath `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user`. Registration is scoped to `ALLOY_HOME`, with one supervised default per root. Service files contain executable/home/state paths, not upstream secrets or arbitrary inherited environment variables. Explicit environment-source credentials must be provisioned to the service environment separately; a shell's exported variables are not automatically available there.
+
+These services start at user sign-in and recover both the supervisor and daemon after crashes. On Linux, starting before sign-in/remaining after sign-out depends on the user's existing systemd lingering policy; the installer does not elevate privileges or enable lingering. macOS uses a signed-in GUI LaunchAgent, not a system boot daemon. Missing upstream credentials do not prevent startup.
+
+`alloy service status` distinguishes service registration/activity, supervisor readiness, daemon liveness, and explicit stop intention. macOS supervisor logs are in `<ALLOY_HOME>/supervisor.log`; Linux supervisor logs use the displayed `journalctl --user -u ...` command. Each server also retains its own `server.log`. Native launchd install/recovery/removal has been smoke-tested on macOS; Linux service rendering/commands are unit-tested, not live-systemd verified on this checkout's host.
+
+`alloy service remove` stops the installed default and removes startup registration, but retains the binary, definitions, credentials, and other servers. Remove the service before deleting its server or clearing `ALLOY_HOME`; merely deleting files is not service uninstallation. Edited/unrecognized service files are preserved and reported rather than overwritten or deleted automatically.
 
 ### Overview and inspection
 
@@ -19,9 +53,9 @@ alloy electrum --details            # static server details
 alloy electrum --details --json
 ```
 
-First bare use or `alloy list` creates and starts one empty server on a fresh setup. Help, node commands, inspection of an unknown server, and invalid commands do not bootstrap a server. Deleting the last server preserves an initialization marker so listing does not recreate it. Stopped servers remain stopped when inspected or listed.
+First bare use or `alloy list` creates and starts one server with the [onboarding defaults](#creation-names-and-locations) on a fresh setup. Missing upstream logins do not block startup. Help, node commands, inspection of an unknown server, and invalid commands do not bootstrap a server. Deleting the last server preserves an initialization marker so listing does not recreate it. Stopped servers remain stopped when inspected or listed.
 
-The Bubble Tea overview groups **Providers**, **MCP connections**, **Harness profiles**, and **Nodes** beneath each server. Resource groups initially show counts; expanding them reveals names, not profile options. Unattached known projects have their own group. Node rows distinguish tracked running processes from connected sessions and mark unregistered launches.
+The Bubble Tea overview groups **Providers**, **HTTP connections**, **MCP connections**, **Harness profiles**, **Auth profiles**, **Supported integrations**, and **Nodes** beneath each server. Resource groups initially show counts; expanding them reveals names and local auth availability, not profile options. Supported integrations distinguish configured instances from unconfigured support; support is not login, upstream readiness, or an installed harness. Unattached known projects have their own group. Node rows distinguish tracked running processes from connected sessions and mark unregistered launches.
 
 - Up/down (or j/k): select; Enter/right: expand or inspect an item; left: collapse or select its parent.
 - `d`: selected item details; up/down scroll details; Escape closes them.
@@ -31,33 +65,81 @@ The Bubble Tea overview groups **Providers**, **MCP connections**, **Harness pro
 
 ### Creation, names, and locations
 
-Offline JSON definition tools are available independently of server creation:
+Create a server with built-in provider/harness configurations, then choose which providers to log in to:
 
 ```sh
-alloy definition validate ./server.json
-alloy definition validate ./server.json --json
-alloy definition schema > server.schema.json
+alloy create --name electrum
+alloy login --server electrum
 ```
 
-Validation checks the [versioned definition](server.md#json-first-server-definition) without registering a server, reading credentials, contacting upstreams, or changing private state. It does not apply the definition or start a daemon. `--json` uses the standard CLI envelope (`definition.validation` or `definition.schema`); plain `schema` writes the raw editor schema.
+JSON is the [versioned backing definition](server.md#json-first-server-definition), not a required user-authored input. Agents and advanced users can still edit it directly; see [advanced definition editing](#advanced-definition-editing).
 
 ```sh
 alloy create                       # ~/.alloy/<name>
 alloy create .                     # ./<name>
 alloy create /path/to/project --name electrum
-alloy electrum configure ./candidate-server.json
-alloy electrum apply
+alloy create --clean --name empty    # no resources or harness profiles
 ```
 
 Server creation suggests names from the curated alloy list. **Tab: next name · Enter: accept · type your own name**; Shift+Tab cycles backward and Tab does not replace typed input. Suggestions normalize to lowercase path-safe names, including `Shakudō` → `shakudo`. Custom names need not describe an alloy: they allow 1–63 ASCII letters, digits, hyphens or underscores, starting with a letter/digit. Command names and storage names are reserved for new servers. An existing server that conflicts with a new command remains explicitly addressable with `alloy server <name> ...`.
 
 `create [path]` selects a parent directory, not a server name. Explicit locations create `<path>/<name>/` directly, without another `.alloy` layer. Existing parent contents and permissions are unchanged. Each server directory includes `.gitignore` ignoring everything except `server.json` and `.gitignore`; secrets, stable identity, node registrations, databases, logs, and snapshots stay private. With no path, state lives under `~/.alloy/<name>`; `ALLOY_HOME` overrides the root. A private `locations.json` records custom locations so names work from anywhere. Names are unique across registered locations. This is local configuration, not network discovery.
 
-Interactive creation offers an explicit OpenAI starter (`{"use":"alloy.openai"}`); it does not log in. Noninteractive creation deterministically creates an empty definition. Other resources and existing native harness profiles can be authored in JSON. `configure` validates and copies a complete named candidate into the registered `server.json`, without applying it; editing that registered file directly uses the same validator on apply. The candidate name must match the server. Copying only a definition does not copy credentials or private identity.
+Interactive and noninteractive creation use the same defaults, without a ChatGPT opt-in prompt:
+
+- `openai`: managed ChatGPT browser OAuth, using `alloy.openai`.
+- `openai-key`: an independent managed OpenAI API-key connection.
+- `gemini`: the Google provider adapter with a managed API key.
+- `anthropic`: the Anthropic provider adapter with a managed API key.
+- `codex` and `opencode` harness profiles, both referencing `openai`. Codex leaves native model defaults intact; OpenCode starts with `gpt-6-luna` and `openai-responses`. Change these with `harness-profiles update` for your account/model needs.
+
+These are configuration only: no credentials are imported, no environment fallback is enabled, no login is initiated, and no harness is installed or launched. Overview/list output and the live dashboard show a login hint while configured connections need setup; JSON overview responses carry it in `warnings`. Run `alloy login` to choose which connections to configure, or `alloy login <resource>` for one. Multiple servers require `--server <name>` in automation. Startup does not require configuring every default.
+
+`alloy create --clean` creates and starts an empty server instead. Defaults are authored once at creation, never injected on restart or added retroactively to existing servers. Use the authoring commands below to add, change, or remove capabilities over time. For example, `alloy harness-profiles update opencode --provider openai-key --model <id>` explicitly selects API-key access for that profile; browser and key logins never substitute for one another.
 
 Old pre-release private catalog configurations are unsupported and rejected with recreate guidance. There is no automatic migration, legacy loader, or silent credential import. Preserve any old files you need before recreating a server.
 
 Canceling the naming prompt creates no new project/server directories or locks. Existing nonempty directories and servers are not removed as cancellation cleanup.
+
+### Capability authoring
+
+```sh
+alloy catalog                        # supported integrations, not configured ones
+alloy providers add openai --name work
+alloy providers add google --name work-gemini
+alloy http add github --endpoint https://api.github.com --auth api_key --header Authorization
+alloy mcps add notion --endpoint https://mcp.notion.com/mcp
+alloy harness-profiles add research --harness codex --provider work --mcp notion
+alloy providers update work --auth api_key --env OPENAI_WORK_API_KEY
+alloy providers update work --auth browser
+alloy http update github --timeout 30s --max-request-bytes 1048576
+alloy harness-profiles update research --clear-mcp
+alloy mcps remove notion
+```
+
+These global commands select the sole configured server. With several servers, use `--server <name>` or select interactively; JSON/noninteractive mode requires the flag. `alloy <server> <group> ...` is equivalent. With no server, authoring reports creation instructions instead of implicitly creating one.
+
+Groups `resources`, `providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` support `add`, `update`, and `remove`. `resources add personal --use alloy.openai` is the generic preset form; `providers add openai|google|anthropic --name <alias>` supplies provider defaults. OpenAI defaults to managed ChatGPT browser OAuth; API keys require explicit selection. MCP endpoint-only additions use native negotiation, not anonymous fallback. HTTP requires explicit auth or `--auth none`.
+
+Updates retain omitted settings; selecting `--auth` replaces the whole authentication variant. `--scope` and `--mcp` are repeatable replacement lists; `--clear-scopes` and `--clear-mcp` clear them. `--env` names an explicit environment variable, never its secret value. Secret values, arbitrary headers, raw JSON, and executable commands are not accepted as authoring flags. See `alloy <group> --help` for typed OAuth and native harness options. Switching harness type replaces its native options; changing options within the same type retains omitted settings.
+
+For deliberate shared setup, add `alloy auth-profiles add work-key --auth api_key`, then reference it with `--auth-profile work-key` when adding/updating compatible resources. Inline auth remains the default. Sharing setup does not grant access or make different audiences compatible.
+
+All candidates pass strict definition and runtime-composition validation before an atomic write. Invalid edits leave the file and running server untouched. Valid changes automatically restart a running server; a stopped server stays stopped. Identical adds/updates are no-ops; a conflicting add requires `update`. Removing a referenced resource/profile is rejected: update dependents explicitly first. Removal does not delete saved credentials; historical managed IDs remain tracked for explicit server deletion.
+
+CLI edits refuse to overwrite pending manual changes on a running server; apply or resolve those first. No authoring command initiates login or launches a harness. Restart invalidates existing SDK bindings. JSON results distinguish `saved`, `applied`, `restarted`, and `unchanged`; saved-but-activation-failed returns `ok: false` and a nonzero exit status without claiming rollback.
+
+### Advanced definition editing
+
+```sh
+alloy definition validate ./server.json
+alloy definition validate ./server.json --json
+alloy definition schema > server.schema.json
+alloy electrum configure ./candidate-server.json
+alloy electrum apply
+```
+
+Offline validation does not register a server, read credentials, contact upstreams, or change private state. `--json` uses the standard CLI envelope (`definition.validation` or `definition.schema`); plain `schema` writes the raw editor schema. `configure` validates and copies a complete named candidate into the registered `server.json`, without applying it. Direct edits use the same validator on apply. The candidate name must match the server; copying a definition does not copy identity or credentials.
 
 ### Lifetime and deletion
 
@@ -69,11 +151,13 @@ alloy electrum delete               # defaults to keeping it; shows data loss
 alloy electrum delete --yes         # explicit noninteractive approval
 ```
 
-The detached server compiles the authored `server.json` using private `state.json` for its stable credential namespace and node registrations. Runtime bindings, locks, `server.log`, and `events.sqlite` remain private. Lifecycle/setup control uses a separately authenticated loopback listener with a credential distinct from resource-use authority, not an assumed saved PID. Stop does not signal a potentially reused PID. Each start mints fresh local credentials, so existing SDK bindings must be recreated after restart.
+The daemon compiles the authored `server.json` using private `state.json` for its stable credential namespace and node registrations. Runtime bindings, locks, `server.log`, and `events.sqlite` remain private. Lifecycle/setup control uses a separately authenticated loopback listener with a credential distinct from resource-use authority, not an assumed saved PID. Stop does not signal a potentially reused PID. Each start mints fresh local credentials, so existing SDK bindings must be recreated after restart.
 
 `apply` validates/composes before stopping the daemon, then starts a pinned private `launch.json` revision. Manual edits racing startup are pending changes, not a different child configuration. `status --json` exposes `pending`, `definition_invalid`, and `applied_revision` separately from `live`; status/stop still work with an invalid authored definition. `last-applied.json` and `previous-applied.json` retain accepted definitions for recovery. Invalid edits leave the running daemon untouched; activation failures are reported and do not roll back databases or upstream effects. No hot reload is implemented.
 
-This is detached execution, not launchd/systemd installation, boot persistence, supervision, or automatic recovery. Windows managed servers remain unsupported until user-private ACL handling exists.
+`start` clears and `stop` persists an explicit stop intention in private `lifecycle.json`; inspection and reinstall do not clear it. Explicit `apply` also resumes the server, while incremental edits to a stopped server keep it stopped. For the [installed default](#installation-and-startup), a per-user service supervises availability under the same operation lock as CLI edits/setup. Crash/sign-in recovery uses `last-applied.json`, leaving invalid or valid-but-unaccepted authored edits untouched and pending. An initial server without an accepted snapshot must pass normal definition validation. Invalid private lifecycle metadata or a changed server identity fails closed rather than authorizing a replacement server. Recovery never rolls back database effects or automatically replays upstream operations.
+
+Servers created without `alloy install` remain detached, without persistence/recovery. Installation supervises only the chosen default, not every server or node. Windows managed servers remain unsupported until user-private ACL handling exists.
 
 Confirmed deletion stops the server, removes its saved credentials and recognized state files, removes its empty directory, and unregisters its location. It does not revoke upstream tokens, delete parent directories, or traverse node project paths. Unexpected files, subdirectories, and symlinks cause refusal rather than recursive deletion. Credential-store failures leave recoverable configuration intact.
 
@@ -167,7 +251,7 @@ alloy electrum login all
 alloy electrum logout notion
 ```
 
-`providers`, `http`, `mcps`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups the configured categories; server-level `--details` expands resource names, not every profile's options. Harness inspection shows native type/options/dependencies without resolving credentials or launching a harness. Connection inspection shows declared endpoints, methods, and limits, not a live probe or tool inventory. Credential availability remains **not checked** during ordinary inspection.
+`providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups configured categories and supported integrations; `resources inspect <name>` selects a connection across kinds. Server-level `--details` expands resource names/auth states, not every profile's options. Harness inspection shows native options/dependencies and aggregated local dependency auth state without launching a harness. Connection inspection shows declared endpoints, methods, and limits, not a live probe or tool inventory. Ordinary inspection reads local auth availability without renewal, discovery, or upstream calls; pending running definitions report `pending_apply`, and unbound auth profiles report `unbound`.
 
 Definitions support built-in OpenAI/Google/Anthropic provider adapters, fixed native HTTP APIs, and Streamable HTTP MCP connections. Inline auth is the default; named profiles share compatible setup explicitly. OpenAI's preset selects ChatGPT browser OAuth; selecting API keys is an explicit auth override. Profiles have distinct configuration-bound credential namespaces and no implicit environment fallback. Persistence is encrypted with OS-keyring protection, never plaintext. Generic supported API-key/OAuth connections need no vendor-specific callback.
 
@@ -218,7 +302,7 @@ Keep source in user-owned version control. Agents may propose reviewed diffs; se
 
 ## Proposed server and node workflows
 
-Background node stop/restart, managed environments, generic resource authoring, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [node lifecycle ownership](node.md#lifecycle-and-execution-ownership) and the [implemented daemon lifecycle](#lifetime-and-deletion).
+Background node stop/restart, managed environments, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [node lifecycle ownership](node.md#lifecycle-and-execution-ownership) and the [implemented daemon lifecycle](#lifetime-and-deletion).
 
 ## Proposed interactive key issuance
 
@@ -230,4 +314,4 @@ Pairing is the future direction for connecting the system across machines; a ded
 
 ## Proposed diagnostics and maintenance
 
-Explicit upstream tests, richer doctor/log/event inspection, credential rotation, backup/restore, upgrade/migration, and service-manager integration remain operational work. They must preserve [credential lifecycle boundaries](security.md#vault-and-key-lifecycle) and distinguish configured, observed, authenticated, and usable states.
+Explicit upstream tests, richer doctor/log/event inspection, credential rotation, backup/restore, and release upgrade/migration remain operational work. They must preserve [credential lifecycle boundaries](security.md#vault-and-key-lifecycle) and distinguish configured, observed, authenticated, and usable states. The implemented [per-user startup integration](#installation-and-startup) is not a release updater or system-wide boot daemon.
