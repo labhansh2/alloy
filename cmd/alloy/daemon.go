@@ -30,6 +30,14 @@ func start(ctx context.Context, root, name string) error {
 		return err
 	}
 
+	if _, err := compose(cfg); err != nil {
+		return err
+	}
+
+	if err := setExplicitStop(root, name, false); err != nil {
+		return err
+	}
+
 	return startConfig(ctx, root, cfg)
 }
 

@@ -1,17 +1,13 @@
 package main
 
 import (
+	"alloy/internal/serverdefinition"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-
-	"alloy/internal/localstate"
-	"alloy/internal/serverdefinition"
 )
 
 func definitionRevision(d serverdefinition.Definition) string {
@@ -37,25 +33,7 @@ func (a *app) configure(ctx context.Context, cfg config, path string) error {
 		return cliFailure("definition_invalid", "candidate name must match the registered server; copying a definition does not copy its private identity")
 	}
 
-	if _, err := compose(configFromDefinition(candidate, cfg.Account)); err != nil {
-		return cliFailure("definition_invalid", err.Error())
-	}
-
-	current, err := readConfig(a.root, cfg.Name)
-	if err != nil {
-		return err
-	}
-
-	if current.Account != cfg.Account || definitionRevision(current.Definition) != definitionRevision(cfg.Definition) {
-		return errors.New("definition changed during validation; retry the edit")
-	}
-
-	dir, err := localstate.Directory(a.root, cfg.Name)
-	if err != nil {
-		return err
-	}
-
-	if err := localstate.WriteJSON(filepath.Join(dir, "server.json"), candidate); err != nil {
+	if _, err := a.saveCandidate(cfg, candidate); err != nil {
 		return err
 	}
 
@@ -69,6 +47,10 @@ func (a *app) apply(ctx context.Context, cfg config) error {
 	// before stop. No auth inspection, renewal, login, or upstream calls occur.
 	if _, err := compose(cfg); err != nil {
 		return cliFailure("definition_invalid", err.Error())
+	}
+
+	if err := setExplicitStop(a.root, cfg.Name, false); err != nil {
+		return err
 	}
 
 	if err := stop(ctx, a.root, cfg.Name); err != nil {

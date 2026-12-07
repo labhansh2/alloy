@@ -191,7 +191,7 @@ func TestLiveDeclarativeSetupDoesNotRestartOrChangeDefinition(t *testing.T) {
 
 func TestConfigurationValidationAndPinnedApplication(t *testing.T) {
 	root := testHome(t)
-	command(t, "create", "--name", "teralith")
+	command(t, "create", "--clean", "--name", "teralith")
 
 	dir := filepath.Join(root, "teralith")
 	before, _ := localstate.Read(root, "teralith")

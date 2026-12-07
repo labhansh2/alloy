@@ -24,7 +24,7 @@ func (e *commandError) Error() string { return e.Message }
 func cliFailure(code, message string) error { return &commandError{Code: code, Message: message} }
 
 func serverCLI(name string) string {
-	if name == "node" || name == "server" || name == "definition" {
+	if name == "node" || name == "server" || name == "definition" || name == "catalog" || name == "install" || name == "service" || name == "_supervise" || globalServerGroup(name) {
 		return "alloy server " + name
 	}
 
@@ -57,6 +57,26 @@ func wantsHelp(args []string) bool {
 }
 
 func commandHelp(args []string, explicit bool) string {
+	if len(args) > 0 && !explicit && (args[0] == "install" || args[0] == "service") {
+		return "Alloy installation\n\n  alloy install [--server <existing-server>] [--json]\n  alloy service status [--json]\n  alloy service remove [--json]\n\nCreates a default server on a fresh setup, without login, and registers\na per-user launchd (macOS) or systemd (Linux) startup supervisor.\nExplicit stops are remembered. Reinstall does not overwrite definitions.\nService removal stops the server but keeps configuration/credentials/binary.\n"
+	}
+
+	if len(args) > 0 && args[0] == "create" && !explicit {
+		return "Alloy server creation\n\n  alloy create [path] [--name <name>] [--clean]\n\nNew servers include openai (ChatGPT browser OAuth), openai-key, gemini,\nanthropic, and codex/opencode profiles using openai. No login or harness\nexecution is initiated. Run alloy login to choose what to configure.\n--clean creates an empty server instead.\n"
+	}
+
+	if len(args) > 0 && !explicit && (authorGroup(args[0]) || args[0] == "catalog") {
+		return authorHelp
+	}
+
+	if len(args) > 1 && authorGroup(args[1]) {
+		return authorHelp
+	}
+
+	if len(args) > 0 && !explicit && (args[0] == "login" || args[0] == "logout" || args[0] == "services") {
+		return "Alloy authentication\n\n  alloy login [resource|all] [--replace] [--server name]\n  alloy logout <resource> [--server name]\n  alloy services [--server name] [--json]\n\nOnly configured resources are selected. No login is initiated by inspection.\n"
+	}
+
 	if len(args) > 0 && args[0] == "definition" && !explicit {
 		return definitionHelp
 	}
@@ -99,7 +119,15 @@ func commandKind(args []string, explicit bool) string {
 	}
 
 	category := map[string]string{"resources": "resource", "providers": "provider", "http": "http", "mcps": "mcp", "harness-profiles": "harness_profile"}[args[1]]
+	if args[1] == "auth-profiles" {
+		category = "auth_profile"
+	}
+
 	if category != "" {
+		if authorVerb(args[2:]) {
+			return category + "." + args[2]
+		}
+
 		if len(args) > 2 && args[2] == "inspect" {
 			return category + ".details"
 		}
@@ -119,7 +147,7 @@ func commandKind(args []string, explicit bool) string {
 }
 
 func validateNewServerName(name string) error {
-	if name == "node" || name == "server" || name == "nodes" || name == "definition" {
+	if name == "node" || name == "server" || name == "nodes" || name == "definition" || name == "catalog" || name == "install" || name == "service" || name == "_supervise" || globalServerGroup(name) {
 		return fmt.Errorf("server name %q is reserved; choose another name (existing servers remain accessible through alloy server <name>)", name)
 	}
 

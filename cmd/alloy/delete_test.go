@@ -138,7 +138,7 @@ func TestDeletionRemovesOnlySelectedServerCredentials(t *testing.T) {
 	servers := map[string]*server.Server{}
 
 	for _, name := range []string{"first", "second"} {
-		command(t, "create", "--name", name)
+		command(t, "create", "--clean", "--name", name)
 
 		cfg, err := readConfig(root, name)
 		if err != nil {

@@ -112,7 +112,7 @@ func TestLoginAllDoesNotReuseOneKeyForEveryService(t *testing.T) {
 
 func TestEmptyLoginAllAndStaticOverview(t *testing.T) {
 	testHome(t)
-	command(t, "create", "--name", "teralith")
+	command(t, "create", "--clean", "--name", "teralith")
 
 	var report loginReport
 	if err := json.Unmarshal([]byte(command(t, "teralith", "login", "all", "--json")), &report); err != nil || !report.OK || len(report.Results) != 0 {

@@ -21,6 +21,15 @@ type deletion struct {
 }
 
 func (a *app) deleteServer(ctx context.Context, original config, confirmed bool) error {
+	installed, installedErr := readInstallation(a.root)
+	if installedErr == nil && installed.Server == original.Name {
+		return errors.New("remove this server's startup service with alloy service remove before deleting it")
+	}
+
+	if installedErr != nil && !errors.Is(installedErr, os.ErrNotExist) {
+		return installedErr
+	}
+
 	dir, err := localstate.Directory(a.root, original.Name)
 	if err != nil {
 		return err
@@ -144,7 +153,7 @@ func (a *app) deleteServer(ctx context.Context, original config, confirmed bool)
 }
 
 func serverFiles(dir string) ([]string, error) {
-	allowed := map[string]bool{"server.json": true, "state.json": true, "launch.json": true, "last-applied.json": true, "previous-applied.json": true, ".gitignore": true, "runtime.json": true, "server.log": true, "events.sqlite": true, "events.sqlite.lock": true, "events.sqlite-wal": true, "events.sqlite-shm": true, "events.sqlite-journal": true, "daemon.lock": true, "operation.lock": true}
+	allowed := map[string]bool{"server.json": true, "state.json": true, "launch.json": true, "last-applied.json": true, "previous-applied.json": true, ".gitignore": true, "runtime.json": true, "server.log": true, "events.sqlite": true, "events.sqlite.lock": true, "events.sqlite-wal": true, "events.sqlite-shm": true, "events.sqlite-journal": true, "daemon.lock": true, "operation.lock": true, "lifecycle.json": true}
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {

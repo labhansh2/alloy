@@ -115,7 +115,7 @@ func (m *overviewModel) rebuild() {
 		for _, g := range []struct {
 			kind, label string
 			entries     []resourceView
-		}{{"providers", "Providers", v.Resources.Providers}, {"http", "HTTP connections", v.Resources.HTTP}, {"mcps", "MCP connections", v.Resources.MCPs}, {"harness-profiles", "Harness profiles", v.Resources.HarnessProfiles}} {
+		}{{"providers", "Providers", v.Resources.Providers}, {"http", "HTTP connections", v.Resources.HTTP}, {"mcps", "MCP connections", v.Resources.MCPs}, {"harness-profiles", "Harness profiles", v.Resources.HarnessProfiles}, {"auth-profiles", "Auth profiles", v.Resources.AuthProfiles}} {
 			gkey := key + ":" + g.kind
 
 			m.rows = append(m.rows, overviewRow{key: gkey, label: fmt.Sprintf("%s  %d", g.label, len(g.entries)), depth: 1, expandable: true, server: v.Name, category: g.kind, data: g.entries, hint: "Enter expand · " + serverCLI(v.Name) + " " + g.kind})
@@ -125,11 +125,25 @@ func (m *overviewModel) rebuild() {
 
 			for _, r := range g.entries {
 				label := r.Name
-				if r.Auth == "signed out" {
-					label += " · signed out"
+				if r.Auth != "" {
+					label += " · " + r.Auth
 				}
 
 				m.rows = append(m.rows, overviewRow{key: gkey + ":" + r.Name, label: label, depth: 2, server: v.Name, category: g.kind, name: r.Name, data: r, hint: "d details · " + serverCLI(v.Name) + " " + g.kind + " inspect " + r.Name})
+			}
+		}
+
+		ckey := key + ":supported"
+
+		m.rows = append(m.rows, overviewRow{key: ckey, label: fmt.Sprintf("Supported integrations  %d", len(v.Resources.Supported)), depth: 1, expandable: true, server: v.Name, data: v.Resources.Supported, hint: "Enter expand · alloy catalog (support is not authentication)"})
+		if m.expanded[ckey] {
+			for _, entry := range v.Resources.Supported {
+				state := "not configured"
+				if entry.Configured != nil && *entry.Configured {
+					state = "configured"
+				}
+
+				m.rows = append(m.rows, overviewRow{key: ckey + ":" + entry.ID, label: entry.ID + " · " + state, depth: 2, server: v.Name, data: entry, hint: "d support details · alloy catalog"})
 			}
 		}
 
@@ -202,6 +216,7 @@ func (m overviewModel) detail(row overviewRow) tea.Cmd {
 			}
 
 			groups := resourceCatalog(cfg, true)
+			m.app.annotateAuth(m.ctx, cfg, &groups)
 
 			entries := groups.Providers
 			if row.category == "http" {
@@ -214,6 +229,10 @@ func (m overviewModel) detail(row overviewRow) tea.Cmd {
 
 			if row.category == "harness-profiles" {
 				entries = groups.HarnessProfiles
+			}
+
+			if row.category == "auth-profiles" {
+				entries = groups.AuthProfiles
 			}
 
 			for _, v := range entries {
@@ -350,6 +369,11 @@ func (m overviewModel) View() tea.View {
 
 	fmt.Fprintf(&b, "%s\n\n", title)
 
+	warnings := loginWarnings(m.views)
+	for _, warning := range warnings {
+		fmt.Fprintln(&b, safeText(warning))
+	}
+
 	if m.err != nil {
 		fmt.Fprintf(&b, "Could not refresh: %s\n", safeText(m.err.Error()))
 	}
@@ -362,7 +386,7 @@ func (m overviewModel) View() tea.View {
 		}
 	}
 
-	available := max(1, m.height-7)
+	available := max(1, m.height-7-len(warnings))
 	if m.detailKey != "" {
 		available = max(1, available/2)
 	}

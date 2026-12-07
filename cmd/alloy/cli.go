@@ -27,7 +27,10 @@ Overview
   alloy <server> [--details]          focus or inspect a server
 
 Servers
-  alloy create [path] [--name n]      alloy-name suggestions; default: ~/.alloy/
+  alloy install [--server name]      initialize and enable persistent startup
+  alloy service status|remove        inspect/remove startup service; retain data
+  alloy create [path] [--name n] [--clean]
+                                      provider/profile defaults; --clean: empty
   alloy <server> start|stop|status
   alloy <server> configure <file>      validate and save; does not apply
   alloy <server> apply                 validate, then restart
@@ -44,6 +47,11 @@ Nodes
   alloy <server> node remove <name>   unregister; leave source and processes
 
 Resources
+  alloy catalog                       supported integrations; no registration
+  alloy providers add openai [--name alias] [--server name]
+  alloy http|mcps add <name> --endpoint <url> [auth options]
+  alloy harness-profiles add <name> --harness codex --provider <resource>
+  alloy <group> update|remove <name>   CLI-owned definition edits; see --help
   alloy <server> resources [--details]
   alloy <server> providers|http|mcps|harness-profiles [list|inspect <name>]
   alloy <server> services             local auth status, no upstream requests
@@ -59,14 +67,16 @@ Same-user credentials must not be copied to containers or remote machines.
 `
 
 type app struct {
-	root     string
-	in       *os.File
-	out      io.Writer
-	json     bool
-	details  bool
-	kind     string
-	emitted  bool
-	allLogin bool
+	root       string
+	in         *os.File
+	out        io.Writer
+	json       bool
+	details    bool
+	kind       string
+	emitted    bool
+	allLogin   bool
+	warnings   []string
+	managerRun managerRunner
 }
 
 // Run executes one CLI invocation. The executable owns signals and exit codes.
@@ -122,8 +132,57 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.definitions(args[1:])
 	}
 
+	if !explicitServer && len(args) > 0 && args[0] == "catalog" {
+		return a.catalog(args[1:])
+	}
+
+	if !explicitServer && len(args) > 0 && args[0] == "install" {
+		selected, err := parseInstallArgs(args[1:])
+		if err != nil {
+			return err
+		}
+
+		if err := supportedOS(); err != nil {
+			return err
+		}
+
+		return a.install(ctx, selected)
+	}
+
+	if !explicitServer && len(args) > 0 && args[0] == "service" {
+		if len(args) != 2 || args[1] != "status" && args[1] != "remove" {
+			return cliFailure("invalid_arguments", "usage: alloy service status|remove [--json]")
+		}
+
+		return a.service(ctx, args[1])
+	}
+
+	globalGroup, globalServer := "", ""
+
+	var globalArgs []string
+
+	if !explicitServer && len(args) > 0 && globalServerGroup(args[0]) {
+		globalGroup = args[0]
+
+		groupArgs, selected, err := splitServerOption(args[1:])
+		if err != nil {
+			return err
+		}
+
+		normalized := append([]string{"selected", globalGroup}, groupArgs...)
+		if err := validateCommand(normalized); err != nil {
+			return err
+		}
+
+		globalArgs, globalServer = groupArgs, selected
+	}
+
 	if len(args) == 2 && args[0] == "_serve" {
 		return serve(ctx, root, args[1])
+	}
+
+	if !explicitServer && len(args) == 2 && args[0] == "_supervise" {
+		return supervise(ctx, root, args[1], out)
 	}
 
 	if err := supportedOS(); err != nil {
@@ -131,7 +190,9 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	// Validate commands before first-use side effects.
-	if !explicitServer && len(args) > 0 && args[0] == "node" {
+	if globalGroup != "" {
+		// Already validated before server selection or any first-use effects.
+	} else if !explicitServer && len(args) > 0 && args[0] == "node" {
 		if err := validateGlobalNodeArgs(args[1:]); err != nil {
 			return err
 		}
@@ -145,6 +206,17 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+
+	if globalGroup != "" {
+		name, err := a.selectAuthorServer(ctx, globalServer)
+		if err != nil {
+			return err
+		}
+
+		args = append([]string{name, globalGroup}, globalArgs...)
+		explicitServer = true
+		a.kind = commandKind(args, true)
 	}
 
 	if !explicitServer && len(args) > 0 && args[0] == "node" {
@@ -163,7 +235,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		}
 
 		if len(all) == 0 && errors.Is(initializedErr, os.ErrNotExist) {
-			if err := a.create(ctx, "", "", true); err != nil {
+			if err := a.create(ctx, createOptions{}, true); err != nil {
 				return err
 			}
 		}
@@ -176,12 +248,12 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	if args[0] == "create" {
-		path, name, err := parseCreateArgs(args[1:])
+		options, err := parseCreateArgs(args[1:])
 		if err != nil {
 			return err
 		}
 
-		if err := a.create(ctx, path, name, false); err != nil {
+		if err := a.create(ctx, options, false); err != nil {
 			return err
 		}
 
@@ -206,7 +278,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		}
 		defer operation.Unlock()
 
-		return stop(ctx, root, args[0])
+		return stopExplicitly(ctx, root, args[0])
 	}
 
 	cfg, err := readConfig(root, args[0])
@@ -279,7 +351,11 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.nodes(ctx, cfg, args[2:])
 	case "services":
 		return a.services(ctx, cfg)
-	case "resources", "providers", "http", "mcps", "harness-profiles":
+	case "resources", "providers", "http", "mcps", "harness-profiles", "auth-profiles":
+		if authorVerb(args[2:]) {
+			return a.author(ctx, cfg, args[1], args[2:])
+		}
+
 		return a.inspectResources(ctx, cfg, args[1], args[2:])
 	case "login":
 		return a.login(ctx, cfg, args[2:])
@@ -304,7 +380,7 @@ func validateCommand(args []string) error {
 	}
 
 	if args[0] == "create" {
-		_, _, err := parseCreateArgs(args[1:])
+		_, err := parseCreateArgs(args[1:])
 		return err
 	}
 
@@ -331,7 +407,12 @@ func validateCommand(args []string) error {
 		if len(args) == 3 && args[2] != "" {
 			return nil
 		}
-	case "resources", "providers", "http", "mcps", "harness-profiles":
+	case "resources", "providers", "http", "mcps", "harness-profiles", "auth-profiles":
+		if authorVerb(args[2:]) {
+			_, err := parseAuthorArgs(args[1], args[2:])
+			return err
+		}
+
 		return validateResourceArgs(args[1], args[2:])
 	case "logout":
 		if len(args) == 3 && args[2] != "" && !strings.HasPrefix(args[2], "-") {
@@ -351,6 +432,10 @@ func validateCommand(args []string) error {
 }
 
 func mutatesServer(args []string) bool {
+	if authorGroup(args[1]) && authorVerb(args[2:]) {
+		return true
+	}
+
 	switch args[1] {
 	case "start", "stop", "apply", "configure", "login", "logout":
 		return true
@@ -365,7 +450,8 @@ func (a *app) interactive() bool {
 	return !a.json && a.in != nil && term.IsTerminal(int(a.in.Fd())) && a.out == os.Stdout && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
-func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) error {
+func (a *app) create(ctx context.Context, options createOptions, onlyIfFirst bool) error {
+	path, name := options.Path, options.Name
 	base := a.root
 
 	if path != "" {
@@ -430,17 +516,9 @@ func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) e
 		return err
 	}
 
-	definition := serverdefinition.Definition{SchemaVersion: 1, Name: name, Access: serverdefinition.Access{Mode: "same_user"}, Resources: map[string]serverdefinition.Resource{}}
-
-	if a.interactive() {
-		selected, err := a.promptStarter(ctx)
-		if err != nil {
-			return err
-		}
-
-		if selected {
-			definition.Resources["openai"] = serverdefinition.Resource{Use: "alloy.openai"}
-		}
+	definition := newServerDefinition(name, options.Clean)
+	if _, err := compose(configFromDefinition(definition, "creation-validation")); err != nil {
+		return err
 	}
 
 	if err := privateDirectory(a.root); err != nil {
@@ -519,7 +597,7 @@ func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) e
 func (a *app) output(value any, text func()) error {
 	if a.json {
 		a.emitted = true
-		return json.NewEncoder(a.out).Encode(envelope{SchemaVersion: 1, Kind: a.kind, Data: safeOutput(value), Warnings: []string{}})
+		return json.NewEncoder(a.out).Encode(envelope{SchemaVersion: 1, Kind: a.kind, Data: safeOutput(value), Warnings: append([]string{}, a.warnings...)})
 	}
 
 	text()
@@ -534,11 +612,13 @@ type serverView struct {
 	AppliedRevision   string `json:"applied_revision,omitempty"`
 	Pending           bool   `json:"pending"`
 	DefinitionInvalid bool   `json:"definition_invalid"`
+	ExplicitlyStopped bool   `json:"explicitly_stopped"`
 }
 
 func (a *app) view(ctx context.Context, name string) serverView {
 	dir, _ := localstate.Directory(a.root, name)
 	view := serverView{Name: name, Directory: dir}
+	view.ExplicitlyStopped, _ = explicitlyStopped(a.root, name)
 
 	var running serverView
 	if control(ctx, a.root, name, "GET", "/status", &running) == nil {
@@ -584,6 +664,8 @@ func (a *app) list(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	a.warnings = loginWarnings(views)
 
 	return a.output(views, func() { fmt.Fprint(a.out, renderOverview(views, a.details)) })
 }

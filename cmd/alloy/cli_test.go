@@ -307,7 +307,7 @@ func TestAPIKeyLoginLogoutAndNoSecretOutput(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	keyring.MockInit()
 	t.Cleanup(keyring.MockInit)
-	command(t, "create", "--name", "teralith")
+	command(t, "create", "--clean", "--name", "teralith")
 	configureTestResources(t, root, "teralith", map[string]serverdefinition.Resource{"gemini": keyResource("google")})
 	command(t, "teralith", "stop")
 	keyPath := filepath.Join(t.TempDir(), "api-key")

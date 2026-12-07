@@ -21,10 +21,12 @@ type resourceView struct {
 }
 
 type resourceGroups struct {
-	Providers       []resourceView `json:"providers"`
-	HTTP            []resourceView `json:"http"`
-	MCPs            []resourceView `json:"mcps"`
-	HarnessProfiles []resourceView `json:"harness_profiles"`
+	Providers       []resourceView   `json:"providers"`
+	HTTP            []resourceView   `json:"http"`
+	MCPs            []resourceView   `json:"mcps"`
+	HarnessProfiles []resourceView   `json:"harness_profiles"`
+	AuthProfiles    []resourceView   `json:"auth_profiles"`
+	Supported       []capabilityView `json:"supported"`
 }
 
 type serverOverview struct {
@@ -38,15 +40,15 @@ func validateResourceArgs(group string, args []string) error {
 		return nil
 	}
 
-	if group != "resources" && len(args) == 2 && args[0] == "inspect" && args[1] != "" {
+	if len(args) == 2 && args[0] == "inspect" && args[1] != "" {
 		return nil
 	}
 
-	return errors.New("usage: alloy <server> resources | providers|http|mcps|harness-profiles [list|inspect <name>] [--details] [--json]")
+	return errors.New("usage: alloy <server> resources|providers|http|mcps|harness-profiles|auth-profiles [list|inspect <name>] [--details] [--json]")
 }
 
 func resourceCatalog(cfg config, details bool) resourceGroups {
-	groups := resourceGroups{Providers: []resourceView{}, HTTP: []resourceView{}, MCPs: []resourceView{}, HarnessProfiles: []resourceView{}}
+	groups := resourceGroups{Providers: []resourceView{}, HTTP: []resourceView{}, MCPs: []resourceView{}, HarnessProfiles: []resourceView{}, AuthProfiles: []resourceView{}, Supported: supportedCapabilities(&cfg)}
 
 	definition, err := cfg.Definition.Resolve()
 	if err != nil {
@@ -73,7 +75,7 @@ func resourceCatalog(cfg config, details bool) resourceGroups {
 				method = auth.Mode
 			}
 
-			v.Details = map[string]any{"integration": resource.Adapter, "endpoint": resource.Endpoint, "authentication_method": method, "credentials_inspected": false, "upstream_tested": false}
+			v.Details = map[string]any{"integration": resource.Adapter, "endpoint": resource.Endpoint, "authentication_method": method, "auth_availability_checked": false, "upstream_tested": false}
 			if resource.Kind == "mcp" {
 				v.Details["transport"] = "Streamable HTTP"
 				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 300, "max_concurrent_requests": 64, "max_sessions": 1024, "session_ttl_seconds": 1800}
@@ -144,6 +146,17 @@ func resourceCatalog(cfg config, details bool) resourceGroups {
 		groups.HarnessProfiles = append(groups.HarnessProfiles, v)
 	}
 
+	for _, name := range sortedKeys(definition.Auth) {
+		auth := definition.Auth[name]
+
+		view := resourceView{Name: name, Category: "auth_profiles", Auth: "unbound"}
+		if details {
+			view.Details = map[string]any{"driver": auth.Driver, "source": auth.Source, "shared_setup": true, "grants_access": false}
+		}
+
+		groups.AuthProfiles = append(groups.AuthProfiles, view)
+	}
+
 	for _, entries := range [][]resourceView{groups.Providers, groups.HTTP, groups.MCPs, groups.HarnessProfiles} {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	}
@@ -155,7 +168,9 @@ func (a *app) inspectResources(ctx context.Context, cfg config, group string, ar
 	details := a.details || len(args) > 0 && args[0] == "inspect"
 
 	groups := resourceCatalog(cfg, details)
-	if group == "resources" {
+	a.annotateAuth(ctx, cfg, &groups)
+
+	if group == "resources" && (len(args) == 0 || args[0] != "inspect") {
 		return a.output(groups, func() {
 			if !details {
 				fmt.Fprint(a.out, renderResources(groups, false, ""))
@@ -165,13 +180,15 @@ func (a *app) inspectResources(ctx context.Context, cfg config, group string, ar
 			for _, g := range []struct {
 				name    string
 				entries []resourceView
-			}{{"Providers", groups.Providers}, {"HTTP connections", groups.HTTP}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
+			}{{"Providers", groups.Providers}, {"HTTP connections", groups.HTTP}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}, {"Auth profiles", groups.AuthProfiles}} {
 				fmt.Fprintf(a.out, "%s  %d configured\n", g.name, len(g.entries))
 
 				for _, entry := range g.entries {
 					fmt.Fprint(a.out, renderResource(entry, true, "  "))
 				}
 			}
+
+			fmt.Fprint(a.out, renderSupported(groups.Supported, true, ""))
 		})
 	}
 
@@ -186,6 +203,14 @@ func (a *app) inspectResources(ctx context.Context, cfg config, group string, ar
 
 	if group == "harness-profiles" {
 		entries = groups.HarnessProfiles
+	}
+
+	if group == "auth-profiles" {
+		entries = groups.AuthProfiles
+	}
+
+	if group == "resources" {
+		entries = append(append(append([]resourceView{}, groups.Providers...), groups.HTTP...), groups.MCPs...)
 	}
 
 	if len(args) > 0 && args[0] == "inspect" {
@@ -236,7 +261,9 @@ func (a *app) overview(ctx context.Context, server string) ([]serverOverview, er
 			return nil, err
 		}
 
-		result = append(result, serverOverview{serverView: a.view(ctx, cfg.Name), Resources: resourceCatalog(cfg, false), Nodes: nodes})
+		groups := resourceCatalog(cfg, false)
+		a.annotateAuth(ctx, cfg, &groups)
+		result = append(result, serverOverview{serverView: a.view(ctx, cfg.Name), Resources: groups, Nodes: nodes})
 	}
 
 	return result, nil
@@ -251,6 +278,8 @@ func (a *app) inspectServer(ctx context.Context, cfg config) error {
 	if len(views) == 0 {
 		return cliFailure("server_not_found", "server is no longer configured")
 	}
+
+	a.warnings = loginWarnings(views)
 
 	return a.output(views[0], func() { fmt.Fprint(a.out, renderOverview(views, a.details)) })
 }
@@ -316,6 +345,10 @@ func renderOverview(views []serverOverview, details bool) string {
 		}
 	}
 
+	for _, warning := range loginWarnings(views) {
+		fmt.Fprintf(&b, "\n%s\n", safeText(warning))
+	}
+
 	return b.String()
 }
 
@@ -324,14 +357,34 @@ func renderResources(groups resourceGroups, details bool, indent string) string 
 	for _, group := range []struct {
 		name    string
 		entries []resourceView
-	}{{"Providers", groups.Providers}, {"HTTP connections", groups.HTTP}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
+	}{{"Providers", groups.Providers}, {"HTTP connections", groups.HTTP}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}, {"Auth profiles", groups.AuthProfiles}} {
 		fmt.Fprintf(&b, "%s%s  %d configured\n", indent, group.name, len(group.entries))
 
 		if details {
 			for _, v := range group.entries {
 				// Server-level details expand names, not every profile's options.
-				fmt.Fprintf(&b, "%s  %s\n", indent, safeText(v.Name))
+				fmt.Fprintf(&b, "%s  %s  %s\n", indent, safeText(v.Name), safeText(v.Auth))
 			}
+		}
+	}
+
+	b.WriteString(renderSupported(groups.Supported, details, indent))
+
+	return b.String()
+}
+
+func renderSupported(entries []capabilityView, details bool, indent string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%sSupported integrations  %d (not automatically configured or authenticated)\n", indent, len(entries))
+
+	if details {
+		for _, entry := range entries {
+			state := "not configured"
+			if entry.Configured != nil && *entry.Configured {
+				state = "configured"
+			}
+
+			fmt.Fprintf(&b, "%s  %s  %s\n", indent, entry.ID, state)
 		}
 	}
 
