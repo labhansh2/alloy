@@ -1,61 +1,45 @@
 # Nodes
 
-## SDK and broader design
+A node is **any program participating in the Alloy intelligent system**: a script, an existing application, a watcher, code using a model, or pure code. It can connect only when it needs a capability or event exchange. It does not need to adopt an Alloy-owned main loop, handler framework, manifest, or persistent session. Future YAML-defined agent calls provide another convenient form.
 
-A node is **an ordinary, reusable, connectable program**. A registered set of handlers with an optional lifecycle is a useful authoring style, not the definition of every node. Preserve the plain-function examples below while leaving exact APIs, required metadata, and execution modes open.
+Communicating nodes are central to the product: independently useful programs build on one another's work while the server supplies shared capabilities and coordination. Direct calls obtain capability results; events announce facts or coordinate asynchronous work; progress/output streams observe runs without automatically becoming durable workflow history.
 
-**Status: standalone Go nodes have connection settings, optional handshake sessions, and durable event delivery.** Existing applications, watchers, connectors, agents, and future user-built frontends should be able to participate without turning every internal function into an Alloy handler. The [vision](vision.md) takes precedence where earlier sketches prescribe a mandatory manifest, runner, or SDK-owned main loop.
+## Current support and future direction
 
-See the [current SDK specification](sdk.md) for consolidated implemented contracts, limits, and native-client compatibility. Future enrollment/helper proposals do not change the current loopback-only transport.
+- **Implemented:** Go connection settings, native provider/MCP access, harness profile resolution, durable events, and optional handshake sessions. The CLI manages local projects and explicit foreground execution.
+- **Experimental:** the TypeScript node client supports connections, profiles, and events without a handshake API or CLI-binding reader.
+- **Proposed:** Python support, richer optional YAML, YAML agent-call execution, remote sessions/hosts, and multi-instance work sharing/sharding. The SDK API still needs ergonomic refinement.
 
-## Implemented first slice: standalone Go node
+The [API reference](sdk-reference/node.md) covers exact node contracts and limits; the [SDK guide](sdk.md) introduces programming concepts. Today's node transport is local: literal loopback HTTP addresses with an explicit port, plus the exact `host.docker.internal` container exception. Distributed execution remains an [architectural direction](architecture.md#distribution-and-open-decisions), not a consequence of declaring a node.
+
+## Connect from an existing program
+
+Construct a Go node wherever the application needs Alloy:
 
 ```go
 import "alloy/node"
 
 n, err := node.New(node.Config{
-    Name:      "deployment-watcher",
-    ServerURL: "http://127.0.0.1:8080", // Use the running server's address.
-    // ClientToken: protectedAlloyToken, // Optional for handshake; required for authorized resources and events.
+    Name:        "deployment-watcher",
+    ServerURL:   "http://127.0.0.1:8080", // Use the running server's address.
+    ClientToken: protectedAlloyToken,
 })
 if err != nil {
     return err
 }
-
-return n.Run(ctx)
 ```
 
-`New` validates configuration without connecting or installing anything. `Run(ctx)` makes an outbound connection, completes a versioned handshake, and waits until cancellation or disconnection. Canceling the caller's context stops normally; connection/handshake failures and server disconnection return errors. Each instance runs once, with no automatic reconnect. `Ready()` closes after a successful handshake, remains closed after disconnection, and never closes on startup failure; callers waiting on it must also observe the run result or their context.
+`New` validates configuration without connecting, installing anything, or starting a background loop. Provider, MCP, profile, and event operations use authenticated HTTP independently of `n.Run`. The application owns its requests, subscriptions, cancellation, and cleanup.
 
-The current session transport is an internal WebSocket connection, not part of the public authoring API. Nodes do not open a listening port. This slice supports HTTP URLs with a literal loopback IP and explicit port, plus the exact `host.docker.internal` alias for containers reaching their host's loopback server. Other remote hosts are rejected; redirects, proxies from environment configuration, and browser-origin sessions are unsupported. An optional `ClientToken` authenticates the connection; without it, the session is anonymous and handshake-only. A supplied name is descriptive metadata, not identity. Handshake success does not prove server identity or grant provider access. The handshake does not carry events; the event SDK uses separate HTTP requests.
-
-## CLI-managed local projects
-
-### Same-user server access
-
-Local programs can connect to a CLI-managed server without manual client registration using `node.New(node.Config{Name: "worker", ServerName: "teralith"})`. This reads the same user's private runtime binding; do not also set `ServerURL` or `ClientToken`. Such nodes have full access to that server's configured resources and event subjects. Use distinct stable node names for independent event inboxes. Existing node instances must be recreated after a server restart. Explicit scoped bindings remain the SDK default. See [CLI authority and lifecycle](cli.md#same-user-authority-and-local-nodes).
-
-### Project metadata and registration
-
-Use `alloy node create [path]` to scaffold a project without a server. With no path it suggests a metal name and creates `<ALLOY_HOME>/nodes/<name>`; custom names are equally supported. The private local project index makes unattached projects visible in `alloy node list` without filesystem scanning. Explicit server registration is `alloy <server> node add <path>`; one project can register with several servers.
-
-Project-local `node.yaml` contains `name` and optional `run.command` launch arguments; `node.LoadDefinition(path)` validates it without connecting or executing code. Definitions contain no server or credentials. `alloy node run <name|path>` selects a unique project binding or, for an unattached project, the sole configured server **without registering**. Ambiguity requires selection or `--server`. The selected binding is supplied in `ALLOY_SERVER_NAME`; generated programs also accept `-server` and have no fixed server default. This CLI selection does not add implicit server discovery to `node.New` outside the CLI.
-
-Registration records metadata, not grants or process ownership. Global `node list` shows attachments and each running instance's selected server. Server-local views separately show definitions, tracked CLI-run processes, and observed same-name handshakes. An event/provider consumer can show a running process without calling `Node.Run`; a missing session does not mean "offline." Process tracking proves neither SDK connectivity nor upstream readiness. `node remove <name>` leaves source and processes untouched, and its local project entry remains discoverable. Ordinary SDK applications remain free to omit manifests. See [node project commands and YAML schema](cli.md#local-node-projects-and-yaml-definitions) and [foreground execution](cli.md#foreground-node-execution).
-
-### Use a registered MCP connection
-
-With an explicit `server.Client.MCP` grant, `n.MCP(ctx, "notes-work")` checks access independently of `n.Run` and returns `connection.URL()`, `Token()`, and `HTTPClient()` for an ordinary MCP Streamable HTTP client. Use native tools, resources, prompts, and supported protocol features directly; there is no Alloy tool-call API. The token retains the client's grants and is not the upstream credential. Every new HTTP exchange checks expiry/revocation, including those in an existing MCP session. Access approval does not assert upstream readiness.
-
-Existing harnesses and agent UIs can use the gateway URL and Alloy bearer token through their own configuration without an Alloy node session. Browser-origin and OAuth-only onboarding, stdio bridging, and legacy HTTP+SSE are not implemented. See [native usage](../mcp/README.md) and [transport, session, and limit contracts](sdk.md#native-mcp-connection-gateway).
+Today, self-managed programs supply explicit connection settings and an operator-provisioned Alloy credential, or use the Go same-user CLI binding described below. A display name is metadata, not authenticated identity. The Alloy credential is not an upstream provider key; the server checks its grants separately for each capability/event operation. The future connection and enrollment experience remains open.
 
 ### Use a registered provider
 
-With a server-approved `ClientToken`, `n.Provider(ctx, "openai")` checks access and returns native client settings: `connection.BaseURL()` and `connection.Token()`. Feed these into a compatible native SDK or HTTP client; the upstream key stays on the server. This access check is a separate authenticated HTTP request and does not require `Run`. Every subsequent gateway request rechecks authorization, so a previously obtained connection does not bypass revocation. The settings retain the client's existing grants, rather than minting a narrower token.
+`n.Provider(ctx, "openai")` resolves native `BaseURL()` and `Token()` settings after checking access. The helper `openai.Client(connection)` from `alloy/provider/openai` configures the native OpenAI SDK. A one-shot inference call needs neither `n.Run` nor lifecycle goroutines.
 
-For OpenAI, `client := openai.Client(connection)` from `alloy/provider/openai` returns the native SDK configured with the Alloy connection. A one-shot request needs neither `n.Run` nor lifecycle/transport goroutines. See [provider setup and login](server.md#openai-login-and-the-minimal-example). The connection itself has no background lifecycle; callers own native requests, streams, and cleanup. Anonymous nodes cannot obtain provider access. Browser/OAuth login happens only on the server; upstream credentials never need to be copied to the node.
+Requests still pass through Alloy, which applies upstream authentication and rechecks authorization. Connection settings retain the client's existing Alloy grants, rather than minting narrower authority. Upstream credentials stay server-side; native requests, streams, and cleanup remain application-owned. Provider compatibility does not imply Codex compatibility or permission to execute shell tools. See [provider setup](server.md#openai-login-and-the-minimal-example) and [harness composition](server.md#harness-options-compose-approved-capabilities).
 
-Run the examples in separate terminals:
+Run the minimal examples in separate terminals:
 
 ```sh
 go run ./examples/alpha/server
@@ -63,25 +47,21 @@ go run ./examples/alpha/server
 go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
 ```
 
-The alpha server registers OpenAI, so complete its login setup first. Both alpha examples read `ALLOY_CLIENT_TOKEN` from their environment; use their `.env.example` templates to configure the same protected random token on each side. The alpha node makes one inference call and exits; the long-lived session API above remains available to other programs. A bare `server.New()` in other programs still needs no provider or account.
+Both examples read `ALLOY_CLIENT_TOKEN`; use their `.env.example` templates to configure the same protected random token. Complete the alpha server's OpenAI login first. The node makes one inference call and exits.
 
-Provider access is native-compatible access **through the server**, not a direct connection to the upstream. Request/response content traverses the gateway. A native inference SDK helper does not establish Codex SDK compatibility or authorize local shell/filesystem tools; see [current harness limitations](sdk.md#harness-configuration-and-support-proposal).
+### Use a registered MCP connection
 
-### Future richer declarations
+`n.MCP(ctx, "notes-work")` returns `URL()`, `Token()`, and `HTTPClient()` for an ordinary MCP Streamable HTTP client. Use native tools, resources, and prompts directly; there is no Alloy tool-call API. Every new HTTP exchange checks grants and expiry/revocation, including exchanges in an existing MCP session. Resolving a connection does not assert upstream readiness.
 
-The SDK node is the running participant. Today's optional `node.yaml` contains its name and optional launch arguments, not server bindings or permission grants. A future declaration could supply requested capabilities or subscriptions. Code supplies behavior and handlers; declarations request access, while server policy grants it. How richer declarations interact with code and server policy remains open. **The current SDK does not require YAML.**
+Existing harnesses can use supported gateway settings without a node handshake. Browser-origin/OAuth-only onboarding, stdio bridging, and legacy HTTP+SSE are not implemented. See [native MCP usage](../mcp/README.md) and the [gateway behavior](server.md#native-mcp-connection-gateway).
 
-### Dependencies and execution ownership
-
-For now, users prepare dependencies and launch each node with their normal tools: Go modules/builds, npm or pnpm, uv or a manually managed virtual environment, as appropriate. Go and the experimental [TypeScript HTTP node client](../sdk/typescript/README.md) exist today; richer cross-language declarations below remain proposals. Alloy supplies connectivity, not implicit package installation, shared virtual environments, or inherited server credentials. Node and server placement on the same machine does not change that boundary. Deliberately embedded Go nodes would instead share the server's build dependencies and privileges.
-
-The CLI can explicitly launch a declared command in the foreground. Environment preparation and supervision remain future work, not requirements for a self-managed node. Registration never installs or executes projects.
+Harness profiles similarly supply composition/settings, not execution: `n.HarnessProfile(ctx, name)` resolves a recipe and checks its dependencies without launching a harness. See [harness profiles](sdk.md#harness-profiles).
 
 ## Publish and subscribe to events
 
-Events let independently running nodes communicate through Alloy. A watcher can publish a request, a plain Go worker can act on it, and another node can subscribe to the result. The node makes outbound requests to Alloy; it does not need a listening port.
+A watcher can publish a request, a worker can act on it, and another node can subscribe to the result. Nodes make outbound requests to Alloy; they do not need listening ports or handshake sessions for event delivery.
 
-With publish permission for `dreamer.requested.v1`, a watcher can send:
+With the appropriate publish grant:
 
 ```go
 id, err := watcher.Publish(ctx, "dreamer.requested.v1", map[string]string{
@@ -89,7 +69,7 @@ id, err := watcher.Publish(ctx, "dreamer.requested.v1", map[string]string{
 })
 ```
 
-In the worker application, the authenticated node subscribes to requests and can publish results if granted that subject:
+The worker creates a subscription and runs its handler in its own process:
 
 ```go
 sub, err := dreamer.Subscribe(ctx, "worker", "dreamer.requested.v1")
@@ -98,7 +78,7 @@ if err != nil {
 }
 
 return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
-    // Use event.Payload, and use event.ID to deduplicate side effects.
+    // Validate event.Payload and deduplicate side effects using event.ID.
     _, err := dreamer.Publish(ctx, "dreamer.completed.v1", map[string]string{
         "request": event.ID,
     })
@@ -106,214 +86,177 @@ return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
 })
 ```
 
-Start the subscription once before publishing requests that must reach it. Alloy retains subsequent requests while the worker is offline and acknowledges only after the worker reports success. A node that's part of another application keeps that application's lifecycle. Payloads use JSON; use a shared Go type or a documented payload contract and a versioned subject. Neither node needs the handshake-only `n.Run`.
+Create the subscription before publishing work that must wait while the consumer is offline. New subscriptions do not backfill history. The server durably stores matching deliveries, leases them to consumers, and acknowledges handler success. Delivery is at least once: handlers must tolerate duplicates, and publishing a follow-up and acknowledging its input are separate operations. JSON payload contracts and application validation remain the program's responsibility.
 
-See [SDK delivery semantics and grants](sdk.md#durable-events-between-go-nodes) and the [runnable alpha example](../examples/alpha/events.md#run-the-durable-event-demo). TypeScript nodes use `publish`, `subscribe` and `subscription.run`; an explicit handler `context.publish` carries lineage to follow-ups. Their runtime-neutral core requires a trusted fetch transport and does not start a handshake session or read CLI-managed bindings. See the [TypeScript usage and transport boundaries](../sdk/typescript/README.md).
+Different subscriptions receive their own copies. Future multi-instance communication needs explicit work sharing/sharding; today's lease-based delivery is not keyed partitioning or an ordering guarantee. See the [messaging direction](architecture.md#proposed-messaging-contract), [delivery reference](sdk-reference/node.md#durable-events), and [runnable event example](../examples/alpha/events.md#run-the-durable-event-demo).
+
+### Event delivery flow
+
+The application owns handler execution; Alloy owns durable acceptance and delivery state. Create the subscription before publishing work that must wait while a consumer is offline:
+
+```mermaid
+sequenceDiagram
+    participant P as Producer program
+    participant A as Alloy server / event store
+    participant W as Consumer program
+    W->>A: Create / reopen named subscription
+    P->>A: Publish on authorized subject
+    Note over A: Commit event and matching deliveries atomically
+    A-->>P: Accepted event ID
+    Note over A: Delivery waits even while consumer is offline
+    W->>A: Poll for delivery
+    A-->>W: Event with bounded lease
+    Note over W: Validate payload and run application handler
+    opt Publish a follow-up
+        W->>A: Publish result with lineage
+        A-->>W: Accepted result ID
+    end
+    W->>A: Acknowledge success / report failure / release
+    Note over A,W: Lost acknowledgments or expired leases can redeliver
+```
+
+Polling does not start a node process or require `Node.Run`. Handlers run serially within a subscription object and should honor their cancellation/deadline; the SDK cannot forcibly stop code that ignores it. Keep subscription names stable when reopening an inbox. The publish receipt is not a completion result, and follow-up publication is not part of the input acknowledgment transaction. See [exact API, lease, and retry behavior](sdk-reference/node.md#durable-events) and [server storage](server.md#event-coordination-and-storage).
+
+### TypeScript usage
+
+The experimental TypeScript API follows the same connection/event model. This excerpt assumes an existing application supplies protected settings and a trusted transport; `signal` belongs to that application's lifecycle:
+
+```ts
+import { AlloyNode } from "@alloy/sdk";
+
+const node = new AlloyNode({
+  name: "research-worker",
+  serverURL,
+  clientToken: protectedAlloyToken,
+  fetch: trustedFetch,
+});
+
+const inbox = await node.subscribe("research", "research.requested.v1", {
+  signal,
+});
+await inbox.run(
+  async (event, context) => {
+    // Validate event.payload and perform the application's work.
+    await context.publish("research.completed.v1", { request: event.id });
+  },
+  { signal },
+);
+```
+
+`context.publish` carries lineage to follow-ups. The core performs no implicit filesystem/environment discovery and has no CLI-binding reader. The package is unpublished; the local package identifier is not an npm availability claim. See [TypeScript setup and transport requirements](../sdk/typescript/README.md).
+
+### Future Python sketch
+
+**Illustrative only: there is no Python SDK today, and these names/signatures are not a settled API.** A small async client should fit into an existing application's lifecycle rather than require a new application framework:
+
+```python
+# Proposed API, not runnable with the current repository.
+async def receive_work(alloy_node):
+    inbox = await alloy_node.subscribe("research", "research.requested.v1")
+
+    async def handle(event, context):
+        # Validate the payload and perform ordinary Python work.
+        await context.publish("research.completed.v1", {"request": event.id})
+
+    await inbox.run(handle)
+```
+
+Optional wrappers/decorators could simplify registration later. Go, TypeScript, Python, and other clients should share delivery semantics without forcing identical language APIs or classes.
+
+## Lifecycle and execution ownership
+
+Programs may own their lifecycle or let the Alloy CLI manage execution, like other executables. Neither choice changes what counts as a node. Existing applications can start subscriptions alongside their other work and stop them through normal cancellation.
+
+Today the CLI supports explicit foreground launch and process tracking. Automatic activation, background supervision, and restart policies remain future work, not requirements for self-managed programs. Users prepare dependencies using normal Go, JavaScript, Python, or other language tooling; registration never installs dependencies or executes source. Embedded Go code shares its host application's build and privileges, not an isolation boundary.
+
+A durable subscription can accumulate deliveries while its consumer is offline, but queued work does not launch a process. The application or operator must start the consumer. Independently hosted applications retain their own deployment, runtime dependencies, and supervision; a server connection does not prepare that environment or relocate its files.
+
+### Implemented first slice: standalone Go node
+
+The Go SDK also offers an **optional handshake-only session**:
+
+```go
+return n.Run(ctx)
+```
+
+`Run` connects over an internal WebSocket and waits for cancellation/disconnection. Each node instance runs once, with no automatic reconnect. Caller cancellation stops normally; connection/handshake failures and server disconnection return errors. `Ready()` closes after a successful handshake, stays closed after disconnection, and does not close on startup failure; waiters must also observe the run result or context.
+
+The session carries neither events nor resource operations. Without `ClientToken` it is anonymous and handshake-only; handshake success grants no capability access and does not prove server identity. Redirects, environment proxies, and browser-origin sessions are unsupported. This API is not a mandatory main loop for every node.
+
+## CLI-managed local projects
+
+### Same-user server access
+
+Go programs can use `node.New(node.Config{Name: "worker", ServerName: "teralith"})` to read the same user's private CLI runtime binding; do not also supply `ServerURL` or `ClientToken`. This grants full access to that CLI server's configured resources and event subjects. Existing node objects must be recreated after a server restart. Explicit scoped bindings remain the SDK default. See [CLI authority](cli.md#same-user-authority-and-local-nodes).
+
+### Project metadata and registration
+
+`alloy node create [path]` scaffolds a project without a server binding. With no path it suggests a name under `<ALLOY_HOME>/nodes/<name>`; custom names are supported. `alloy <server> node add <path>` records an explicit attachment, and one project may attach to several servers. The private project index makes unattached projects discoverable without scanning filesystems.
+
+Today's optional `node.yaml` contains only a name and launch arguments:
+
+```yaml
+name: research-worker
+run:
+  command: [python, main.py]
+```
+
+This launches an ordinary Python program; it does not imply an implemented Python Alloy SDK. `node.LoadDefinition(path)` validates metadata without connecting or executing code. The current schema contains no server or credentials.
+
+`alloy node run <name|path>` selects a unique project binding or the sole configured server for an unattached project, without registering it. Ambiguity requires selection or `--server`. The CLI supplies `ALLOY_SERVER_NAME`; generated Go programs also accept `-server`. This does not add automatic discovery to SDK programs launched elsewhere.
+
+Registration records metadata, not grants or process ownership. Inspection distinguishes definitions, tracked processes, and observed handshake sessions: a process can use capabilities/events without a session, and process tracking proves neither connectivity nor upstream readiness. Removing registration leaves source and processes untouched. See [project commands](cli.md#local-node-projects-and-yaml-definitions) and [foreground execution](cli.md#foreground-node-execution).
+
+## Proposed optional node declarations
+
+A simple script or existing project should also be able to describe what it needs in optional YAML, without moving its implementation or lifecycle into that file. For example, **this richer schema is illustrative and not accepted today**:
+
+```yaml
+name: research-worker
+run:
+  command: [python, main.py]
+needs:
+  providers: [openai]
+  mcp: [notes-work]
+events:
+  subscribe: [research.requested.v1]
+  publish: [research.completed.v1]
+```
+
+Declarations describe requests; server policy grants access. YAML alone must not grant permissions, start the program, or retroactively queue events. Ordinary SDK programs remain free to omit it.
+
+### Connection and identity questions
+
+These remain open for the future declaration/SDK design, rather than extending today's CLI binding rules by assumption:
+
+- Whether a server URL belongs in YAML, a separate local binding, environment/options, or another connection mechanism; precedence and portability need design.
+- How a self-managed program selects and authenticates to a server, obtains its Alloy identity, and reconnects without depending on CLI-owned startup.
+- How reusable node definitions relate to installations, running instances, and durable inbox ownership, especially when several instances share work.
+- How YAML requirements and code configuration compose without duplicate or conflicting declarations. Secret values must remain outside portable YAML.
+
+### Proposed YAML agent-call nodes
+
+An additional future form is a standalone agent call using a harness profile, without handwritten launcher code:
+
+```yaml
+name: research
+agent:
+  profile: research-default
+  prompt: Summarize the supplied research question.
+```
+
+Exact keys and input binding remain proposed. An explicit model overrides the profile's model default; omitting it uses that default. Behavior when neither supplies a model remains open. This form is not supported by today's loader/CLI, and resolving a profile does not launch a harness.
+
+Use progressive disclosure: start with a profile and task, then expose model overrides, skills, sessions, and native harness options as needed. Local or remote execution needs explicit placement; a profile reference does not relocate work or make the caller's files available remotely. See [callable agents](server.md#callable-agent-execution).
+
+## SDK ergonomics still to refine
+
+The implemented API is a working foundation, not a finished authoring experience. Refine connection setup, identity/binding, cancellation, subscription ownership, and optional function wrappers against both small scripts and existing applications. Preserve native resource clients and shared event semantics while keeping each language idiomatic.
 
 ### Proposed `Send` and `OnReceive`
 
-One possible authoring API is `n.Send(ctx, subject, payload)` and `n.OnReceive(ctx, name, subject, handler)`. `Send` addresses a subject, which can have zero or more recipients. `OnReceive` could create or reopen a named durable inbox and run its handler in one call. Keep separate registration available for apps that want to establish durable receipt before the handler starts. These names and the combined operation are proposals; the current methods are `Publish`, `Subscribe`, and `Subscription.Run`.
-
-Separate three concerns: what the node's code does, which subjects the server authorizes, and which durable inboxes have been created. The current SDK does not require a manifest or separate declaration of publishing intent. A future YAML file can describe requested event directions, subject versions, and subscription names, but it does not grant access or retroactively queue old events. See [proposed schema discovery](architecture.md#proposed-event-schemas-and-streams) for how independently written nodes could learn a payload contract.
+These are possible convenience names, not a decided rename: `Send` could publish to a subject, and `OnReceive` could open a durable inbox and run a handler. Keep separate subscription creation available so durable receipt can be established before a consumer runs. Current Go APIs remain `Publish`, `Subscribe`, and `Subscription.Run`; Python/wrapper sketches are not commitments to matching signatures.
 
 ### Proposed agent-invoked event tools
 
-The current node application—not the model—subscribes, invokes its handler, and publishes follow-up events. A future harness integration could expose authorized event publish/receive operations as tools for an agent to invoke, with Alloy still enforcing subject grants and maintaining event lineage. This is a design direction only; tool shape, durable inbox ownership, acknowledgment semantics, and agent policy are open.
-
-## Longer-term authoring patterns
-
-For a standalone handler-based node, one possible design is:
-
-- The user writes ordinary functions and registers them with the Alloy SDK.
-- A small `main` entry point starts the node runtime.
-- The running node connects to the server through the Alloy protocol; the server does **not** instantiate a Python class or TypeScript object directly.
-- A future in-process adapter for trusted Go code can use the same contract as a standalone SDK node.
-
-This gives each language an idiomatic API without making Alloy’s architecture depend on one language’s object model.
-
-### What a node looks like
-
-A node should be a small project rather than necessarily a single file:
-
-```text
-my-node/
-├── alloy.node.yaml
-├── main.py               # Or main.go / src/index.ts
-├── ...                   # Normal project files
-└── dependency lockfile
-```
-
-This `alloy.node.yaml` example is a candidate future schema, distinct from the implemented `node.yaml` name-and-command file described above. In this candidate layout, the manifest tells Alloy **how to start the node and what it requests**. The code tells the SDK **what to do**. Whether richer metadata must be a manifest, can be declared in code, or is needed for independently managed applications remains open. Metadata requests access; it never grants it.
-
-```yaml
-apiVersion: alloy.dev/v1alpha1
-kind: Node
-name: deployment-watcher
-runtime: python
-entrypoint: main.py
-
-subscriptions:
-  - deployment.requested.v1
-
-publishes:
-  - deployment.completed.v1
-
-resources:
-  - name: github
-    operations: [deployment.read]
-```
-
-The manifest should not contain server credentials or hard-code a server. A node can be registered with different servers, subject to each server’s approval.
-
-Built-in trigger declarations could cover webhooks, schedules, tickers, and polling, building on the legacy direction. For example, a webhook declaration could request a logical route and reference protected service credentials; secrets must not be embedded in YAML. Route approval, signature verification, dispatch behavior, and exact trigger schemas remain future design work.
-
-### Earlier Go authoring sketch
-
-The current [Go event API](#publish-and-subscribe-to-events) already supports plain functions and a standalone `main` package. This earlier sketch keeps a possible lifecycle/registration style for comparison; the proposed `Send` and `OnReceive` convenience API above is a separate direction.
-
-```go
-package main
-
-import (
-    "context"
-
-    "example.com/alloy/sdk"
-)
-
-type DeploymentRequested struct {
-    ID string `json:"id"`
-}
-
-func main() {
-    node := alloy.NewNode("deployment-watcher")
-
-    alloy.On(node, "deployment.requested.v1",
-        func(ctx context.Context, job alloy.Job[DeploymentRequested]) error {
-            // Perform work using approved resources.
-
-            return node.Publish(ctx, "deployment.completed.v1", map[string]any{
-                "id": job.Data.ID,
-            })
-        },
-    )
-
-    node.Run() // Connects, receives work, handles shutdown.
-}
-```
-
-The exact Go API needs prototyping, especially around typed handlers and resource access. The important point is that users can write a plain function; they don’t need to implement a large interface.
-
-For embedding, expose a constructor that registers the same handlers:
-
-```go
-func Register(node *alloy.Node) {
-    alloy.On(node, "deployment.requested.v1", handleDeployment)
-}
-```
-
-A Go server that imports this package could then call `Register`. This only works when the node is compiled into the server; it is **not** a way to dynamically load arbitrary Go source. It also runs with the server process’s privileges.
-
-### Python
-
-Use functions and an optional decorator, with a conventional entry point:
-
-```python
-from alloy import Node, Context, Job
-
-node = Node("deployment-watcher")
-
-
-@node.on("deployment.requested.v1")
-async def handle_deployment(ctx: Context, job: Job):
-    await ctx.publish(
-        "deployment.completed.v1",
-        {"id": job.data["id"]},
-    )
-
-
-if __name__ == "__main__":
-    node.run()
-```
-
-In the future managed-execution mode, Alloy would run the project’s entry point as a separate process. Self-managed users run it themselves. Users can organize implementation into classes if they want, but Alloy shouldn’t require a class for a simple handler.
-
-### TypeScript
-
-Use function registration and an explicit `run` call:
-
-```ts
-import { Node } from "@alloy/sdk";
-
-const node = new Node("deployment-watcher");
-
-node.on("deployment.requested.v1", async (ctx, job) => {
-  await ctx.publish("deployment.completed.v1", {
-    id: job.data.id,
-  });
-});
-
-await node.run();
-```
-
-In the future managed-execution mode, Alloy would run the compiled JavaScript entry point in its own process; self-managed applications retain their own launch/lifecycle. The project can use classes internally without making classes part of the required Alloy contract.
-
-### Why not have the server instantiate a class?
-
-It sounds convenient, but it creates different problems for every language:
-
-- A Go server cannot directly instantiate Python or TypeScript classes in the way it instantiates Go types.
-- Embedding multiple language interpreters complicates dependencies, failures, upgrades, memory use and portability.
-- A broken node could affect the server process; remote nodes couldn’t use the same mechanism anyway.
-- Dynamic Go plugins have significant portability and compatibility limitations.
-
-A **process + protocol** boundary works locally and remotely and gives the server a consistent way to supervise, reconnect and communicate. The tradeoff is process and serialization overhead—so the optional embedded Go path is useful when that overhead matters and the code is trusted.
-
-### What should the node “endpoint” actually be?
-
-I would **not** require each node to start its own HTTP server or listen on a port.
-
-Instead, the node SDK initiates a connection to the Alloy server and holds a session open:
-
-```text
-Node SDK ── connects ──► Alloy server
-
-Server ── job over session ──► Node handler
-Server ◄── ack / result ───── Node SDK
-Server ◄── publish event ───── Node SDK
-Server ◄── resource request ── Node SDK
-```
-
-That works well for remote machines behind NAT and avoids assigning and securing a port per node. The node’s logical endpoint is its **registered handlers and capabilities**, not a network address.
-
-The implemented event SDK uses authenticated HTTP requests and explicit delivery acknowledgements, independently of the handshake-only session. Longer-term transports and managed reconnect remain open. An open session alone supplies no delivery or recovery guarantee.
-
-### Lifecycle without forcing classes
-
-Some nodes need to initialize a client, start a watcher, or close resources. Support optional hooks alongside handlers:
-
-```python
-@node.on_start
-async def start(ctx):
-    # Initialize local state or start a watcher.
-    pass
-
-
-@node.on_stop
-async def stop(ctx):
-    # Clean up.
-    pass
-```
-
-A long-running watcher can publish events from its background task; a worker can simply register handlers. For more complex nodes, users can wrap state and handlers in a class—but that remains an application choice.
-
-### Candidate standalone-node contract
-
-For the handler-based authoring style, evaluate:
-
-1. Optional declarative metadata describing how to run it and what it requests; YAML is one proposed format, not a separate node model.
-2. An executable entry point that starts the SDK.
-3. Zero or more event handlers and optional lifecycle hooks.
-4. An SDK-managed outbound connection to the server.
-5. Explicit capability approval by the server.
-
-Embedded Go registration remains an optional trusted integration, not the foundational node model or an isolation boundary. A program with its own lifecycle may instead use Alloy only where it needs events or capabilities. The exact process, connection, and managed execution mechanisms will be decided later; the existing channel path is one experiment, not a universal node requirement.
+Today application code subscribes, invokes handlers, and publishes results. A future harness integration could let an agent publish/receive authorized events as tools. Tool shape, durable inbox ownership, acknowledgments, and agent policy still need design; exposing a tool must not silently change delivery semantics. Payload discovery and schema support remain [future messaging work](architecture.md#proposed-event-schemas-and-streams).
