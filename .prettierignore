@@ -5,3 +5,8 @@ docs/private/
 **/.alloy/
 **/runtime.json
 **/server.json
+!examples/native-connections/server.json
+**/state.json
+**/launch.json
+**/last-applied.json
+**/previous-applied.json

@@ -41,10 +41,15 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	n, err := node.New(node.Config{
+	config := node.Config{
 		Name: "openai-smoke-test", ServerURL: os.Getenv("ALLOY_SERVER_URL"),
 		ClientToken: os.Getenv("ALLOY_OPENAI_TOKEN"),
-	})
+	}
+	if name := os.Getenv("ALLOY_SERVER_NAME"); name != "" {
+		config.ServerName, config.ServerURL, config.ClientToken = name, "", ""
+	}
+
+	n, err := node.New(config)
 	if err != nil {
 		return err
 	}
