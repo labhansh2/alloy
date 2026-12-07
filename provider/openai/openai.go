@@ -29,7 +29,7 @@ func WithAccount(name string) Option { return func(s *settings) { s.account = na
 // WithoutEnvironmentCredentials disables fallback to OPENAI_API_KEY.
 func WithoutEnvironmentCredentials() Option { return func(s *settings) { s.disableEnvironment = true } }
 
-// WithAuth selects shared declarative API-key authentication. The adapter owns
+// WithAuth selects declarative API-key or Browser authentication. The adapter owns
 // bearer application/defaults. Omit it to retain the legacy ChatGPT/key flow.
 func WithAuth(auth service.Auth) Option { return func(s *settings) { s.auth = auth; s.authSet = true } }
 
@@ -52,7 +52,7 @@ func Provider(options ...Option) provider.Config {
 
 	if s.authSet {
 		config := provider.FromHTTP(service.HTTP{BaseURL: "https://api.openai.com/v1", Auth: s.auth})
-		config.AuthPolicy = service.Policy{Methods: []string{"api_key", "custom"}, APIKeyHeader: "Authorization", SetupURL: "https://platform.openai.com/api-keys", Account: s.account}
+		config.AuthPolicy = service.Policy{Methods: []string{"api_key", "openai", "custom"}, APIKeyHeader: "Authorization", SetupURL: "https://platform.openai.com/api-keys", Account: s.account}
 
 		return config
 	}

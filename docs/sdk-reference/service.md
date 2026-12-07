@@ -1,6 +1,6 @@
 # Package `service`
 
-Import `alloy/service`. Data-only declarations describe upstream HTTP/authentication; runtime stores and trusted Go drivers are injected separately. See the [HTTP/auth guide](../../service/README.md) for examples and [server lifecycle](../server.md#common-service-and-setup-lifecycle) for mechanics. No general JSON loader is implemented.
+Import `alloy/service`. Data-only declarations describe upstream HTTP/authentication; runtime stores and trusted Go drivers are injected separately. See the [HTTP/auth guide](../../service/README.md) for examples and [server lifecycle](../server.md#common-service-and-setup-lifecycle) for mechanics. The CLI's JSON compiler maps supported built-ins into these APIs without importing executable/custom driver bindings.
 
 ## HTTP declaration and connection
 
@@ -105,7 +105,7 @@ var ErrSetupRequired error
 var ErrUnavailable error
 ```
 
-States are `ready`, `renewal_required`, `setup_required`, `unavailable`, and `not_required`. Inspection reads local state only: presence does not prove remote entitlement, and renewal is not performed by inspection. `LoginOptions` applies to explicit [server setup](server.md#explicit-authentication), never ordinary requests. Default key input is hidden on terminals and bounded on stdin. Custom input/browser callbacks must honor their context and keep secrets out of errors/logs. `Replace` is supported by managed keys and generic OAuth; MCP authorization retains its own documented limits.
+States are `ready`, `renewal_required`, `setup_required`, `unavailable`, `not_required`, and `unknown` (MCP-native before negotiation). Inspection reads local state only: presence does not prove remote entitlement, and renewal is not performed by inspection. `LoginOptions` applies to explicit [server setup](server.md#explicit-authentication), never ordinary requests. Default key input is hidden on terminals and bounded on stdin. Custom input/browser callbacks must honor their context and keep secrets out of errors/logs. `Replace` is supported by managed keys, generic OAuth, and OpenAI browser profiles (without switching verified identity); MCP authorization retains its own documented limits.
 
 `LoginAuth` preserves `ErrSetupRequired` versus `ErrUnavailable` through sanitized errors; use `errors.Is`. Unavailability does not authorize deleting saved authority, switching sources/accounts, or prompting during traffic. HTTP gateway errors remain sanitized native responses, not these Go error values.
 

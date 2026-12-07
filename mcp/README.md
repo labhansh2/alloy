@@ -1,6 +1,6 @@
 # Native MCP connections
 
-The planned [JSON-first service model](../docs/server.md#proposed-json-first-server-definition) is not an implemented schema; shared Go auth declarations are available first. MCP discovery still approves the protecting authorization server and binds tokens to the specific resource. A REST/API token or another MCP audience is not automatically interchangeable. Cross-language tools may use native MCP; managed stdio ownership and executable auth extensions remain proposals.
+The CLI's [JSON-first service model](../docs/server.md#json-first-server-definition) compiles into shared Go declarations. URL-only MCP entries select native negotiation (`NativeAuthorization{}` in Go); explicit key/OAuth/no-auth overrides remain available. MCP discovery still approves the protecting authorization server and binds tokens to the specific resource. A REST/API token or another MCP audience is not automatically interchangeable. Cross-language tools may use native MCP; managed stdio ownership and executable auth extensions remain proposals.
 
 Alloy shares a named MCP connection, not an Alloy-maintained list of tools. Use your ordinary MCP SDK or harness against its Streamable HTTP gateway. Upstream authentication stays on the server; the consumer uses a separately provisioned Alloy token.
 

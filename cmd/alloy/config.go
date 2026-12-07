@@ -15,6 +15,7 @@ import (
 	"alloy/internal/credentialstore"
 	"alloy/internal/localstate"
 	"alloy/internal/nodesession"
+	"alloy/internal/serverdefinition"
 
 	"github.com/gofrs/flock"
 )
@@ -24,12 +25,21 @@ var alloyNames = []string{
 }
 
 type config struct {
-	Name            string                     `json:"name"`
-	Account         string                     `json:"account"`
-	Resources       []string                   `json:"resources"`
-	SignedOut       []string                   `json:"signed_out,omitempty"`
-	HarnessProfiles map[string]harness.Profile `json:"harness_profiles,omitempty"`
-	Nodes           []nodeRegistration         `json:"nodes,omitempty"`
+	Name            string
+	Account         string
+	Definition      serverdefinition.Definition
+	Resources       []string
+	HarnessProfiles map[string]harness.Profile
+	Nodes           []nodeRegistration
+	KnownAuth       []string
+}
+
+type privateConfig struct {
+	Version   int                `json:"version"`
+	Name      string             `json:"name"`
+	Account   string             `json:"account"`
+	Nodes     []nodeRegistration `json:"nodes,omitempty"`
+	KnownAuth []string           `json:"known_auth,omitempty"`
 }
 
 func suggestedName() string {
@@ -65,6 +75,10 @@ func privateDirectory(path string) error {
 }
 
 func readConfig(root, name string) (config, error) {
+	return readConfigFile(root, name, "server.json")
+}
+
+func readConfigFile(root, name, filename string) (config, error) {
 	dir, err := localstate.Directory(root, name)
 	if err != nil {
 		return config{}, err
@@ -79,22 +93,41 @@ func readConfig(root, name string) (config, error) {
 		return config{}, errors.New("server directory must be private (0700), not a symlink")
 	}
 
-	data, err := credentialstore.ReadPrivateFile(filepath.Join(dir, "server.json"))
+	data, err := credentialstore.ReadPrivateFile(filepath.Join(dir, "state.json"))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return config{}, errors.New("private server identity missing; old CLI configurations are unsupported, recreate this server")
+		}
+
+		return config{}, err
+	}
+
+	var state privateConfig
+	if err := json.Unmarshal(data, &state); err != nil || state.Version != 1 {
+		return config{}, errors.New("invalid private server identity")
+	}
+
+	file, err := os.Open(filepath.Join(dir, filename))
 	if err != nil {
 		return config{}, err
 	}
+	defer file.Close()
 
-	var cfg config
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return config{}, err
+	definition, err := serverdefinition.Decode(file)
+	if err != nil {
+		return config{}, cliFailure("definition_invalid", err.Error())
 	}
 
-	if cfg.Name != name {
+	cfg := configFromDefinition(definition, state.Account)
+	cfg.Nodes = state.Nodes
+	cfg.KnownAuth = state.KnownAuth
+
+	if cfg.Name != name || state.Name != name {
 		return config{}, errors.New("server configuration name mismatch")
 	}
 
-	if cfg.Account == "" {
-		return config{}, errors.New("missing server credential namespace")
+	if nodesession.ValidateName(cfg.Account) != nil || cfg.Account == "." || cfg.Account == ".." {
+		return config{}, errors.New("invalid private server credential namespace")
 	}
 
 	names, paths := map[string]bool{}, map[string]bool{}
@@ -107,6 +140,58 @@ func readConfig(root, name string) (config, error) {
 	}
 
 	return cfg, nil
+}
+
+func configFromDefinition(definition serverdefinition.Definition, account string) config {
+	cfg := config{Name: definition.Name, Account: account, Definition: definition, Resources: sortedKeys(definition.Resources), HarnessProfiles: make(map[string]harness.Profile)}
+	for name, profile := range definition.HarnessProfiles {
+		cfg.HarnessProfiles[name] = nativeProfile(profile)
+	}
+
+	return cfg
+}
+
+// Node registration edits private metadata only, never the authored definition.
+func localstateWriteConfig(root string, cfg config) error {
+	dir, err := localstate.Directory(root, cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	return localstate.WriteJSON(filepath.Join(dir, "state.json"), privateConfig{Version: 1, Name: cfg.Name, Account: cfg.Account, Nodes: cfg.Nodes, KnownAuth: cfg.KnownAuth})
+}
+
+// Track managed record IDs even after a declaration is removed, so explicit
+// server deletion does not orphan credentials from older applied revisions.
+func rememberAuth(root string, cfg config) error {
+	ids := make(map[string]bool)
+	for _, id := range cfg.KnownAuth {
+		ids[id] = true
+	}
+
+	resolved, err := cfg.Definition.Resolve()
+	if err != nil {
+		return err
+	}
+
+	for name, resource := range resolved.Resources {
+		auth := *resource.Auth
+
+		id := resource.Kind + "/" + name
+		if auth.Profile != "" {
+			id, auth = auth.Profile, resolved.Auth[auth.Profile]
+		}
+
+		if auth.Mode == "none" || auth.Source != nil && auth.Source.Type == "environment" {
+			continue
+		}
+
+		ids[id] = true
+	}
+
+	cfg.KnownAuth = sortedKeys(ids)
+
+	return localstateWriteConfig(root, cfg)
 }
 
 func configs(root string) ([]config, error) {

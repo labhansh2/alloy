@@ -47,7 +47,7 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 
 		var err error
 
-		runtime, authID, err = s.compileAuthLocked("mcp/"+name, config.URL, config.Authentication, service.Policy{Methods: []string{"api_key", "mcp_oauth", "none", "custom"}})
+		runtime, authID, err = s.compileAuthLocked("mcp/"+name, config.URL, config.Authentication, service.Policy{Methods: []string{"api_key", "mcp_oauth", "mcp_native", "none", "custom"}})
 		if err != nil {
 			return err
 		}
@@ -55,9 +55,18 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 		config.Auth = runtime.driver.Authenticate
 	}
 
+	var observe func(*http.Response) error
+
+	if runtime != nil {
+		if observer, ok := runtime.driver.(interface{ ObserveResponse(*http.Response) error }); ok {
+			observe = observer.ObserveResponse
+		}
+	}
+
 	gateway, err := mcpproxy.New(mcpproxy.Config{
 		URL:                   config.URL,
 		Auth:                  config.Auth,
+		ObserveResponse:       observe,
 		Timeout:               config.Timeout,
 		MaxRequestBytes:       config.MaxRequestBytes,
 		MaxConcurrentRequests: config.MaxConcurrentRequests,

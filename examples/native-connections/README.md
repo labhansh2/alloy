@@ -1,5 +1,32 @@
 # Native connections
 
+## CLI-managed server
+
+The same nodes can consume a CLI-managed server instead of the Go-embedded server. Add its connections incrementally:
+
+```sh
+go install ./cmd/alloy
+alloy create --clean --name native-connections
+alloy native-connections providers add openai
+alloy native-connections providers add google
+alloy native-connections http add github --endpoint https://api.github.com --auth api_key --header Authorization
+alloy native-connections mcps add agentmail --endpoint https://mcp.agentmail.to/mcp --auth api_key --header x-api-key
+alloy native-connections mcps add notion --endpoint https://mcp.notion.com/mcp
+alloy native-connections harness-profiles add research --harness codex --provider openai --mcp notion --mcp agentmail
+alloy native-connections login all
+ALLOY_SERVER_NAME=native-connections go run ./examples/native-connections/nodes/daily-brief
+ALLOY_SERVER_NAME=native-connections go run ./examples/native-connections/nodes/inbox-review
+ALLOY_SERVER_NAME=native-connections OPENAI_MODEL=your-model-id go run ./examples/native-connections/nodes/openai-smoke-test
+```
+
+Run these from the repository root, outside any example `.env`. When `ALLOY_SERVER_NAME` is set, it explicitly selects the private CLI binding instead of URL/token values loaded from `.env`. Start the local MCP example separately if using the `local` connection; it is not required by these three nodes. `login all` reports per-resource failures and does not restart the daemon; set up only the resources you need if others are unavailable.
+
+`providers add openai` selects managed ChatGPT browser authorization, not API-key fallback. URL-only Notion selects MCP-native negotiation; issuer/client requirements discovered during explicit setup must still be approved/configured. Google, GitHub, and AgentMail use independent managed keys. Definitions never contain those values. The advanced [server.json](server.json) fixture also includes the optional local MCP connection; validate and import it with `definition validate`, `configure`, and `apply` if you prefer whole-file authoring. JSON is the backing format, not required setup work.
+
+The CLI example deliberately uses **same-user access**: all programs under that OS user have the configured capabilities. It does not reproduce the Go example's three scoped tokens or imply per-project isolation. Keep the Go-embedded variant below to demonstrate independent client grants. The `research` profile composes capabilities only; declaring/resolving it does not launch Codex.
+
+## Go-embedded server
+
 One [Alloy server](server/main.go), three small node programs, overlapping real service connections. No demo framework or custom credential backend.
 
 ## Nodes and shared resources

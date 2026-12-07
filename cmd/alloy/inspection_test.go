@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"alloy/harness"
+	"alloy/internal/serverdefinition"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -25,12 +24,9 @@ func TestResourceInspectionIsGroupedAndSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg.Resources = []string{"openai", "notion"}
-
-	cfg.HarnessProfiles = map[string]harness.Profile{"notes": {Provider: "openai", MCP: []string{"notion"}, Codex: &harness.CodexOptions{Model: "sk-seeded-secret"}}}
-	if err := localstateWriteConfig(root, cfg); err != nil {
-		t.Fatal(err)
-	}
+	cfg.Definition.Resources = map[string]serverdefinition.Resource{"openai": {Use: "alloy.openai"}, "notion": {Kind: "mcp", Endpoint: "https://mcp.notion.com/mcp"}}
+	cfg.Definition.HarnessProfiles = map[string]serverdefinition.Harness{"notes": {Provider: "openai", MCP: []string{"notion"}, Codex: &serverdefinition.CodexOptions{Model: "sk-seeded-secret"}}}
+	configureTestDefinition(t, root, cfg.Definition)
 	// No upstream credentials are configured. Inspection must still work.
 	var groups resourceGroups
 	if err := json.Unmarshal([]byte(command(t, "teralith", "resources", "--json")), &groups); err != nil {
@@ -68,17 +64,17 @@ func TestResourceInspectionIsGroupedAndSafe(t *testing.T) {
 		t.Fatal("unknown resource succeeded")
 	}
 
-	invalid := resourceCatalog(config{HarnessProfiles: map[string]harness.Profile{"broken": {Provider: "missing", Codex: &harness.CodexOptions{}}}}, true)
-	if len(invalid.HarnessProfiles[0].Details["problems"].([]string)) == 0 {
-		t.Fatal("missing dependencies not reported")
+	cfg.Definition.HarnessProfiles = map[string]serverdefinition.Harness{"broken": {Provider: "missing", Codex: &serverdefinition.CodexOptions{}}}
+	if _, err := cfg.Definition.Resolve(); err == nil {
+		t.Fatal("missing dependencies accepted")
 	}
 }
 
 func TestInspectionRedactsKnownSecretLocations(t *testing.T) {
-	value := map[string]any{"command": []string{"tool", "--token", "seeded-secret", "--api-key=another-secret", "https://user:password@example.test/a?key=query-secret"}, "token": "raw-secret", "text": "Bearer header-secret sk-key-secret\x1b[31m"}
+	value := map[string]any{"command": []string{"tool", "--token", "seeded-secret", "--api-key=another-secret", "https://user:password@example.test/a?key=query-secret"}, "token": "raw-secret", "control_token": "admin-secret", "text": "Bearer header-secret sk-key-secret\x1b[31m"}
 
 	data, _ := json.Marshal(safeOutput(value))
-	for _, secret := range []string{"seeded-secret", "another-secret", "password", "query-secret", "raw-secret", "header-secret", "sk-key-secret", "\\u001b"} {
+	for _, secret := range []string{"seeded-secret", "another-secret", "password", "query-secret", "raw-secret", "admin-secret", "header-secret", "sk-key-secret", "\\u001b"} {
 		if strings.Contains(string(data), secret) {
 			t.Fatal("secret/control escaped redaction", string(data))
 		}
@@ -86,33 +82,15 @@ func TestInspectionRedactsKnownSecretLocations(t *testing.T) {
 }
 
 func TestLoginAllContinuesAndCancels(t *testing.T) {
-	cfg := config{Name: "teralith", Resources: []string{"openai", "gemini", "anthropic"}, SignedOut: []string{"gemini", "anthropic"}}
-	visited := []string{}
-
-	report, updated, failures := authenticateAll(t.Context(), cfg, func(ctx context.Context, name string) error {
-		visited = append(visited, name)
-		if name == "openai" {
-			return errors.New("example failure")
-		}
-
-		return nil
-	})
-	if len(visited) != 3 || report.OK || len(failures) != 1 || len(updated.SignedOut) != 0 || report.Results[1].Status != "succeeded" {
-		t.Fatal(report, updated, failures)
-	}
-
-	if len(cfg.SignedOut) != 2 {
-		t.Fatal("mutated original configuration")
-	}
-
+	cfg := config{Name: "teralith", Resources: []string{"openai", "gemini", "anthropic"}}
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	cancel()
 
-	visited = nil
+	var out bytes.Buffer
 
-	report, _, failures = authenticateAll(ctx, cfg, func(ctx context.Context, name string) error { visited = append(visited, name); cancel(); return nil })
-	if len(visited) != 1 || report.Results[1].Status != "canceled" || len(failures) == 0 {
-		t.Fatal(report, failures)
+	a := app{out: &out, json: true}
+	if err := a.login(ctx, cfg, []string{"all"}); err == nil || strings.Count(out.String(), "canceled") != 3 {
+		t.Fatalf("batch did not report cancellation: %v; %s", err, out.String())
 	}
 }
 
@@ -134,7 +112,7 @@ func TestLoginAllDoesNotReuseOneKeyForEveryService(t *testing.T) {
 
 func TestEmptyLoginAllAndStaticOverview(t *testing.T) {
 	testHome(t)
-	command(t, "create", "--name", "teralith")
+	command(t, "create", "--clean", "--name", "teralith")
 
 	var report loginReport
 	if err := json.Unmarshal([]byte(command(t, "teralith", "login", "all", "--json")), &report); err != nil || !report.OK || len(report.Results) != 0 {

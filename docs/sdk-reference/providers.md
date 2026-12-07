@@ -64,9 +64,10 @@ func WithoutEnvironmentCredentials() Option
 func LoginAPIKey(ctx context.Context, key string, options ...Option) error
 func Logout(ctx context.Context, options ...Option) error
 func Client(connection provider.Connection) native.Client
+type Browser struct{}
 ```
 
-`Option` is the integration's configuration function type. `WithAuth` selects declarative API-key or trusted custom auth; API keys default to bearer application and the vendor key-creation URL, with no environment fallback. `WithAccount` selects an account storage slot; API-key slots do not verify identity. Use `server.LoginAuth`/`LogoutAuth` for declarations.
+`Option` is the integration's configuration function type. `WithAuth` selects declarative API-key, `Browser{}`, or trusted custom auth; API keys default to bearer application and the vendor key-creation URL, with no environment fallback. `Browser{}` (`AuthMethod: openai`) reuses the proprietary ChatGPT PKCE/OIDC/scopes/identity checks with a configuration-bound server store and profile-local host registration identity. It never reads legacy accounts or environment keys. Inspection does not renew; concurrent request refreshes coordinate through the store. Replacement still pins the verified subject. `WithAccount` selects an account storage slot; API-key slots do not verify identity. Use `server.LoginAuth`/`LogoutAuth` for declarations.
 
 Without `WithAuth`, `Provider` retains legacy lazy auth: saved credentials take precedence over `OPENAI_API_KEY` unless fallback is disabled. Legacy account selection pins verified ChatGPT identity across re-login. Explicit legacy methods are browser and token. Standalone `LoginAPIKey` and `Logout` operate on legacy records, not declarative records; local deletion does not revoke upstream authority or remove environment keys.
 

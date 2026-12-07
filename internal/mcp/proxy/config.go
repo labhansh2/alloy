@@ -10,6 +10,7 @@ import (
 type Config struct {
 	URL                   string
 	Auth                  func(*http.Request) error
+	ObserveResponse       func(*http.Response) error
 	Timeout               time.Duration
 	MaxRequestBytes       int64
 	MaxConcurrentRequests int

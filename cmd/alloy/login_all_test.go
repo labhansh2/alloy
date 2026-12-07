@@ -1,6 +1,7 @@
 package main
 
 import (
+	"alloy/internal/serverdefinition"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -25,12 +26,8 @@ func TestLoginAllReportsPartialSuccessOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg.Resources = []string{"openai", "gemini", "anthropic"}
-
-	cfg.SignedOut = []string{"openai", "gemini", "anthropic"}
-	if err := localstateWriteConfig(root, cfg); err != nil {
-		t.Fatal(err)
-	}
+	cfg = configureTestResources(t, root, "teralith", map[string]serverdefinition.Resource{"openai": {Use: "alloy.openai"}, "gemini": keyResource("google"), "anthropic": keyResource("anthropic")})
+	command(t, "teralith", "stop")
 
 	path := filepath.Join(t.TempDir(), "gemini-key")
 
@@ -45,7 +42,7 @@ func TestLoginAllReportsPartialSuccessOnce(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err = Run(t.Context(), []string{"teralith", "login", "all", "--method", "token", "--json"}, nil, &out)
+	err = Run(t.Context(), []string{"teralith", "login", "all", "--json"}, nil, &out)
 	if err == nil {
 		t.Fatal("partial failure returned success")
 	}
@@ -78,11 +75,11 @@ func TestLoginAllReportsPartialSuccessOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(updated.Resources) != 3 || len(updated.SignedOut) != 2 {
+	if len(updated.Resources) != 3 || definitionRevision(updated.Definition) != definitionRevision(cfg.Definition) {
 		t.Fatal("batch changed configured services or lost successful state")
 	}
 
-	if !(&app{root: root}).view(t.Context(), "teralith").Live {
-		t.Fatal("server not restored after batch login")
+	if (&app{root: root}).view(t.Context(), "teralith").Live {
+		t.Fatal("offline batch login started daemon")
 	}
 }

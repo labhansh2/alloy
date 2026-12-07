@@ -16,4 +16,4 @@ Start with the [SDK guide](../sdk.md) for concepts and short examples. Use these
 
 Implementation explanations belong in [Servers](../server.md), [Nodes](../node.md), and [Security](../security.md), not in a parallel internal SDK API. [Architecture](../architecture.md) owns system relationships and open distribution questions. `internal/` packages are not public extension points. Native provider/MCP SDK operations are documented by their upstream projects; Alloy does not redefine them.
 
-To inspect source declarations, run `go doc -all alloy/server` (or another package) from the repository root. TypeScript exports are defined in [`sdk/typescript/src/index.ts`](../../sdk/typescript/src/index.ts). Keep this reference aligned with those declarations; proposed JSON/YAML forms and future runtimes are not APIs here.
+To inspect source declarations, run `go doc -all alloy/server` (or another package) from the repository root. TypeScript exports are defined in [`sdk/typescript/src/index.ts`](../../sdk/typescript/src/index.ts). Keep this reference aligned with those declarations; CLI JSON definitions and proposed YAML forms are separate from these language APIs.

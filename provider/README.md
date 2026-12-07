@@ -10,7 +10,7 @@ New embedding code can use `WithAuth(service.APIKey{...})` on known providers or
 
 ## Package boundaries
 
-The [JSON-first server definition](../docs/server.md#proposed-json-first-server-definition) remains a proposal. Shared Go auth declarations and startup-with-missing-auth are implemented for new declarative registrations; existing callback registrations retain their preflight contract. CLI-owned JSON editing and profile selection remain future work.
+The CLI's [JSON-first server definition](../docs/server.md#json-first-server-definition) compiles into these same declarations. `{"use":"alloy.openai"}` selects managed ChatGPT browser authentication; explicit overrides select API keys, not implicit fallback. Shared Go auth and startup-with-missing-auth remain available to embedding applications; existing callback registrations retain their preflight contract.
 
 - `alloy/provider`: public configuration, connection settings, and authentication helpers. Custom integrations return `provider.Config` and may supply their own `Auth`, `CheckAuth`, and `Login` callbacks.
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.

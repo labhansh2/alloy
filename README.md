@@ -5,22 +5,23 @@
     <br>
     alloy
   </h1>
-  <p>build an intelligent system that grows with you</p>
+  <p>buid distributed persistent intelligent systems</p>
 </div>
 
 ### current status
 
-- **Phase:** Research and prototyping; implemented Go server, local CLI, and experimental TypeScript node SDK. Not production ready.
-- **Current foundation:** Durable node events, native provider/MCP gateways, harness profiles, and encrypted credential storage.
-- **Next direction (proposed):** JSON-first server declarations and CLI-owned shared service/auth setup, then general HTTP capabilities. Skills, callable agents, distributed capability hosts, gRPC, and server-side CLI access remain later proposals; see the [architectural boundaries](docs/architecture.md#architectural-boundaries).
-- **Direction:** A self-owned, distributed system that grows with you and utilizes the agents and tools you already use.
+**Research and prototyping — not production ready.**
 
-Start with the [product vision](docs/vision.md) and [documentation index](docs/README.md). Public research lives in `docs/research/`; private planning documents are intentionally excluded from the public docs index.
+Implemented: a Go server, local CLI, experimental TypeScript node SDK, durable events, native HTTP/provider/MCP connections, harness profiles, and encrypted credential storage. Distributed capability hosts, skills, and callable agents remain future work.
 
-Runnable code lives in [examples/](examples/README.md), with the current SDK examples in `examples/alpha/`.
+### install
 
-For programming concepts, start with the [SDK guide](docs/sdk.md); exact declarations and defaults live in the [API reference](docs/sdk-reference/README.md).
+From this checkout on macOS/Linux, with Go installed:
 
-The experimental [TypeScript node SDK](sdk/typescript/README.md) connects to the Go server using a runtime-neutral Web API core, tested on Node.js, Bun and Deno. It resolves native provider/MCP/harness settings and handles durable events; applications still own execution, transport policy and supervision.
+```sh
+./scripts/install.sh
+```
 
-The macOS/Linux CLI is available with `go install ./cmd/alloy`. Run `alloy` for a live grouped overview, `alloy node create` for a portable project with metal-name suggestions, or `alloy --help` for commands. Nodes can run without a server prefix; a unique binding or the sole configured server selects their connection without implicit registration. Use `alloy <server> login all` to explicitly authenticate all configured services. See [CLI setup, inspection, JSON output, and trust boundaries](docs/cli.md#implemented-personal-local-servers).
+Installs Alloy, starts the default local server, and enables startup and crash recovery. Then run `alloy login` to connect your accounts.
+
+[Documentation](docs/README.md) · [CLI](docs/cli.md) · [SDK](docs/sdk.md) · [Examples](examples/README.md) · [Vision](docs/vision.md)

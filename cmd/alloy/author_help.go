@@ -1,0 +1,52 @@
+package main
+
+const authorHelp = `Alloy capability authoring
+
+  alloy catalog [--json]                      supported, not auto-configured
+  alloy providers add openai [--name work] [--server name]
+  alloy providers add google|anthropic [--name alias]
+  alloy resources add personal --use alloy.openai
+  alloy http add github --endpoint https://api.github.com --auth api_key --header Authorization
+  alloy mcps add notion --endpoint https://mcp.notion.com/mcp
+  alloy <group> update <name> [options]
+  alloy <group> remove <name>
+  alloy <group> list
+  alloy <group> inspect <name>
+
+Groups: resources, providers, http, mcps, auth-profiles, harness-profiles.
+Use --server <name> when several servers exist, or alloy <server> <group> ...
+Edits validate before saving. Running servers restart to apply; stopped servers
+stay stopped. Identical add/update is a no-op. No login is initiated by editing.
+Removal never cascades through dependencies or deletes saved credentials.
+
+Resource options:
+  --use alloy.openai | --kind provider|http|mcp --adapter <provider>
+  --endpoint <url> --timeout 30s --max-request-bytes 1048576
+  --auth browser|api_key|oauth|mcp_oauth|native|none
+  --auth-profile <name> --source managed|environment --env <VARIABLE_NAME>
+  --header <name> --setup-url <url>
+  --issuer <url> --client-id <public-id> --redirect-url <loopback-url>
+  --authorization-url <url> --token-url <url> --resource <url>
+  --resource-metadata-url <url> --introspection-url <url>
+  --scope <scope> (repeatable) --clear-scopes --identity-field <field> (repeatable)
+Selecting --auth replaces the entire auth variant; omitted settings retain
+their current values on update. --env names a variable, never a secret value.
+Secret values, arbitrary headers, commands and raw JSON options are not accepted.
+
+Shared authentication:
+  alloy auth-profiles add work --auth api_key
+  alloy providers add openai --name work --auth-profile work
+
+Harness profiles (configuration only, never process launch):
+  alloy harness-profiles add research --harness codex --provider work --mcp notion
+  alloy harness-profiles add coding --harness opencode --provider work --model <id> --api openai-responses
+  --harness codex|opencode --provider <resource> --mcp <resource> (repeatable)
+  --model <id> --api openai-responses|openai-chat-completions --clear-mcp
+  Codex: --sandbox-mode <mode> --approval-policy <policy> --web-search-mode <mode>
+         --disable-shell | --enable-shell
+
+All commands support --json. JSON mode never opens browsers or prompts.
+Use login/logout separately; configuration is not authentication or upstream readiness.
+New servers include provider and codex/opencode profile defaults, without login.
+Use alloy create --clean to start empty, then add only the capabilities you want.
+`

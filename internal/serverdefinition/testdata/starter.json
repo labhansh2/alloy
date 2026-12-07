@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "teralith",
+  "access": { "mode": "same_user" },
+  "resources": {
+    "personal": { "use": "alloy.openai" },
+    "work": {
+      "use": "alloy.openai",
+      "auth": {
+        "driver": "api_key",
+        "source": { "type": "environment", "env": "OPENAI_WORK_API_KEY" }
+      }
+    },
+    "notion": { "kind": "mcp", "endpoint": "https://mcp.notion.com/mcp" }
+  },
+  "harness_profiles": {
+    "research": {
+      "provider": "personal",
+      "mcp": ["notion"],
+      "codex": { "model": "selected-model", "disableShell": true }
+    }
+  }
+}

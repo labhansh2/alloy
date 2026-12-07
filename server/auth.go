@@ -18,7 +18,10 @@ import (
 	upstream "alloy/internal/http"
 	mcpauth "alloy/internal/mcp/auth"
 	"alloy/internal/nodesession"
+	providerengine "alloy/internal/provider"
+	serviceidentity "alloy/internal/service"
 	"alloy/mcp"
+	"alloy/provider/openai"
 	"alloy/service"
 )
 
@@ -130,6 +133,10 @@ func cloneAuth(auth service.Auth) (service.Auth, error) {
 		return a, nil
 	case service.NoAuth:
 		return a, nil
+	case openai.Browser:
+		return a, nil
+	case mcp.NativeAuthorization:
+		return a, nil
 	case service.Reference:
 		if err := nodesession.ValidateName(a.Profile); err != nil {
 			return nil, errors.New("invalid auth reference")
@@ -222,6 +229,23 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		return nil, "", errors.New("authentication method is not supported by this adapter")
 	}
 
+	// Validate the consuming protocol on every binding, including a reference
+	// to a profile whose runtime has already been constructed by another kind.
+	switch method {
+	case "openai":
+		if !strings.HasPrefix(originalID, "provider/") || endpoint != "https://api.openai.com/v1" {
+			return nil, "", errors.New("OpenAI browser authentication requires the fixed OpenAI provider endpoint")
+		}
+	case "mcp_oauth", "mcp_native":
+		if !strings.HasPrefix(originalID, "mcp/") {
+			return nil, "", errors.New("MCP authorization may only authenticate an MCP resource")
+		}
+	case "oauth":
+		if strings.HasPrefix(originalID, "mcp/") {
+			return nil, "", errors.New("MCP requires mcp.Authorization, not generic OAuth")
+		}
+	}
+
 	u, err := upstream.URL(endpoint)
 	if err != nil || !upstream.SafePath(u.Path) {
 		return nil, "", errors.New("invalid service endpoint")
@@ -270,14 +294,21 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		key.SetupURL = ""
 		boundDeclaration = key
 	}
+	// New marker-only declarations would otherwise encode like NoAuth ({}).
+	// Preserve existing non-marker binding encodings for Go SDK consumers.
+	bindingMethod := ""
+	if method == "openai" || method == "mcp_native" {
+		bindingMethod = method
+	}
 
 	encoded, err := json.Marshal(struct {
 		ID          string
 		Namespace   string
 		Target      string
 		Account     string
+		Method      string `json:",omitempty"`
 		Declaration service.Auth
-	}{id, s.authNamespace, target, policy.Account, boundDeclaration})
+	}{id, s.authNamespace, target, policy.Account, bindingMethod, boundDeclaration})
 	if err != nil {
 		return nil, "", errors.New("cannot encode authentication binding")
 	}
@@ -303,7 +334,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	switch a := declaration.(type) {
 	case service.APIKey:
 		needsStore = a.Source.Type == "managed"
-	case service.OAuth, mcp.Authorization:
+	case service.OAuth, mcp.Authorization, mcp.NativeAuthorization, openai.Browser:
 		needsStore = true
 	case service.Custom:
 		_, injected := s.authStores[id]
@@ -323,15 +354,13 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 				return nil, "", errors.New("managed credentials require server.WithName or an injected credential store")
 			}
 
-			profile := sha256.Sum256([]byte(id))
-
 			account := policy.Account
 			if account == "" {
 				account = "default"
 			}
 			// A refresh for one profile must not hold every unrelated profile's
 			// storage lock. Accounts within a profile retain store semantics.
-			store, err = credentials.NewStore(credentials.Namespace{Server: s.authNamespace, Integration: "service-" + hex.EncodeToString(profile[:]), Account: account})
+			store, err = credentials.NewStore(credentials.Namespace{Server: s.authNamespace, Integration: serviceidentity.StorageIntegration(id), Account: account})
 			if err != nil {
 				return nil, "", err
 			}
@@ -371,10 +400,6 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 				return manager.Login(ctx, options.Replace, read)
 			}}
 	case service.OAuth:
-		if strings.HasPrefix(originalID, "mcp/") {
-			return nil, "", errors.New("MCP requires mcp.Authorization, not generic OAuth")
-		}
-
 		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL, ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes}, store)
 		if err != nil {
 			return nil, "", err
@@ -391,6 +416,16 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 			}}
 	case service.NoAuth:
 		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
+	case openai.Browser:
+		manager, err := providerengine.NewBrowserProfile(store)
+		if err != nil {
+			return nil, "", err
+		}
+
+		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method},
+			login: func(ctx context.Context, options service.LoginOptions) error {
+				return manager.Login(ctx, options.Replace, options.OpenBrowser)
+			}}
 	case service.Custom:
 		factory := s.authDrivers[a.Driver]
 		if factory == nil {
@@ -402,22 +437,25 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 			return nil, "", errors.New("could not construct authentication driver")
 		}
 	case mcp.Authorization:
-		if !strings.HasPrefix(originalID, "mcp/") {
-			return nil, "", errors.New("MCP authorization may only authenticate an MCP resource")
-		}
-
 		manager, err := mcpauth.New(mcpauth.Config{URL: endpoint, Store: store, Issuer: a.Issuer, ResourceMetadataURL: a.ResourceMetadataURL, ClientID: a.ClientID, RedirectURL: a.RedirectURL, Scopes: a.Scopes, IntrospectionURL: a.IntrospectionURL, IdentityFields: a.IdentityFields})
 		if err != nil {
 			return nil, "", err
 		}
 
 		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method}, login: func(ctx context.Context, options service.LoginOptions) error {
-			if options.Replace || options.OpenBrowser != nil {
-				return errors.New("MCP authorization does not support replacement or browser override; use explicit logout/setup")
+			if options.Replace {
+				return errors.New("MCP authorization does not support replacement; use explicit logout/setup")
 			}
 
-			return manager.Login(ctx, "browser")
+			return manager.LoginWithBrowser(ctx, options.OpenBrowser)
 		}}
+	case mcp.NativeAuthorization:
+		manager, err := mcpauth.NewNative(mcpauth.Config{URL: endpoint, Store: store})
+		if err != nil {
+			return nil, "", err
+		}
+
+		driver = nativeMCPDriver{manager}
 	}
 
 	return &authRuntime{driver: driver, binding: binding, store: rawStore}, id, nil
@@ -440,6 +478,25 @@ type builtinDriver struct {
 	setup        service.Setup
 }
 
+type nativeMCPDriver struct{ manager *mcpauth.Native }
+
+func (d nativeMCPDriver) Inspect(ctx context.Context) (service.Status, error) {
+	state, err := d.manager.Inspect(ctx)
+	return service.Status{State: state, Setup: service.Setup{Method: "mcp_native"}}, err
+}
+
+func (d nativeMCPDriver) Login(ctx context.Context, options service.LoginOptions) error {
+	if options.Replace {
+		return errors.New("native MCP setup does not support replacement; use explicit logout/setup")
+	}
+
+	return d.manager.Login(ctx, options.OpenBrowser)
+}
+
+func (d nativeMCPDriver) Authenticate(r *http.Request) error { return d.manager.Authenticate(r) }
+
+func (d nativeMCPDriver) ObserveResponse(r *http.Response) error { return d.manager.ObserveResponse(r) }
+
 func (d builtinDriver) Inspect(ctx context.Context) (service.Status, error) {
 	state, err := d.inspect(ctx)
 	return service.Status{State: state, Setup: d.setup}, err
@@ -453,7 +510,12 @@ func (d builtinDriver) Authenticate(r *http.Request) error { return d.authentica
 // without refreshing, discovery, or setup. Driver failures are sanitized.
 func (s *Server) AuthStatus(ctx context.Context, resource string) (service.Status, error) {
 	s.mu.Lock()
+
 	runtime := s.authRuntimes[s.resourceAuth[resource]]
+	if runtime == nil {
+		runtime = s.authRuntimes[resource]
+	}
+
 	s.mu.Unlock()
 
 	if runtime == nil {
@@ -552,8 +614,15 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 			}
 
 			cause := service.ErrUnavailable
+
+			var requirement *mcpauth.SetupRequirement
+
 			if errors.Is(err, service.ErrSetupRequired) {
 				cause = service.ErrSetupRequired
+			}
+
+			if errors.As(err, &requirement) {
+				cause = requirement
 			}
 
 			failures = append(failures, fmt.Errorf("auth %q setup failed: %w", id, cause))

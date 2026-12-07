@@ -7,17 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"alloy/internal/credentialstore"
 	"alloy/internal/localstate"
+	"alloy/internal/serverdefinition"
 
 	"github.com/gofrs/flock"
 )
@@ -25,12 +25,44 @@ import (
 func randomSuffix() string { return rand.Text()[:8] }
 
 func start(ctx context.Context, root, name string) error {
+	cfg, err := readConfig(root, name)
+	if err != nil {
+		return err
+	}
+
+	if _, err := compose(cfg); err != nil {
+		return err
+	}
+
+	if err := setExplicitStop(root, name, false); err != nil {
+		return err
+	}
+
+	return startConfig(ctx, root, cfg)
+}
+
+func startConfig(ctx context.Context, root string, cfg config) error {
+	name := cfg.Name
+	if _, err := compose(cfg); err != nil {
+		return err
+	}
+
 	if control(ctx, root, name, "GET", "/status", nil) == nil {
 		return nil
 	}
 
+	if err := rememberAuth(root, cfg); err != nil {
+		return err
+	}
+
 	dir, err := localstate.Directory(root, name)
 	if err != nil {
+		return err
+	}
+
+	// Pin the validated candidate. A manual edit racing startup must not change
+	// what the child applies after the previous daemon has already stopped.
+	if err := localstate.WriteJSON(filepath.Join(dir, "launch.json"), cfg.Definition); err != nil {
 		return err
 	}
 
@@ -151,46 +183,7 @@ func stop(ctx context.Context, root, name string) error {
 }
 
 func control(ctx context.Context, root, name, method, path string, value any) error {
-	binding, err := localstate.Read(root, name)
-	if err != nil {
-		return err
-	}
-
-	u, err := url.Parse(binding.ControlURL)
-	if err != nil || u.Scheme != "http" || net.ParseIP(u.Hostname()) == nil || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" {
-		return errors.New("invalid local control endpoint")
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, method, binding.ControlURL+path, nil)
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Authorization", "Bearer "+binding.Token)
-
-	transport := &http.Transport{Proxy: nil}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("control redirects are forbidden") }}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("server control returned %s", resp.Status)
-	}
-
-	if value != nil {
-		return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(value)
-	}
-
-	return nil
+	return controlValue(ctx, root, name, method, path, nil, value)
 }
 
 type nodeView struct {
@@ -207,7 +200,7 @@ func serve(ctx context.Context, root, name string) error {
 		return err
 	}
 
-	cfg, err := readConfig(root, name)
+	cfg, err := readConfigFile(root, name, "launch.json")
 	if err != nil {
 		return err
 	}
@@ -235,11 +228,17 @@ func serve(ctx context.Context, root, name string) error {
 		return err
 	}
 
+	if err := rememberAuth(root, cfg); err != nil {
+		return err
+	}
+
 	if err := srv.SetEventStorePath(filepath.Join(dir, "events.sqlite")); err != nil {
 		return err
 	}
 
 	token := rand.Text() + rand.Text()
+	controlToken := rand.Text() + rand.Text()
+
 	if err := srv.EnableLocalAccess(token); err != nil {
 		return err
 	}
@@ -281,15 +280,19 @@ func serve(ctx context.Context, root, name string) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(serverView{Name: name, Directory: dir, Live: true})
+		_ = json.NewEncoder(w).Encode(serverView{Name: name, Directory: dir, Live: true, AppliedRevision: definitionRevision(cfg.Definition)})
 	})
 	mux.HandleFunc("GET /nodes", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode(srv.ConnectedNodes()) })
 	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		once.Do(func() { close(stopping) })
 	})
+
+	closeSetups := setupManagement(ctx, mux, srv, cfg)
+	defer closeSetups()
+
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+		if r.Header.Get("Origin") != "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+controlToken)) != 1 {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -307,6 +310,9 @@ func serve(ctx context.Context, root, name string) error {
 
 	defer func() {
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+		closeSetups()
+
 		defer shutdownCancel()
 
 		_ = httpServer.Shutdown(shutdownCtx)
@@ -317,7 +323,26 @@ func serve(ctx context.Context, root, name string) error {
 		}
 	}()
 
-	binding := localstate.Binding{URL: "http://" + srv.Addr(), ControlURL: "http://" + listener.Addr().String(), Token: token}
+	if prior, err := credentialstore.ReadPrivateFile(filepath.Join(dir, "last-applied.json")); err == nil {
+		var old serverdefinition.Definition
+		if json.Unmarshal(prior, &old) != nil || old.SchemaVersion != serverdefinition.Version {
+			return errors.New("last-applied snapshot is invalid or newer than this CLI; refusing to overwrite it")
+		}
+
+		if definitionRevision(old) != definitionRevision(cfg.Definition) {
+			if err := localstate.WriteJSON(filepath.Join(dir, "previous-applied.json"), old); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	if err := localstate.WriteJSON(filepath.Join(dir, "last-applied.json"), cfg.Definition); err != nil {
+		return err
+	}
+
+	binding := localstate.Binding{URL: "http://" + srv.Addr(), ControlURL: "http://" + listener.Addr().String(), Token: token, ControlToken: controlToken}
 
 	if err := localstate.WriteJSON(filepath.Join(dir, "runtime.json"), binding); err != nil {
 		return err

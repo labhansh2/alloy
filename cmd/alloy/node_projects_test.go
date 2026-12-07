@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"alloy/internal/localstate"
+	"alloy/internal/serverdefinition"
 	"alloy/node"
 )
 
@@ -200,13 +201,18 @@ func TestJSONEnvelopeErrorsAndHelp(t *testing.T) {
 	}
 }
 
-func TestLegacyReservedServerEscape(t *testing.T) {
+func TestReservedServerEscape(t *testing.T) {
 	root := testHome(t)
 	if err := privateDirectory(filepath.Join(root, "node")); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := localstate.WriteJSON(filepath.Join(root, "node", "server.json"), config{Name: "node", Account: "legacy", Resources: []string{}}); err != nil {
+	definition := serverdefinition.Definition{SchemaVersion: 1, Name: "node", Access: serverdefinition.Access{Mode: "same_user"}, Resources: map[string]serverdefinition.Resource{}}
+	if err := localstate.WriteJSON(filepath.Join(root, "node", "server.json"), definition); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := localstate.WriteJSON(filepath.Join(root, "node", "state.json"), privateConfig{Version: 1, Name: "node", Account: "test"}); err != nil {
 		t.Fatal(err)
 	}
 

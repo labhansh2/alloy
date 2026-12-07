@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "name": "oauth",
+  "access": { "mode": "same_user" },
+  "resources": {
+    "company": {
+      "kind": "http",
+      "endpoint": "https://company.example/api",
+      "auth": {
+        "driver": "oauth",
+        "issuer": "https://login.company.example",
+        "client_id": "registered-public-client",
+        "redirect_url": "http://127.0.0.1:53000/callback",
+        "scopes": ["read", "write"]
+      }
+    },
+    "company-mcp": {
+      "kind": "mcp",
+      "endpoint": "https://company.example/mcp",
+      "auth": {
+        "driver": "mcp_oauth",
+        "issuer": "https://login.company.example",
+        "client_id": "registered-mcp-client",
+        "redirect_url": "http://127.0.0.1:53001/oauth/callback",
+        "introspection_url": "https://login.company.example/introspect",
+        "resource_metadata_url": "https://company.example/.well-known/oauth-protected-resource/mcp"
+      }
+    }
+  }
+}

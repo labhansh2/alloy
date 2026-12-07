@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "name": "connections",
+  "access": { "mode": "same_user" },
+  "auth": {
+    "github-account": { "driver": "api_key", "source": { "type": "managed" } }
+  },
+  "resources": {
+    "openai": { "use": "alloy.openai" },
+    "github": {
+      "kind": "http",
+      "endpoint": "https://api.github.com",
+      "auth": {
+        "profile": "github-account",
+        "apply": { "type": "header", "name": "Authorization" }
+      },
+      "limits": { "timeout_seconds": 30, "max_request_bytes": 1048576 }
+    },
+    "github-search": {
+      "kind": "http",
+      "endpoint": "https://api.github.com/search",
+      "auth": {
+        "profile": "github-account",
+        "apply": { "type": "header", "name": "Authorization" }
+      }
+    },
+    "public-api": {
+      "kind": "http",
+      "endpoint": "https://example.com/api",
+      "auth": { "mode": "none" }
+    },
+    "local-mcp": {
+      "kind": "mcp",
+      "endpoint": "http://127.0.0.1:3001/mcp",
+      "auth": { "mode": "none" }
+    },
+    "notion": {
+      "kind": "mcp",
+      "endpoint": "https://mcp.notion.com/mcp",
+      "auth": { "driver": "mcp_oauth", "scopes": ["default"] }
+    }
+  },
+  "harness_profiles": {
+    "research": {
+      "provider": "openai",
+      "mcp": ["notion"],
+      "opencode": { "model": "selected-model", "api": "openai-responses" }
+    }
+  }
+}

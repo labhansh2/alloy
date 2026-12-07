@@ -120,7 +120,7 @@ New Go registrations use shared `service` declarations: inline auth by default, 
 
 Existing OpenAI account/API-key helpers, Google/Anthropic environment or managed constructors, `mcp.OAuth`, and provider/MCP callbacks remain supported with their existing credential formats and preflight behavior. Check each integration's eligibility and protocol limits rather than treating vendor credentials as interchangeable.
 
-Trusted Go integrations may inject a `credentials.Store` or a lifecycle-aware authentication driver separately from declarations. The store supplies locking/persistence, not a universal token schema or grant. See [provider helpers](sdk-reference/providers.md), [OAuth settings](sdk-reference/mcp.md#upstream-oauth), and [credential reference](sdk-reference/credentials.md). General JSON server loading and executable extensions remain [future server design](server.md).
+Trusted Go integrations may inject a `credentials.Store` or a lifecycle-aware authentication driver separately from declarations. The store supplies locking/persistence, not a universal token schema or grant. See [provider helpers](sdk-reference/providers.md), [OAuth settings](sdk-reference/mcp.md#upstream-oauth), and [credential reference](sdk-reference/credentials.md). CLI-owned [JSON server definitions](server.md#json-first-server-definition) compile supported built-ins; executable extensions remain future work and are not accepted as JSON commands.
 
 ## TypeScript usage
 

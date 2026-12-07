@@ -7,37 +7,73 @@ import (
 	"strings"
 
 	"alloy/internal/localstate"
+	"alloy/internal/serverdefinition"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 )
 
-func parseCreateArgs(args []string) (path, name string, err error) {
+type createOptions struct {
+	Path, Name string
+	Clean      bool
+}
+
+// Defaults are explicit authored declarations, never hidden runtime resources.
+// Each new server gets fresh maps and its own managed credential namespace.
+func newServerDefinition(name string, clean bool) serverdefinition.Definition {
+	d := serverdefinition.Definition{SchemaVersion: serverdefinition.Version, Name: name, Access: serverdefinition.Access{Mode: "same_user"}, Resources: map[string]serverdefinition.Resource{}}
+	if clean {
+		return d
+	}
+
+	d.Resources = map[string]serverdefinition.Resource{
+		"openai":     {Use: "alloy.openai"},
+		"openai-key": {Kind: "provider", Adapter: "openai", Auth: &serverdefinition.Auth{Driver: "api_key"}},
+		"gemini":     {Kind: "provider", Adapter: "google", Auth: &serverdefinition.Auth{Driver: "api_key"}},
+		"anthropic":  {Kind: "provider", Adapter: "anthropic", Auth: &serverdefinition.Auth{Driver: "api_key"}},
+	}
+	d.HarnessProfiles = map[string]serverdefinition.Harness{
+		"codex":    {Provider: "openai", Codex: &serverdefinition.CodexOptions{}},
+		"opencode": {Provider: "openai", OpenCode: &serverdefinition.OpenCodeOptions{Model: "gpt-6-luna", API: "openai-responses"}},
+	}
+
+	return d
+}
+
+func parseCreateArgs(args []string) (createOptions, error) {
+	var options createOptions
+
 	for i := 0; i < len(args); i++ {
 		switch {
+		case args[i] == "--clean":
+			if options.Clean {
+				return options, errors.New("create: use --clean once")
+			}
+
+			options.Clean = true
 		case args[i] == "--name":
-			if name != "" || i+1 == len(args) {
-				return "", "", errors.New("create: use --name <server-name> once")
+			if options.Name != "" || i+1 == len(args) {
+				return options, errors.New("create: use --name <server-name> once")
 			}
 
 			i++
 
-			name = args[i]
-			if err := localstate.ValidateName(name); err != nil {
-				return "", "", err
+			options.Name = args[i]
+			if err := localstate.ValidateName(options.Name); err != nil {
+				return options, err
 			}
 		case strings.HasPrefix(args[i], "-"):
-			return "", "", fmt.Errorf("create: unknown option %q", args[i])
+			return options, fmt.Errorf("create: unknown option %q", args[i])
 		default:
-			if path != "" || args[i] == "" {
-				return "", "", errors.New("usage: alloy create [path] [--name <server-name>]")
+			if options.Path != "" || args[i] == "" {
+				return options, errors.New("usage: alloy create [path] [--name <server-name>] [--clean]")
 			}
 
-			path = args[i]
+			options.Path = args[i]
 		}
 	}
 
-	return path, name, nil
+	return options, nil
 }
 
 type namePrompt struct {

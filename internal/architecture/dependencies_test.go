@@ -58,7 +58,7 @@ func TestInternalPackagesDoNotImportSDKFacades(t *testing.T) {
 			}
 			// OAuth deliberately consumes the public, injectable locked-store
 			// contract. It must not construct or select a concrete store.
-			if (owner == "mcp/auth" || owner == "http") && importPath == "alloy/credentials" {
+			if (owner == "mcp/auth" || owner == "http" || owner == "provider") && importPath == "alloy/credentials" {
 				name := "credentials"
 				if spec.Name != nil {
 					name = spec.Name.Name
