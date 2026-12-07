@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Alloy server definition v1",
+  "description": "Configuration only. Credentials and runtime state must remain private. Semantic validation is required before composition.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "name", "access", "resources"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$",
+      "not": { "enum": ["list", "create", "help", "version", "_serve"] }
+    },
+    "access": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": { "mode": { "const": "same_user" } }
+    },
+    "auth": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/concreteAuth" }
+    },
+    "resources": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/resource" }
+    },
+    "harness_profiles": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/harness" }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+      "not": { "enum": [".", ".."] }
+    },
+    "endpoint": { "type": "string", "minLength": 1, "format": "uri" },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "managed" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "env"],
+          "properties": {
+            "type": { "const": "environment" },
+            "env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          }
+        }
+      ]
+    },
+    "managed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "managed" } }
+    },
+    "apply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "name"],
+      "properties": {
+        "type": { "const": "header" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^ \\t\\r\\n]+$"
+      }
+    },
+    "concreteAuth": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["driver"],
+          "properties": {
+            "driver": { "const": "api_key" },
+            "source": { "$ref": "#/$defs/source" },
+            "apply": { "$ref": "#/$defs/apply" },
+            "setup": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["url"],
+              "properties": { "url": { "$ref": "#/$defs/endpoint" } }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["driver"],
+          "properties": {
+            "driver": { "const": "openai" },
+            "method": { "const": "browser" },
+            "source": { "$ref": "#/$defs/managed" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["driver", "client_id", "redirect_url"],
+          "anyOf": [
+            { "required": ["issuer"] },
+            { "required": ["authorization_url", "token_url"] }
+          ],
+          "dependentRequired": {
+            "authorization_url": ["token_url"],
+            "token_url": ["authorization_url"]
+          },
+          "properties": {
+            "driver": { "const": "oauth" },
+            "source": { "$ref": "#/$defs/managed" },
+            "issuer": { "$ref": "#/$defs/endpoint" },
+            "authorization_url": { "$ref": "#/$defs/endpoint" },
+            "token_url": { "$ref": "#/$defs/endpoint" },
+            "client_id": { "type": "string", "minLength": 1 },
+            "redirect_url": { "$ref": "#/$defs/endpoint" },
+            "scopes": { "$ref": "#/$defs/scopes" },
+            "resource": { "$ref": "#/$defs/endpoint" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["driver"],
+          "dependentRequired": {
+            "client_id": ["redirect_url"],
+            "redirect_url": ["client_id"]
+          },
+          "properties": {
+            "driver": { "const": "mcp_oauth" },
+            "source": { "$ref": "#/$defs/managed" },
+            "issuer": { "$ref": "#/$defs/endpoint" },
+            "resource_metadata_url": { "$ref": "#/$defs/endpoint" },
+            "client_id": { "type": "string", "minLength": 1 },
+            "redirect_url": {
+              "type": "string",
+              "pattern": "^http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}/oauth/callback$"
+            },
+            "scopes": { "$ref": "#/$defs/scopes" },
+            "introspection_url": { "$ref": "#/$defs/endpoint" },
+            "identity_fields": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/name" }
+            }
+          }
+        }
+      ]
+    },
+    "auth": {
+      "oneOf": [
+        { "$ref": "#/$defs/concreteAuth" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["profile"],
+          "properties": {
+            "profile": { "$ref": "#/$defs/name" },
+            "apply": { "$ref": "#/$defs/apply" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": { "mode": { "enum": ["none", "mcp_native"] } }
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036
+        },
+        "max_request_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775806
+        }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "use": { "const": "alloy.openai" },
+        "kind": { "enum": ["http", "provider", "mcp"] },
+        "adapter": { "enum": ["openai", "google", "anthropic"] },
+        "endpoint": { "$ref": "#/$defs/endpoint" },
+        "auth": { "$ref": "#/$defs/auth" },
+        "limits": { "$ref": "#/$defs/limits" }
+      },
+      "oneOf": [
+        {
+          "required": ["use"],
+          "properties": {
+            "kind": { "const": "provider" },
+            "adapter": { "const": "openai" }
+          }
+        },
+        {
+          "required": ["kind", "adapter", "auth"],
+          "not": { "required": ["use"] },
+          "properties": { "kind": { "const": "provider" } }
+        },
+        {
+          "required": ["kind", "endpoint", "auth"],
+          "not": {
+            "anyOf": [{ "required": ["use"] }, { "required": ["adapter"] }]
+          },
+          "properties": { "kind": { "const": "http" } }
+        },
+        {
+          "required": ["kind", "endpoint"],
+          "not": {
+            "anyOf": [{ "required": ["use"] }, { "required": ["adapter"] }]
+          },
+          "properties": { "kind": { "const": "mcp" } }
+        }
+      ]
+    },
+    "harness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider"],
+      "oneOf": [{ "required": ["codex"] }, { "required": ["opencode"] }],
+      "properties": {
+        "provider": { "$ref": "#/$defs/name" },
+        "mcp": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "codex": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": { "type": "string" },
+            "sandboxMode": { "type": "string" },
+            "approvalPolicy": { "type": "string" },
+            "webSearchMode": { "type": "string" },
+            "disableShell": { "type": "boolean" }
+          }
+        },
+        "opencode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["model", "api"],
+          "properties": {
+            "model": { "type": "string", "minLength": 1 },
+            "api": { "enum": ["openai-responses", "openai-chat-completions"] }
+          }
+        }
+      }
+    }
+  }
+}

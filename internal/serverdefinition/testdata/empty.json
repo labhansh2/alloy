@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "name": "empty",
+  "access": { "mode": "same_user" },
+  "resources": {}
+}
