@@ -2,9 +2,11 @@
 
 Alloy manages access and server-side authentication without translating inference APIs. A provider registration is a named upstream connection, not a model catalog or an agent harness.
 
-**Implemented scope:** see the [current SDK specification](../docs/sdk.md) for the complete request path, authorization, lifecycle, buffering/timeouts, and support boundaries. The native SDK runs on the node, requests/responses pass through the Alloy gateway, and the upstream provider runs the model. Codex SDK support, interactive credential issuance, and remote helper enrollment are not implemented by these integrations.
+**Implemented scope:** see [server forwarding](../docs/server.md#native-http-gateway-behavior) for request processing and the [provider API reference](../docs/sdk-reference/providers.md) for exact settings/defaults. The native SDK runs on the node, requests/responses pass through the Alloy gateway, and the upstream provider runs the model. Harness execution, interactive credential issuance, and remote helper enrollment are not implemented by these provider helpers; local Codex/OpenCode composition is covered separately in the [harness reference](../docs/sdk-reference/harness.md).
 
 ## Package boundaries
+
+The planned [JSON-first service model](../docs/server.md#proposed-json-first-server-definition) will share auth profiles/setup metadata across providers, HTTP services, and MCP while keeping protocol policy separate. It is not a new public API today: current custom Go providers still supply `Auth`, `CheckAuth`, and `Login` callbacks. Known wrappers should eventually be conveniences over the same declarations, not separate login systems. CLI-owned selection and startup-with-missing-auth are proposals, not changes to the SDK preflight contract documented below.
 
 - `alloy/provider`: public configuration, connection settings, and authentication helpers. Custom integrations return `provider.Config` and may supply their own `Auth`, `CheckAuth`, and `Login` callbacks.
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.

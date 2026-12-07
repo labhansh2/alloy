@@ -4,6 +4,8 @@ An **experimental, unpublished** ESM client for the existing Go Alloy server. It
 
 Implemented: provider/MCP/public-MCP connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
 
+**Planned server direction, not new TypeScript functionality:** the CLI should own one [JSON-first server definition](../../docs/server.md#proposed-json-first-server-definition) and shared service setup. A separate TypeScript server-declaration SDK or automatic merging of `server.ts` with JSON is not a prerequisite. Custom cross-language tools should prefer MCP; future auth/backend process bindings require an explicit versioned protocol. General HTTP node connections, callable agents, skills, gRPC, distributed capability hosts, and remote credential provisioning remain proposals; see [architectural boundaries](../../docs/architecture.md#architectural-boundaries). Existing provider/MCP/event contracts do not change merely because this direction is documented.
+
 ## Build and use locally
 
 From the repository root:

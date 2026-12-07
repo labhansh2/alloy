@@ -1,6 +1,6 @@
 # CLI
 
-**Status: implemented local macOS/Linux CLI; future workflows are marked below.** Install from this checkout with `go install ./cmd/alloy`. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See [SDK contracts](sdk.md) for implementation guarantees and [alpha examples](../examples/alpha/README.md) for application code.
+**Status: implemented local macOS/Linux CLI; future workflows are marked below.** Install from this checkout with `go install ./cmd/alloy`. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See the [SDK reference](sdk-reference/README.md) for API contracts and [alpha examples](../examples/alpha/README.md) for application code.
 
 ## Responsibilities and interaction
 
@@ -174,25 +174,69 @@ All JSON commands return one versioned document:
 
 This replaces the earlier raw-array/raw-object format. JSON mode never launches terminal prompts or the live overview. Non-TTY text uses static grouped output; explicit arguments resolve all selection ambiguities. Standard failures return `kind: "error"` with `error.code` and `error.message`, including `server_not_found`, `server_unreachable`, `server_selection_required`, `node_not_found`, `node_reference_ambiguous`, and `definition_invalid`. Batch-login partial failures instead return their single result document (`data.ok: false`) and nonzero exit status. JSON contains no runtime credentials. Known sensitive keys, credential-like strings, endpoint user-info/query values, and sensitive launch flags are redacted; secrets should never be authored into metadata or command strings in the first place.
 
+## Proposed declarative service setup
+
+### Proposed profile composition and import
+
+During install/setup, offer to discover skills and relevant nonsecret configuration from agents already installed on the device and import the user's approved selection into Alloy. Preview the source, selected items, and conflicts before changing anything; allow skipping import, and never silently copy credentials or overwrite existing setup. Detection, supported formats, storage, and translation between harnesses remain future design work.
+
+Apply progressive disclosure to authoring as well as inspection: start a profile or agent-call node with a small set of choices and useful defaults, then expose model overrides, skill references, and advanced harness-specific options as needed. CLI-guided composition and direct YAML/options/config editing should describe the same choices, not competing models. Profiles remain composition today; full per-harness configuration coverage and [YAML agent-call nodes](node.md#proposed-yaml-agent-call-nodes) are proposals.
+
+### Proposed service setup workflow
+
+**Selected next direction, not current command/schema support.** One user-authored `server.json` declares a logical server; CLI edits and direct edits use the same versioned validation/composition path. The current private CLI configuration is not the [proposed general schema](server.md#proposed-json-first-server-definition). Migrate it explicitly without losing identities, existing logins, grants, or node projects. Go embedding remains available; no mandatory Go/TypeScript declaration SDK or merging of multiple code/JSON server definitions is planned. Extension implementations may eventually be referenced explicitly; inspection and JSON validation must not execute them.
+
+Desired workflow (the `--login` selector is not implemented):
+
+```sh
+alloy teralith start
+alloy teralith --login
+alloy teralith --login all
+alloy teralith login weather
+alloy teralith login all
+```
+
+For this proposal, a valid declaration may start before service authentication. Show a concise warning naming unavailable services/profiles and suggesting `alloy teralith --login`. Distinguish daemon liveness, credentials available, authentication required, temporary auth/backend failure, and upstream validation when explicitly requested. A valid local credential does not prove remote entitlement/quota/connectivity. Invalid configuration and essential listener/state failures remain errors. Failed service authentication must not stop unrelated capabilities or allow unauthenticated upstream traffic.
+
+An explicitly declared no-auth upstream is different from missing credentials: show auth not required and skip it during selected/all-configured login. Omitted or unresolved auth is not an implicit no-auth declaration. The resource still needs Alloy-side permission and is not automatically public; see the [no-auth rule](server.md#proposed-json-first-server-definition).
+
+`--login` should show a service selector with missing-auth entries preselected; users can select only the services they want. Explicit single-service and all-configured forms remain available. Resolve selection to profiles, deduplicate only compatible shared setup, and use each profile's selected method, rather than applying one global browser/token method to a mixed batch. Never add unrelated catalog entries or silently switch account/method. Existing list/inspect operations remain read-only and do not refresh credentials or initiate setup.
+
+The proposed `--login all` should be an explicit all-configured counterpart to the selector, equivalent in intent to `login all`. Include every applicable configured profile, but reuse valid credentials rather than forcing fresh consent or reopening key pages unnecessarily. Reauthorization/replacement needs an explicit separate action whose exact syntax remains to be finalized. These flags are proposed aliases, not additional commands accepted today.
+
+A user adding an unknown service should be able to select a generic API-key or OAuth setup in the CLI and enter structured endpoint/discovery/client/scope/source settings; no vendor-specific package or handwritten callback is required for supported standard behavior. Known-service presets fill the same fields and retain their extra policy. OAuth client registration or a client secret may still need provisioning through that service; store secrets through protected input/references, not JSON fields. Unsupported proprietary behavior is a clear extension requirement, not a silent fallback or arbitrary executable downloaded by the wizard.
+
+For managed API keys, show/open the declared creation URL, request hidden input, validate and save to encrypted storage. A URL is guidance, not automated key creation. For OAuth, run approved discovery/configuration and the verified callback/device flow; missing client registration/configuration must be reported rather than invented. Valid saved profiles can be reused; reauthorization is explicit. Environment-source profiles show required references/instructions and must not claim a managed credential was saved. Unknown/custom drivers require a supported implementation, not an arbitrary command guessed from metadata.
+
+Make lifecycle ownership visible: Alloy should renew supported managed credentials and save rotating tokens so users do not maintain them manually. Normal requests may acquire/refresh under the selected driver's policy but never open a browser. Show a recoverable temporary auth failure separately from an explicit re-login requirement; outages must not force needless consent or destroy saved tokens. If the upstream revokes access or offers no renewable credential, give specific setup guidance instead of promising uninterrupted login forever.
+
+Interactive flows should be sequential by default to avoid mixing accounts, prompts, and callback state. Preserve per-service/profile results on partial failure and cancellation. JSON/noninteractive mode must not launch browsers or terminal prompts: return required actions or consume explicit protected input. Treat authorization links/device codes as sensitive ephemeral setup material, not ordinary persistent logs or inspection metadata. Login never changes grants or writes secret values into definitions.
+
+Running-daemon setup requires protected local management coordination separate from resource routes/node invocation tokens. The CLI owns prompting/browser interaction; credential mutation/renewal must have one coordinated owner. Routine login should eventually update affected availability without restarting unrelated services; today's CLI restart behavior remains documented above until implemented. Administrative and resource-use permissions must stay separate even if one local OS user currently has both.
+
+Default local interactive storage is encrypted Alloy-managed records. An optional generated `.env.example` contains only declared environment inputs, empty placeholders, and setup guidance; never automatically write a secret-bearing `.env`. Automation uses protected files/FDs or deployment secret injection. Remote setup from an authorized machine is a later requirement: identify the destination host/profile, verify identity/permission, and deliver credentials securely to the consuming host. Neither remote callback forwarding nor secret delivery is implemented today.
+
+General HTTP, skills, callable agents, distributed hosts, gRPC, and server-side CLI access are not delivered by these command sketches. See the [architectural boundaries](architecture.md#architectural-boundaries) and [agent execution direction](server.md#callable-agent-execution).
+
 ## Proposed scaffolding and discovery
 
 Capability/schema discovery is not implemented. Future authoring can use an [authenticated discovery protocol](architecture.md#proposed-authenticated-discovery) to learn permitted resources/subjects and payload contracts before generating code. Discovery, repository access, grants, installation, and execution remain distinct.
 
 ## Proposed editing and deployments
 
-Keep source in user-owned version control. Agents may propose reviewed diffs; seeing a node or its events does not imply permission to read/edit its source or deploy it. See [runtime version boundaries](runtime.md#proposed-source-deployments-and-runtime-state).
+Keep source in user-owned version control. Agents may propose reviewed diffs; seeing a node or its events does not imply permission to read/edit its source or deploy it. See [source and deployment state](server.md#source-and-deployment-state).
 
 ## Proposed server and node workflows
 
-Background node stop/restart, approved runners, managed environments, generic resource authoring, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [process roles](runtime.md#background-server-and-helper-processes).
+Background node stop/restart, managed environments, generic resource authoring, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [node lifecycle ownership](node.md#lifecycle-and-execution-ownership) and the [implemented daemon lifecycle](#lifetime-and-deletion).
 
 ## Proposed interactive key issuance
 
 Portable credential issuance is not implemented by `AddClient` or local project registration. A future workflow selects configured accounts/capabilities, reviews enforceable grants and lifetime, and deliberately hands a distinct revocable credential off through protected input/output. Provider-wide access must not be advertised as model-, operation-, or budget-limited. See [delegation policy](security.md#proposed-interactive-key-issuance-and-delegation).
 
-## Proposed SSH-assisted machine authorization
+## Proposed pairing
 
-Provisioning would SSH **into the target being authorized**, verify both SSH identity and server-side delegation authority, and arrange an independent target helper identity—not copy primary-machine/upstream credentials. The target would connect directly to the original server by default; the provisioning machine may then go offline. Enrollment, verified remote transport, and helper packaging remain unimplemented. See [runtime enrollment](runtime.md#proposed-ssh-assisted-helper-enrollment).
+Pairing is the future direction for connecting the system across machines; a dedicated helper is not required. The participants, identity/approval exchange, networking, and topology remain undecided. Existing key-based client access is separate. Pairing independent servers and distributing one logical system across hosts must not be conflated. No pairing command or SSH provisioning workflow is selected; see [architectural questions](architecture.md#pairing-direction).
 
 ## Proposed diagnostics and maintenance
 

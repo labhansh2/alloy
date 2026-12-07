@@ -113,7 +113,7 @@ If Alloy later operates a hosted deployment service, unattended deployment needs
 ## Suggested implementation order
 
 1. **Local packaging:** one server binary/image, simple supervision, prepared node environments, and stable private configuration paths. Event clients use the built-in SQLite store on the server; no separate database service is required.
-2. **One remote reference deployment:** a single-instance VM/container path, verified WSS/HTTP/SSE behavior, protected identity/OAuth and event state, and a deployed node reconnecting after restart. Report the deployed source revision or artifact digest; see [source and state](../runtime.md#proposed-source-deployments-and-runtime-state).
+2. **One remote reference deployment:** a single-instance VM/container path, verified WSS/HTTP/SSE behavior, protected identity/OAuth and event state, and a deployed node reconnecting after restart. Report the deployed source revision or artifact digest; see [source and state](../server.md#source-and-deployment-state).
 3. **One optional managed-cloud adapter:** select from actual user demand and a live compatibility test. Generate reviewable native provider configuration and reuse native authentication before building a broad hosted deployment control plane.
 4. **Specialized node targets:** Vercel Daemons/container jobs, Cloudflare Containers, and request-scoped integrations where appropriate. Each needs its own lifecycle/compatibility tests; no universal deploy button promise.
 

@@ -35,7 +35,7 @@ cd examples/alpha/nodes/event-publisher-node
 go run . -server http://127.0.0.1:PORT -message "hello from another node"
 ```
 
-The publisher prints the accepted event ID and exits; the subscriber prints the same ID, the authenticated publisher name, and the message. To see offline delivery, stop the subscriber with Ctrl-C, publish another message, then restart the subscriber with the same token. You can also restart Alloy before reconnecting the subscriber: use the same SQLite file and the new server address. Set `ALLOY_EVENT_STORE_PATH` in the server environment if you want a separate demo database. Events published before the first subscription aren't replayed. See the [SDK event contract](../../docs/sdk.md#durable-events-between-go-nodes) for the database location, delivery leases, and retry behavior.
+The publisher prints the accepted event ID and exits; the subscriber prints the same ID, the authenticated publisher name, and the message. To see offline delivery, stop the subscriber with Ctrl-C, publish another message, then restart the subscriber with the same token. You can also restart Alloy before reconnecting the subscriber: use the same SQLite file and the new server address. Set `ALLOY_EVENT_STORE_PATH` in the server environment if you want a separate demo database. Events published before the first subscription aren't replayed. See [server storage](../../docs/server.md#event-coordination-and-storage) for the database location and the [event reference](../../docs/sdk-reference/node.md#durable-events) for leases and retries.
 
 ## Run the Codex–OpenCode event relay
 

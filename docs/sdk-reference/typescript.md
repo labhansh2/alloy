@@ -1,0 +1,70 @@
+# Experimental TypeScript API
+
+An unpublished ESM node consumer of the Go server, not a server-authoring SDK. Imports use the local package identifier `@alloy/sdk`; see [build/setup and tested runtime scope](../../sdk/typescript/README.md). The core uses Web APIs, with no implicit filesystem/environment lookup, CLI-binding reader, or handshake session.
+
+## Node construction and methods
+
+```ts
+interface NodeConfig {
+  name: string;
+  serverURL: string;
+  clientToken: string;
+  fetch: Fetch;
+}
+interface RequestOptions {
+  signal?: AbortSignal;
+}
+```
+
+`new AlloyNode(config)` validates without I/O. URL restrictions match the local Go binding; token is required and must have 32–4096 printable non-whitespace ASCII characters. `fetch` is a required trusted transport, not an assumed proxy-free runtime default. See [transport requirements](../../sdk/typescript/README.md#choose-the-transport-explicitly).
+
+Public methods (each accepts optional `RequestOptions`):
+
+- `provider(name): Promise<ProviderConnection>`
+- `mcp(name): Promise<MCPConnection>`
+- `publicMCP(name): Promise<MCPConnection>`
+- `harnessProfile(name): Promise<HarnessConnection>`
+- `publish(subject, payload: JSONValue): Promise<string>`
+- `subscribe<T = JSONValue>(name, subject): Promise<Subscription<T>>`
+
+No method issues narrower tokens or runs a harness. Control requests are bounded to five seconds; event operations use fifteen seconds around ten-second polls. No automatic reconnection/replay is supplied. Cancellation/auth/protocol/transport failures are surfaced to the application.
+
+## Native connections and profiles
+
+`ProviderConnection` exposes readonly `baseURL`, `token`, and `fetch`; `MCPConnection` exposes readonly `url`, `token`, and `fetch`. Constructors accept `(endpoint, token, fetcher)` and only package settings; prefer node resolution for access checks. Authenticated fetch is restricted to the provider gateway subtree or exact MCP endpoint, rejects redirects, and strips caller cookies/proxy auth. It has no implicit one-minute native request deadline; callers own cancellation/cleanup. Injected transport still receives the credential and must be trusted.
+
+`HarnessConnection` contains `profile`, `provider`, and `mcp: ReadonlyMap<string, MCPConnection>`. `HarnessProfile` uses `provider`, `mcp`, and exactly one native options object, `codex` or `opencode`; see the [shared option meanings](harness.md). Lower-camel-case Codex fields and OpenCode `model`/`api` match wire configuration. Serialization/stringification of node/connection instances is redacted; explicit token/config objects are not safe to log.
+
+## Events
+
+```ts
+interface Event<T = JSONValue> {
+  readonly id: string;
+  readonly subject: string;
+  readonly producer: string;
+  readonly correlationId: string;
+  readonly causationId?: string;
+  readonly publishedAt: string;
+  readonly payload: T;
+}
+interface EventContext {
+  readonly signal: AbortSignal;
+  publish(subject: string, payload: JSONValue): Promise<string>;
+}
+type EventHandler<T = JSONValue> = (
+  event: Event<T>,
+  context: EventContext,
+) => void | Promise<void>;
+```
+
+`Subscription<T>.run(handler, options?)` returns `Promise<void>`, invokes handlers serially, and cannot run concurrently on one object; it may run again after stopping. Resolving acknowledges, throwing/rejecting fails, and caller cancellation releases with bounded cleanup and returns normally. Context expires two seconds before lease expiry. `context.publish` carries lineage; ordinary `node.publish` does not inherit async-local context.
+
+Delivery shares the [Go contract](node.md#durable-events): at least once, no backfill to newly created subscriptions, five-minute leases, retries after one/two seconds, and third-failure retention. Follow-up publish/input acknowledgment are not atomic. `T` is only a compile-time assertion; validate payloads yourself.
+
+`JSONValue` comprises JSON null/boolean/number/string/arrays/objects. Encoded payloads are limited to 512 KiB with Go-compatible escaping. Undefined, non-finite numbers, functions, symbols, bigint, and cycles are rejected. Use strings for large exact integers. `publishedAt` retains RFC3339 text; parsing as JavaScript milliseconds loses submillisecond precision.
+
+## Errors and exports
+
+`AlloyError` extends `Error` with `code: ErrorCode` and optional numeric `status`. Codes are `invalid_argument`, `unauthorized`, `forbidden`, `http`, `transport`, `protocol`, `aborted`, and `timeout`. Errors omit response bodies, tokens, underlying causes, and private abort reasons; native SDK calls retain native errors. Completion cleanup is bounded to three seconds/remaining lease time.
+
+The package also exports `Fetch`, `RequestOptions`, `JSONValue`, event types, `CodexOptions`, `OpenCodeOptions`, `HarnessProfile`, and `HarnessConnection`. Exact declarations live in [`src/index.ts`](../../sdk/typescript/src/index.ts) and its re-exported modules; shared fixtures in [`sdk/protocol`](../../sdk/protocol/README.md) check cross-language compatibility, not public wire-version stability.

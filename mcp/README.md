@@ -1,5 +1,7 @@
 # Native MCP connections
 
+The planned [JSON-first service model](../docs/server.md#proposed-json-first-server-definition) shares credential profiles and CLI-owned setup across MCP, providers, and HTTP services; it is not an implemented schema. MCP discovery still approves the protecting authorization server and binds tokens to the specific resource. A REST/API token or another MCP audience is not automatically interchangeable. Cross-language tools may use native MCP; managed stdio process ownership and arbitrary auth extensions remain proposals.
+
 Alloy shares a named MCP connection, not an Alloy-maintained list of tools. Use your ordinary MCP SDK or harness against its Streamable HTTP gateway. Upstream authentication stays on the server; the consumer uses a separately provisioned Alloy token.
 
 ## Server registration
@@ -63,7 +65,7 @@ Grant `"notes-work"` separately with `server.Client.MCP`. Run `srv.Login(ctx, se
 - **Public clients:** Alloy can register a public client dynamically when the issuer supports it. Alternatively, set `ClientID` and the exact registered `RedirectURL`, for example `http://127.0.0.1:8765/oauth/callback`. Authorization requires advertised S256 PKCE. Confidential clients, client-ID metadata documents, and arbitrary discovery redirects are outside this flow.
 - **Upstream policy:** Set `Scopes` when required. Optional `TokenEnv` names a server-only bearer override. Optional `IntrospectionURL` is an explicit-login status check for issuers that support public-client introspection. `IdentityFields` can pin upstream-supplied string fields on reauthorization; this is not OIDC identity verification.
 
-The [alpha example](../examples/alpha/README.md#notion-hosted-mcp) configures Notion using this same API. Its `NOTION_MCP_TOKEN` override must be a dedicated MCP token, not an ordinary Notion integration token. See the [SDK contract](../docs/sdk.md#upstream-mcp-oauth) for credential and trust boundaries.
+The [alpha example](../examples/alpha/README.md#notion-hosted-mcp) configures Notion using this same API. Its `NOTION_MCP_TOKEN` override must be a dedicated MCP token, not an ordinary Notion integration token. See [OAuth mechanics](../docs/server.md#upstream-mcp-oauth) and the [API reference](../docs/sdk-reference/mcp.md#upstream-oauth) for credential and trust boundaries.
 
 ## Public HTTPS access
 
@@ -103,7 +105,7 @@ For another native application, supply `connection.URL()` as its MCP Streamable 
 
 - Native message bodies are forwarded, not translated into Alloy APIs. Session IDs are replaced with client-bound opaque IDs; requests independently check grants, expiry, and revocation.
 - Streamable HTTP supports JSON and SSE responses. Streams count against concurrency limits, have a configurable total deadline, and must be closed by callers. Revocation blocks subsequent HTTP exchanges but does not cut off already admitted streams.
-- No stdio bridge, legacy HTTP+SSE, browser-origin MCP access, downstream OAuth server, catalog merging, per-tool grants, or request-triggered upstream login. Explicit integration-owned login is supported. The old internal MCP prototype remains separate.
+- No stdio bridge, legacy HTTP+SSE, browser-origin MCP access, downstream OAuth server, catalog merging, per-tool grants, or request-triggered upstream login. Explicit integration-owned login is supported.
 - `n.MCP` is an access check, not an upstream readiness check. Request/session limits and in-memory session expiry can require a native client to reconnect or initialize again.
 
-See the authoritative [SDK compatibility, lifecycle, limits, and security contract](../docs/sdk.md#native-mcp-connection-gateway) before deploying an upstream connection.
+See [server forwarding/session behavior](../docs/server.md#native-mcp-connection-gateway) and the [API reference](../docs/sdk-reference/mcp.md) before deploying an upstream connection.
