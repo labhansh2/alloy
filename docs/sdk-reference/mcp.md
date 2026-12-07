@@ -60,7 +60,11 @@ type Authorization struct {
 }
 ```
 
-Use `Authorization` as inline `Config.Authentication` or a named auth declaration. `AuthMethod` returns `mcp_oauth`. The server supplies the endpoint and configuration-bound managed store; the fields retain the discovery/client/scope meanings below. Named sharing requires the same exact resource/configuration, never an inferred REST/MCP token exchange. New registrations can start pending login, and `AuthStatus` never refreshes. Explicit setup currently rejects `service.LoginOptions.Replace` and browser overrides; browser consent retains the existing record-lock lifecycle.
+Use `Authorization` as inline `Config.Authentication` or a named auth declaration. `AuthMethod` returns `mcp_oauth`. The server supplies the endpoint and configuration-bound managed store; the fields retain the discovery/client/scope meanings below. Named sharing requires the same exact resource/configuration, never an inferred REST/MCP token exchange. New registrations can start pending login, and `AuthStatus` never refreshes. Explicit setup rejects `service.LoginOptions.Replace` (use logout/setup), but supports a caller-owned browser callback without logging the consent URL. Browser consent retains the existing record-lock lifecycle.
+
+`NativeAuthorization{}` (`AuthMethod: mcp_native`) opts into URL-first negotiation; it does not change zero-value `Config.Authentication`. Status begins `unknown`, and only one unambiguous initialize object may be sent without credentials. A matching native JSON/SSE initialize result records public access; 401 records an OAuth setup requirement. Subsequent traffic never retries anonymously after OAuth setup/backend failure or automatically opens a browser. Explicit setup uses the same MCP discovery/issuer policy. Public-to-401 transitions require setup; inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
+
+Explicit setup may return `*SetupRequirement` through `errors.As`; `Code()` reports `issuer_approval_required` or `client_registration_required` with static field-level guidance, and `errors.Is(err, service.ErrSetupRequired)` remains true. These errors contain no unapproved issuer URLs, authorization links, response bodies, or secret values. Other upstream/backend failures remain sanitized unavailable errors.
 
 ## Upstream OAuth
 

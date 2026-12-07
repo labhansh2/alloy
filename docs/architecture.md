@@ -6,7 +6,7 @@ Today, a local Go server supports provider/MCP connections, harness profile comp
 
 ## System structure
 
-The diagram separates **configuration**, **communication**, and **capability use**. Boxes represent responsibilities, not required packages, processes, or network services. The JSON configuration path and dashed remote-runtime path are proposals; the underlying local event and provider/MCP paths exist today.
+The diagram separates **configuration**, **communication**, and **capability use**. Boxes represent responsibilities, not required packages, processes, or network services. JSON definitions compile into the implemented local HTTP/provider/MCP, event, and harness-profile paths. The dashed remote-runtime path remains a proposal.
 
 ```mermaid
 flowchart TB

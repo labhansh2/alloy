@@ -6,15 +6,15 @@ This document describes how to define and compose that foundation. [Architecture
 
 ## Authoring model and current status
 
-- **Selected direction:** one `server.json` defines each CLI-managed server, edited directly or through the CLI. The general schema and CLI authoring remain proposals; shared auth/setup declarations are implemented in Go first.
-- **Available today:** the CLI manages local servers using narrower private configuration. Go applications can embed a server with HTTP/provider/MCP connections, inline auth or optional named profiles, client grants, harness profiles, and durable events. An experimental TypeScript SDK consumes provider/MCP connections and events; it does not declare servers or resolve general HTTP connections.
+- **Available today:** one versioned `server.json` defines each CLI-managed server's resources, authentication, native harness profiles, and explicit same-user access. Edit it directly or validate/save a candidate through `configure`; `apply` restarts with a pinned validated revision. Credential setup and logout do not restart the daemon.
+- **Go embedding:** applications can register HTTP/provider/MCP connections, inline auth or optional named profiles, client grants, harness profiles, and durable events. An experimental TypeScript SDK consumes provider/MCP connections and events; it does not declare servers or resolve general HTTP connections.
 - **Separate execution modes:** a CLI-managed server owns its configuration/lifecycle; a Go-embedded server belongs to its application. Do not silently merge JSON with Go/TypeScript definitions or require language-specific declaration SDKs.
 
 Nodes may live in separate projects and own their lifecycle. Registering a node project does not install it, execute it, or grant access. See [local project behavior](node.md#cli-managed-local-projects).
 
-## Proposed JSON-first server definition
+## JSON-first server definition
 
-**Illustrative draft, not accepted configuration today.** Field names, schema versioning, and migration remain to be finalized. The existing CLI's private `server.json` is not this general schema; migration must preserve identities, credentials, grants, and node projects rather than reinterpret a file based on its name.
+`alloy definition validate <file>` checks a version 1 definition without applying it; `alloy definition schema` prints its editor JSON Schema. The CLI compiles this definition into the existing Go server registrations, not a parallel runtime. Pre-release private catalog configurations are rejected with recreate guidance, not migrated or reinterpreted. Go embedding remains independent.
 
 ```json
 {
@@ -22,11 +22,6 @@ Nodes may live in separate projects and own their lifecycle. Registering a node 
   "name": "teralith",
   "access": { "mode": "same_user" },
   "auth": {
-    "openai-work": {
-      "driver": "openai",
-      "method": "browser",
-      "source": { "type": "managed" }
-    },
     "deployment-service-account": {
       "driver": "api_key",
       "source": { "type": "managed" },
@@ -41,9 +36,7 @@ Nodes may live in separate projects and own their lifecycle. Registering a node 
   },
   "resources": {
     "openai": {
-      "kind": "provider",
-      "adapter": "openai",
-      "auth": { "profile": "openai-work" }
+      "use": "alloy.openai"
     },
     "deployment-control": {
       "kind": "http",
@@ -62,10 +55,9 @@ Nodes may live in separate projects and own their lifecycle. Registering a node 
   },
   "harness_profiles": {
     "research": {
-      "harness": "opencode",
       "provider": "openai",
-      "mcps": ["notion"],
-      "options": { "model": "selected-model" }
+      "mcp": ["notion"],
+      "opencode": { "model": "selected-model", "api": "openai-responses" }
     }
   }
 }
@@ -73,19 +65,23 @@ Nodes may live in separate projects and own their lifecycle. Registering a node 
 
 Here, `deployment-control` represents an organization's deployment API: nodes could inspect rollout health, correlate failures with code changes, or request a rollback using its native API and approved access. It is an illustrative HTTP service, not a built-in Alloy deployment adapter.
 
+`alloy.openai` expands to the built-in OpenAI provider with managed ChatGPT browser authentication. Resource names are aliases: multiple names may use the preset, each with independent credentials and host registration identity. Explicit `auth` replaces the preset's whole authentication variant; an API-key override does not inherit browser fields. The built-in provider endpoint/kind/adapter cannot be retargeted. Presets do not log in or grant access, and their behavior is fixed by the schema version. OpenAI account replacement still pins the verified subject; use a separate resource/profile or explicit logout to select another account.
+
 ### Definition ownership
 
 - **Authentication** describes credential acquisition/renewal, method, source, and setup requirements. Inline declarations are the default, especially in Go embedding; optional named profiles enable explicit sharing. The draft JSON above illustrates the shared form, not a requirement to name every credential. Compatibility depends on account, audience, scopes, and accepted credential type.
 - **Resources** name typed connections, endpoints, auth references, and limits. Known adapters provide defaults and protocol policy; generic supported connections do not require a vendor-specific package.
 - **Harness profiles** compose connections and native options. A recipe does not run a harness or create invocation authority.
 - **Access policy** determines Alloy-side permissions, separately from upstream authentication. `same_user` illustrates the existing broad local trust model, not authority to export it remotely. Scoped bindings must not contain inline tokens.
-- **Private state** holds credentials, runtime bindings, observed availability, applied revisions, and databases outside the definition and source control. Renaming a resource or changing its endpoint must not silently rebind credentials to a different service.
+- **Private state** holds a stable random credential namespace and node registrations in `state.json`; runtime bindings, snapshots, logs, locks, and the event database remain private beside the definition. The generated `.gitignore` permits only `server.json` and `.gitignore`. Encrypted credentials live in the OS-user credential store, never in the definition. Copying only the definition does not copy identity or authority. Renaming a resource creates a different binding; changing its endpoint/method cannot silently reuse incompatible credentials.
 
 ### Validation and application
 
-CLI edits and manual edits must use the same strict validation/composition path. Reject unknown fields, unsupported versions/kinds, unresolved references, unsafe endpoints, and incompatible driver/method/source/application choices. An unknown kind is not implicitly HTTP, and an older CLI must not rewrite a newer definition.
+CLI edits and manual edits must use the same strict validation/composition path. Offline validation now rejects unknown or duplicate fields, unsupported versions/kinds, unresolved references, unsafe endpoints, incompatible driver/method/source/application choices, null fields, input over 1 MiB, and excessive nesting. An unknown kind is not implicitly HTTP, and an older CLI must not rewrite a newer definition. The editor schema describes structure; Go validation additionally checks references, origins, and adapter compatibility.
 
-Loading, inspecting, or validating a definition must not log in, refresh credentials, execute extensions, or install dependencies. Apply validated changes explicitly; a failed edit must not replace a working configuration. Reload/restart behavior and rollback compatibility remain implementation decisions.
+Loading, inspecting, or validating a definition never logs in, refreshes credentials, executes extensions, or installs dependencies. `configure` validates a complete candidate before an atomic write; CLI writers serialize with the server operation lock and reject detected concurrent edits. `apply` validates/composes before stopping the existing daemon and pins the candidate in private `launch.json` so a racing manual edit cannot change the child startup revision. Invalid candidates leave the daemon running. `status` reports pending/invalid definitions separately from liveness, and `stop` still works with an invalid authored file.
+
+Configuration changes restart the daemon and invalidate old local SDK bindings; there is no hot reload. `last-applied.json` and `previous-applied.json` retain accepted definitions for manual recovery. Activation failures retain the candidate and report the failure; recovery is not a transactional rollback of SQLite or upstream effects. To recover, restore a valid accepted definition into `server.json` and apply it. Failed candidate validation does not replace these snapshots.
 
 ### Source and deployment state
 
@@ -98,14 +94,18 @@ Source/artifact revisions, configuration, credentials, and runtime database stat
 Providers, general HTTP services, and HTTP MCP share connection/auth foundations but retain their own adapters and access permissions:
 
 - **Provider:** native inference/service access with known-provider defaults and compatibility rules, not a universal model router.
-- **HTTP service:** an approved API connection usable through compatible HTTP/native SDK clients. Go `AddHTTP`, `node.HTTP`, and separate HTTP grants are implemented; CLI/JSON authoring remains proposed.
+- **HTTP service:** an approved API connection usable through compatible HTTP/native SDK clients. Go `AddHTTP`, `node.HTTP`, independent HTTP grants, and JSON authoring are implemented.
 - **MCP:** a native MCP connection with its discovery, resource-bound authorization, sessions, and protocol behavior intact.
 
 Keep protocol adaptation, named account/auth selection, and client access grants distinct. Sharing an auth profile does not grant access to every resource that uses it. A vendor's REST, MCP, and harness credentials are not automatically interchangeable.
 
 ### Explicit no-auth upstreams
 
-An intentionally unauthenticated upstream requires explicit configuration: `service.NoAuth{}` in Go, or illustrative future JSON syntax `"auth": { "mode": "none" }`. It is mutually exclusive with profile/source/application settings and must be supported by the adapter. Missing credentials never mean anonymous fallback.
+An intentionally unauthenticated upstream uses `service.NoAuth{}` in Go, or JSON `"auth": { "mode": "none" }`. It is mutually exclusive with profile/source/application settings and must be supported by the adapter. Missing configured credentials never mean anonymous fallback.
+
+MCP is the JSON-specific exception to requiring an explicit auth declaration: omitted `auth` resolves to `mcp_native`, a distinct protocol-negotiation mode, not `none`. Local status starts as `unknown`. Only a single unambiguous MCP initialize request may run without credentials; a successful native JSON/SSE initialize result records public access, while an upstream 401 records an OAuth setup requirement. Subsequent application operations are blocked until the resource is known public or has usable OAuth credentials. A formerly public endpoint returning 401 becomes setup-required; it is not automatically retried. Backend/corrupt-record failures never permit anonymous fallback.
+
+Explicit setup owns discovery/consent and retains MCP issuer/resource/client approval rules. Inspection remains offline, and ordinary calls never open a browser, follow challenge URLs to arbitrary origins, or replay operations after login. An absent record is not authenticated readiness. Explicit `none` disables negotiation for an intentionally public endpoint. Go callers can opt into the same behavior with `mcp.NativeAuthorization{}`; existing zero-value `mcp.Config` semantics are unchanged.
 
 Go inspection reports `not_required` and setup is a no-op. Future CLI inspection should show the equivalent state. Alloy-side grants, endpoint/transport limits, and caller-credential stripping still apply. No upstream login does not mean public node access or public network exposure.
 
@@ -117,7 +117,7 @@ Current resolved credentials retain the client's existing Alloy grants; they are
 
 ## Common service and setup lifecycle
 
-**Implemented Go declarations; general CLI/JSON composition remains future work.** `alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
+`alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. Executable/custom Go driver bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
 
 1. **Acquisition:** API-key entry, supported browser/OAuth flows, or another supported way to obtain authority.
 2. **Source:** managed storage, an explicit environment reference, or a future external source/backend.
@@ -128,7 +128,7 @@ Known-service adapters supply presets and policy over this foundation. They must
 
 ### Unknown services and generic OAuth
 
-A previously unknown provider or HTTP API can use `service.OAuth` in Go **without custom auth callbacks**, with an approved issuer for discovery or explicit authorization/token endpoints, a registered public client, fixed loopback redirect, scopes, and optional resource. The general CLI/JSON configuration path remains future work.
+A previously unknown HTTP API can use `service.OAuth` in Go or the JSON `oauth` driver **without custom auth callbacks**, with an approved issuer for discovery or explicit authorization/token endpoints, a registered public client, fixed loopback redirect, scopes, and optional resource. Built-in provider adapters accept only their supported methods.
 
 Generic OAuth currently supports authorization code with S256 PKCE and public-client token requests. Confidential clients, device/client-credentials flows, dynamic registration, and OIDC-discovery fallback are not implemented for this generic path. Discovered endpoints stay on the approved issuer origin. Discovery does not approve arbitrary destinations or automatically register an OAuth client. Vendor-specific presets are conveniences; proprietary exchanges/signing outside supported configuration may use a trusted Go driver.
 
@@ -136,11 +136,11 @@ MCP retains its own authorization policy: discover/approve the protecting author
 
 ### CLI-owned setup
 
-The proposed `alloy teralith --login` opens a selector; `--login all` covers all applicable configured profiles. Resolve resources to profiles, deduplicate compatible shared setup, reuse valid credentials, and report individual results. Replacement/reauthorization is explicit; failure must not silently switch accounts or methods.
+`alloy teralith login` opens an interactive selector with unavailable resources preselected; `login all` covers configured resources. Resources resolve to profiles, compatible shared setup is deduplicated, valid credentials are reused, and partial results are reported. `login <resource> --replace` requests supported replacement; MCP replacement requires explicit logout/setup. Failure never silently switches accounts or methods. `auth/<name>` explicitly selects a named profile.
 
 For managed API keys, the setup URL guides the user to create a key and Alloy accepts protected input. Opening a URL does not create a key unless an explicitly supported mechanism exists. Environment-source profiles explain their required references rather than claim to save managed credentials.
 
-Login updates credentials/status, not the definition or grants. Normal requests never open browsers or prompt. Coordination with a running daemon should avoid restarting unrelated capabilities; the current CLI's stop/restart setup behavior is not that future contract. See [CLI setup](cli.md#proposed-declarative-service-setup).
+Login updates credentials/status, not the definition or grants. Normal requests never open browsers or prompt. A separately authorized local management channel coordinates running-daemon setup while the CLI owns browser interaction and protected input. Bounded ephemeral sessions keep consent URLs and secrets out of daemon logs and normal inspection. Routine login/logout does not restart unrelated capabilities. See [CLI setup](cli.md#resource-login-status-and-logout).
 
 ### Alloy-owned renewal and availability
 
@@ -148,13 +148,15 @@ Managed OAuth declarations renew supported credentials under the store's coordin
 
 Transient network/upstream failures preserve saved authority and remain distinguishable from a real re-login requirement. Revoked consent, expired/revoked refresh authority, changed required permissions, or an upstream with no renewal mechanism can still require explicit setup. Background renewal policy remains to be designed; inspection stays side-effect-free.
 
-Go declarative registrations start even when some services lack credentials, reporting setup warnings and leaving those capabilities unavailable while others remain usable. Affected calls fail before unauthenticated forwarding. Legacy callback registrations retain fatal preflight, including when mixed with declarations; invalid configuration and essential daemon failures still fail startup. Credentials being present does not prove upstream connectivity or entitlement. The CLI's narrower catalog already permits startup without upstream login; general JSON composition is not implemented.
+Go declarations and CLI JSON servers start even when some services lack credentials, reporting setup warnings and leaving affected capabilities unavailable while others remain usable. Calls with configured authentication fail before unauthenticated forwarding; native MCP's initial negotiation is the explicit exception described above. Legacy Go callback registrations retain fatal preflight, including when mixed with declarations. Invalid configuration and essential daemon failures still fail startup. Credentials being present do not prove upstream connectivity or entitlement.
 
 ## Harness options compose approved capabilities
 
 Harness profiles are lightweight composition today: registered provider/MCP dependencies plus Codex or OpenCode options. Nodes resolve them and use native clients/launchers; resolution does not execute a harness. See [implemented profiles](sdk.md#harness-profiles).
 
 Detailed per-harness optimization is deferred. Preserve useful native controls—OpenCode configuration versus Codex SDK options—rather than flatten them into a universal configuration object. Apply progressive disclosure to CLI/options/YAML composition: defaults and references first, advanced native settings when needed.
+
+Future format adapters should generate Claude-compatible MCP declarations, Pi provider settings, and other native formats from resolved Alloy connections. The same translations should serve exports, local profiles, and remote harnesses, while keeping MCP/provider dialects separate. Remote settings need host-reachable endpoints and explicit credential provisioning; generation alone grants no authority or execution. These import/export adapters are not implemented here.
 
 Future YAML agent-call nodes can reference a profile; an omitted model uses the profile's model default. See [agent-call declarations](node.md#proposed-yaml-agent-call-nodes).
 

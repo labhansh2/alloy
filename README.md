@@ -12,7 +12,7 @@
 
 - **Phase:** Research and prototyping; implemented Go server, local CLI, and experimental TypeScript node SDK. Not production ready.
 - **Current foundation:** Durable node events, native provider/MCP gateways, harness profiles, and encrypted credential storage.
-- **Next direction (proposed):** JSON-first server declarations and CLI-owned shared service/auth setup, then general HTTP capabilities. Skills, callable agents, distributed capability hosts, gRPC, and server-side CLI access remain later proposals; see the [architectural boundaries](docs/architecture.md#architectural-boundaries).
+- **Server authoring:** JSON-first definitions and CLI-owned service/auth setup support native HTTP, providers, MCP, and basic harness composition. Skills, callable agents, distributed capability hosts, gRPC, and server-side CLI access remain later proposals; see the [architectural boundaries](docs/architecture.md#architectural-boundaries).
 - **Direction:** A self-owned, distributed system that grows with you and utilizes the agents and tools you already use.
 
 Start with the [product vision](docs/vision.md) and [documentation index](docs/README.md). Public research lives in `docs/research/`; private planning documents are intentionally excluded from the public docs index.
