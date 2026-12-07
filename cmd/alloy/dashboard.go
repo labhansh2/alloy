@@ -115,7 +115,7 @@ func (m *overviewModel) rebuild() {
 		for _, g := range []struct {
 			kind, label string
 			entries     []resourceView
-		}{{"providers", "Providers", v.Resources.Providers}, {"mcps", "MCP connections", v.Resources.MCPs}, {"harness-profiles", "Harness profiles", v.Resources.HarnessProfiles}} {
+		}{{"providers", "Providers", v.Resources.Providers}, {"http", "HTTP connections", v.Resources.HTTP}, {"mcps", "MCP connections", v.Resources.MCPs}, {"harness-profiles", "Harness profiles", v.Resources.HarnessProfiles}} {
 			gkey := key + ":" + g.kind
 
 			m.rows = append(m.rows, overviewRow{key: gkey, label: fmt.Sprintf("%s  %d", g.label, len(g.entries)), depth: 1, expandable: true, server: v.Name, category: g.kind, data: g.entries, hint: "Enter expand · " + serverCLI(v.Name) + " " + g.kind})
@@ -204,6 +204,10 @@ func (m overviewModel) detail(row overviewRow) tea.Cmd {
 			groups := resourceCatalog(cfg, true)
 
 			entries := groups.Providers
+			if row.category == "http" {
+				entries = groups.HTTP
+			}
+
 			if row.category == "mcps" {
 				entries = groups.MCPs
 			}

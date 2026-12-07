@@ -101,7 +101,7 @@ type Setup struct {
 }
 
 type Status struct {
-	State string // ready, renewal_required, setup_required, unavailable, or not_required
+	State string // ready, renewal_required, setup_required, unavailable, not_required, or unknown (MCP-native before negotiation)
 	Setup Setup
 }
 

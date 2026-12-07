@@ -549,7 +549,8 @@ func TestPreRegisteredClientWithSeparateIssuer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := unapproved.Login(context.Background(), "browser"); err == nil || !strings.Contains(err.Error(), "set Issuer") {
+	var requirement *SetupRequirement
+	if err := unapproved.Login(context.Background(), "browser"); !errors.As(err, &requirement) || requirement.Code() != "issuer_approval_required" {
 		t.Fatalf("unapproved cross-origin issuer: %v", err)
 	}
 

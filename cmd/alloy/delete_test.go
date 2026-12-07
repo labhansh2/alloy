@@ -7,8 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"alloy/credentials"
 	"alloy/internal/localstate"
+	"alloy/internal/serverdefinition"
+	"alloy/server"
+	"alloy/service"
+	"context"
 
 	"github.com/zalando/go-keyring"
 )
@@ -132,7 +135,7 @@ func TestDeletionRemovesOnlySelectedServerCredentials(t *testing.T) {
 	keyring.MockInit()
 	t.Cleanup(keyring.MockInit)
 
-	stores := map[string]credentials.Store{}
+	servers := map[string]*server.Server{}
 
 	for _, name := range []string{"first", "second"} {
 		command(t, "create", "--name", name)
@@ -142,36 +145,32 @@ func TestDeletionRemovesOnlySelectedServerCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		cfg.Resources = []string{"gemini"}
-		if err := localstateWriteConfig(root, cfg); err != nil {
-			t.Fatal(err)
-		}
+		cfg = configureTestResources(t, root, name, map[string]serverdefinition.Resource{"gemini": keyResource("google")})
+		command(t, name, "stop")
 
-		store, err := resourceStore(cfg, "gemini")
+		srv, err := compose(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if err := store.WithRecord(t.Context(), func(record credentials.Record) error { return record.Save([]byte(name + "-secret")) }); err != nil {
+		if err := srv.LoginAuth(t.Context(), service.LoginOptions{ReadSecret: func(context.Context) (string, error) { return name + "-secret", nil }}, "provider/gemini"); err != nil {
 			t.Fatal(err)
 		}
 
-		stores[name] = store
+		servers[name] = srv
 	}
+
+	// Removing a declaration does not erase its managed record immediately,
+	// but deleting the server must still clean up its historical profile IDs.
+	configureTestResources(t, root, "first", map[string]serverdefinition.Resource{})
 
 	command(t, "first", "delete", "--yes")
 
-	if err := stores["first"].WithRecord(t.Context(), func(record credentials.Record) error { _, err := record.Load(); return err }); !os.IsNotExist(err) {
-		t.Fatal("deleted account credential retained:", err)
+	if state, err := servers["first"].AuthStatus(t.Context(), "provider/gemini"); err != nil || state.State != "setup_required" {
+		t.Fatal("deleted account credential retained:", state, err)
 	}
 
-	if err := stores["second"].WithRecord(t.Context(), func(record credentials.Record) error {
-		data, err := record.Load()
-		if err == nil && string(data) != "second-secret" {
-			t.Fatal("other account changed")
-		}
-		return err
-	}); err != nil {
-		t.Fatal("deletion affected another server's credentials:", err)
+	if state, err := servers["second"].AuthStatus(t.Context(), "provider/gemini"); err != nil || state.State != "ready" {
+		t.Fatal("deletion affected another server's credentials:", state, err)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -23,6 +22,7 @@ type resourceView struct {
 
 type resourceGroups struct {
 	Providers       []resourceView `json:"providers"`
+	HTTP            []resourceView `json:"http"`
 	MCPs            []resourceView `json:"mcps"`
 	HarnessProfiles []resourceView `json:"harness_profiles"`
 }
@@ -42,41 +42,65 @@ func validateResourceArgs(group string, args []string) error {
 		return nil
 	}
 
-	return errors.New("usage: alloy <server> resources | providers|mcps|harness-profiles [list|inspect <name>] [--details] [--json]")
+	return errors.New("usage: alloy <server> resources | providers|http|mcps|harness-profiles [list|inspect <name>] [--details] [--json]")
 }
 
 func resourceCatalog(cfg config, details bool) resourceGroups {
-	groups := resourceGroups{Providers: []resourceView{}, MCPs: []resourceView{}, HarnessProfiles: []resourceView{}}
+	groups := resourceGroups{Providers: []resourceView{}, HTTP: []resourceView{}, MCPs: []resourceView{}, HarnessProfiles: []resourceView{}}
+
+	definition, err := cfg.Definition.Resolve()
+	if err != nil {
+		return groups
+	}
 
 	for _, name := range cfg.Resources {
+		resource := definition.Resources[name]
+
 		category := "providers"
-		if name == "notion" {
+		if resource.Kind == "mcp" {
 			category = "mcps"
+		} else if resource.Kind == "http" {
+			category = "http"
 		}
 
 		v := resourceView{Name: name, Category: category, Auth: "not checked"}
-		if slices.Contains(cfg.SignedOut, name) {
-			v.Auth = "signed out"
-		}
 
 		if details {
-			endpoints := map[string]string{"openai": "https://api.openai.com/v1", "gemini": "https://generativelanguage.googleapis.com", "anthropic": "https://api.anthropic.com", "notion": "https://mcp.notion.com/mcp"}
+			auth := selectionAuth(cfg, name)
 
-			v.Details = map[string]any{"integration": name, "endpoint": endpoints[name], "authentication_method": "unknown (not read during inspection)", "upstream_tested": false}
-			if name == "notion" {
+			method := auth.Driver
+			if method == "" {
+				method = auth.Mode
+			}
+
+			v.Details = map[string]any{"integration": resource.Adapter, "endpoint": resource.Endpoint, "authentication_method": method, "credentials_inspected": false, "upstream_tested": false}
+			if resource.Kind == "mcp" {
 				v.Details["transport"] = "Streamable HTTP"
 				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 300, "max_concurrent_requests": 64, "max_sessions": 1024, "session_ttl_seconds": 1800}
 			} else {
 				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 60}
 			}
 
-			if name == "openai" {
+			if resource.Limits != nil {
+				limits := v.Details["limits"].(map[string]any)
+				if resource.Limits.TimeoutSeconds != 0 {
+					limits["timeout_seconds"] = resource.Limits.TimeoutSeconds
+				}
+
+				if resource.Limits.MaxRequestBytes != 0 {
+					limits["max_request_bytes"] = resource.Limits.MaxRequestBytes
+				}
+			}
+
+			if resource.Adapter == "openai" {
 				v.Details["compatibility"] = "API-key and ChatGPT browser accounts have different entitlements. Browser-plan Responses calls require message-list input, streaming, and store:false; the gateway does not rewrite requests."
 			}
 		}
 
 		if category == "mcps" {
 			groups.MCPs = append(groups.MCPs, v)
+		} else if category == "http" {
+			groups.HTTP = append(groups.HTTP, v)
 		} else {
 			groups.Providers = append(groups.Providers, v)
 		}
@@ -104,12 +128,12 @@ func resourceCatalog(cfg config, details bool) resourceGroups {
 				problems = append(problems, err.Error())
 			}
 
-			if !slices.Contains(cfg.Resources, profile.Provider) || profile.Provider == "notion" {
+			if definition.Resources[profile.Provider].Kind != "provider" {
 				problems = append(problems, "provider dependency is not configured")
 			}
 
 			for _, dep := range profile.MCP {
-				if dep != "notion" || !slices.Contains(cfg.Resources, dep) {
+				if definition.Resources[dep].Kind != "mcp" {
 					problems = append(problems, "MCP dependency is not configured: "+dep)
 				}
 			}
@@ -120,7 +144,7 @@ func resourceCatalog(cfg config, details bool) resourceGroups {
 		groups.HarnessProfiles = append(groups.HarnessProfiles, v)
 	}
 
-	for _, entries := range [][]resourceView{groups.Providers, groups.MCPs, groups.HarnessProfiles} {
+	for _, entries := range [][]resourceView{groups.Providers, groups.HTTP, groups.MCPs, groups.HarnessProfiles} {
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	}
 
@@ -141,7 +165,7 @@ func (a *app) inspectResources(ctx context.Context, cfg config, group string, ar
 			for _, g := range []struct {
 				name    string
 				entries []resourceView
-			}{{"Providers", groups.Providers}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
+			}{{"Providers", groups.Providers}, {"HTTP connections", groups.HTTP}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
 				fmt.Fprintf(a.out, "%s  %d configured\n", g.name, len(g.entries))
 
 				for _, entry := range g.entries {
@@ -152,6 +176,10 @@ func (a *app) inspectResources(ctx context.Context, cfg config, group string, ar
 	}
 
 	entries := groups.Providers
+	if group == "http" {
+		entries = groups.HTTP
+	}
+
 	if group == "mcps" {
 		entries = groups.MCPs
 	}
@@ -296,7 +324,7 @@ func renderResources(groups resourceGroups, details bool, indent string) string 
 	for _, group := range []struct {
 		name    string
 		entries []resourceView
-	}{{"Providers", groups.Providers}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
+	}{{"Providers", groups.Providers}, {"HTTP connections", groups.HTTP}, {"MCP connections", groups.MCPs}, {"Harness profiles", groups.HarnessProfiles}} {
 		fmt.Fprintf(&b, "%s%s  %d configured\n", indent, group.name, len(group.entries))
 
 		if details {
@@ -373,7 +401,7 @@ func safeOutput(value any) any {
 		case map[string]any:
 			for k, v := range x {
 				lower := strings.ToLower(k)
-				if lower == "token" || lower == "password" || lower == "secret" || lower == "api_key" || lower == "authorization" || lower == "access_token" || lower == "refresh_token" || lower == "client_secret" || lower == "client_token" || lower == "apikey" {
+				if lower == "token" || lower == "control_token" || lower == "password" || lower == "secret" || lower == "api_key" || lower == "authorization" || lower == "access_token" || lower == "refresh_token" || lower == "client_secret" || lower == "client_token" || lower == "apikey" {
 					x[k] = "[redacted]"
 					continue
 				}

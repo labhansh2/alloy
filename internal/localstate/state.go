@@ -15,9 +15,10 @@ var validName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 
 // Binding is private runtime state, never normal CLI output.
 type Binding struct {
-	URL        string `json:"url"`
-	ControlURL string `json:"control_url"`
-	Token      string `json:"token"`
+	URL          string `json:"url"`
+	ControlURL   string `json:"control_url"`
+	Token        string `json:"token"`
+	ControlToken string `json:"control_token"`
 }
 
 func (b Binding) String() string { return "localstate.Binding{credentials:redacted}" }

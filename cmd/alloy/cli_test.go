@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,10 +16,13 @@ import (
 	"time"
 
 	"alloy/internal/localstate"
+	"alloy/internal/serverdefinition"
 	"alloy/node"
 
 	"github.com/zalando/go-keyring"
 )
+
+var testBuildEnvironment map[string]string
 
 func TestMain(m *testing.M) {
 	if os.Getenv("ALLOY_CLI_TEST_DAEMON") == "1" && len(os.Args) == 3 && os.Args[1] == "_serve" {
@@ -28,6 +32,12 @@ func TestMain(m *testing.M) {
 		}
 
 		os.Exit(0)
+	}
+
+	data, err := exec.Command("go", "env", "-json", "GOPATH", "GOCACHE").Output()
+	if err != nil || json.Unmarshal(data, &testBuildEnvironment) != nil {
+		fmt.Fprintln(os.Stderr, "cannot resolve isolated test build environment")
+		os.Exit(1)
 	}
 
 	os.Exit(m.Run())
@@ -41,6 +51,12 @@ func testHome(t *testing.T) string {
 	}
 
 	root := filepath.Join(t.TempDir(), ".alloy")
+	for name, value := range testBuildEnvironment {
+		t.Setenv(name, value)
+	}
+
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("ALLOY_HOME", root)
 	t.Setenv("ALLOY_CLI_TEST_DAEMON", "1")
 	t.Cleanup(func() {
@@ -81,6 +97,42 @@ func command(t *testing.T, args ...string) string {
 	}
 
 	return out.String()
+}
+
+func configureTestResources(t *testing.T, root, name string, resources map[string]serverdefinition.Resource) config {
+	t.Helper()
+
+	cfg, err := readConfig(root, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.Definition.Resources = resources
+
+	return configureTestDefinition(t, root, cfg.Definition)
+}
+
+func configureTestDefinition(t *testing.T, root string, d serverdefinition.Definition) config {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "definition.json")
+	if err := localstate.WriteJSON(path, d); err != nil {
+		t.Fatal(err)
+	}
+
+	command(t, d.Name, "configure", path)
+	command(t, d.Name, "apply")
+
+	cfg, err := readConfig(root, d.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cfg
+}
+
+func keyResource(adapter string) serverdefinition.Resource {
+	return serverdefinition.Resource{Kind: "provider", Adapter: adapter, Auth: &serverdefinition.Auth{Driver: "api_key"}}
 }
 
 func TestFirstUseLifecycleAndLocalNode(t *testing.T) {
@@ -256,6 +308,8 @@ func TestAPIKeyLoginLogoutAndNoSecretOutput(t *testing.T) {
 	keyring.MockInit()
 	t.Cleanup(keyring.MockInit)
 	command(t, "create", "--name", "teralith")
+	configureTestResources(t, root, "teralith", map[string]serverdefinition.Resource{"gemini": keyResource("google")})
+	command(t, "teralith", "stop")
 	keyPath := filepath.Join(t.TempDir(), "api-key")
 
 	secret := "seeded-cli-secret"
@@ -266,7 +320,7 @@ func TestAPIKeyLoginLogoutAndNoSecretOutput(t *testing.T) {
 	t.Setenv("ALLOY_LOGIN_TOKEN_FILE", keyPath)
 
 	got := command(t, "teralith", "login", "gemini", "--json")
-	if strings.Contains(got, secret) || !strings.Contains(got, "credentials available") {
+	if strings.Contains(got, secret) || !strings.Contains(got, "succeeded") {
 		t.Fatal(got)
 	}
 
@@ -275,18 +329,23 @@ func TestAPIKeyLoginLogoutAndNoSecretOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := checkResource(t.Context(), cfg, "gemini"); err != nil {
+	srv, err := compose(cfg)
+	if err != nil {
 		t.Fatal(err)
+	}
+
+	if status, err := srv.AuthStatus(t.Context(), "provider/gemini"); err != nil || status.State != "ready" {
+		t.Fatalf("saved key unavailable: %+v, %v", status, err)
 	}
 
 	command(t, "teralith", "logout", "gemini")
 
-	if err := checkResource(t.Context(), cfg, "gemini"); err == nil {
+	if status, err := srv.AuthStatus(t.Context(), "provider/gemini"); err != nil || status.State != "setup_required" {
 		t.Fatal("logout retained the API key")
 	}
 
-	if !strings.Contains(command(t, "teralith", "status"), "live") {
-		t.Fatal("logout did not restart daemon")
+	if (&app{root: root}).view(t.Context(), "teralith").Live {
+		t.Fatal("offline setup unexpectedly started daemon")
 	}
 }
 
@@ -302,7 +361,7 @@ func TestControlRejectsAnonymousAndBrowserRequests(t *testing.T) {
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil}}
 	defer client.CloseIdleConnections()
 
-	for _, variant := range []string{"anonymous", "wrong-token", "browser"} {
+	for _, variant := range []string{"anonymous", "wrong-token", "resource-token", "browser"} {
 		req, err := http.NewRequestWithContext(t.Context(), "POST", binding.ControlURL+"/stop", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -313,8 +372,12 @@ func TestControlRejectsAnonymousAndBrowserRequests(t *testing.T) {
 		}
 
 		if variant == "browser" {
-			req.Header.Set("Authorization", "Bearer "+binding.Token)
+			req.Header.Set("Authorization", "Bearer "+binding.ControlToken)
 			req.Header.Set("Origin", "https://evil.example")
+		}
+
+		if variant == "resource-token" {
+			req.Header.Set("Authorization", "Bearer "+binding.Token)
 		}
 
 		resp, err := client.Do(req)

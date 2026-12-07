@@ -109,7 +109,7 @@ func TestCreateAtProjectPaths(t *testing.T) {
 	command(t, "create", ".", "--name", "here")
 
 	expected := filepath.Join(project, "here")
-	if data, err := os.ReadFile(filepath.Join(expected, ".gitignore")); err != nil || string(data) != "*\n" {
+	if data, err := os.ReadFile(filepath.Join(expected, ".gitignore")); err != nil || string(data) != "*\n!server.json\n!.gitignore\n" {
 		t.Fatal("project-local credentials are not ignored by Git")
 	}
 

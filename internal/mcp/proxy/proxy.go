@@ -155,6 +155,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string
 			p.Out.Host = u.Host
 
 			p.Out.Header = make(http.Header)
+
+			p.Out.Trailer = nil
 			for _, key := range []string{"Accept", "Content-Type", "Content-Encoding", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Last-Event-Id"} {
 				p.Out.Header[key] = append([]string(nil), p.In.Header.Values(key)...)
 			}
@@ -176,6 +178,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string
 			http.Error(w, "MCP upstream request failed", http.StatusBadGateway)
 		},
 		ModifyResponse: func(response *http.Response) error {
+			if g.config.ObserveResponse != nil {
+				if err := g.config.ObserveResponse(response); err != nil {
+					return err
+				}
+			}
+
 			switch response.StatusCode {
 			case http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusFound,
 				http.StatusSeeOther, http.StatusUseProxy, http.StatusTemporaryRedirect,

@@ -78,6 +78,40 @@ func (m *Manager) Login(ctx context.Context, method string) error {
 	})
 }
 
+// LoginWithBrowser keeps interaction owned by the embedding caller. A per-call
+// copy prevents races with request-time authentication and keeps consent URLs
+// out of daemon logs when they are delivered over protected management IPC.
+func (m *Manager) LoginWithBrowser(ctx context.Context, open func(context.Context, string) error) error {
+	if open == nil {
+		return m.Login(ctx, "browser")
+	}
+
+	copy := *m
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var browserError error
+
+	copy.browser = func(ctx context.Context, link string) error {
+		browserError = open(ctx, link)
+		if browserError != nil {
+			cancel()
+		}
+
+		return browserError
+	}
+	copy.output = func(string) {}
+
+	err := copy.Login(ctx, "browser")
+
+	if browserError != nil {
+		return browserError
+	}
+
+	return err
+}
+
 func (m *Manager) discover(ctx context.Context) (*oauthex.AuthServerMeta, error) {
 	metadataURL := m.config.ResourceMetadataURL
 	if metadataURL == "" {
@@ -93,7 +127,7 @@ func (m *Manager) discover(ctx context.Context) (*oauthex.AuthServerMeta, error)
 	issuer := m.config.Issuer
 	if issuer == "" {
 		if len(resource.AuthorizationServers) != 1 || !sameOrigin(resource.AuthorizationServers[0], m.resourceOrigin) {
-			return nil, errors.New("set Issuer to approve the MCP authorization server")
+			return nil, &SetupRequirement{code: "issuer_approval_required"}
 		}
 
 		issuer = resource.AuthorizationServers[0]
@@ -246,11 +280,11 @@ func validFreshToken(token *oauth2.Token) bool {
 func (m *Manager) register(ctx context.Context, metadata *oauthex.AuthServerMeta, redirect string) (string, error) {
 	issuer, _ := url.Parse(metadata.Issuer)
 	if !sameOrigin(metadata.RegistrationEndpoint, origin(issuer)) {
-		return "", errors.New("MCP OAuth dynamic registration unavailable on the approved issuer; configure ClientID and RedirectURL")
+		return "", &SetupRequirement{code: "client_registration_required"}
 	}
 
 	if !slices.Contains(metadata.TokenEndpointAuthMethodsSupported, "none") {
-		return "", errors.New("MCP OAuth issuer does not advertise public-client registration")
+		return "", &SetupRequirement{code: "client_registration_required"}
 	}
 
 	registration, err := oauthex.RegisterClient(ctx, metadata.RegistrationEndpoint, &oauthex.ClientRegistrationMetadata{

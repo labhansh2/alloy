@@ -24,7 +24,7 @@ func (e *commandError) Error() string { return e.Message }
 func cliFailure(code, message string) error { return &commandError{Code: code, Message: message} }
 
 func serverCLI(name string) string {
-	if name == "node" || name == "server" {
+	if name == "node" || name == "server" || name == "definition" {
 		return "alloy server " + name
 	}
 
@@ -57,16 +57,20 @@ func wantsHelp(args []string) bool {
 }
 
 func commandHelp(args []string, explicit bool) string {
+	if len(args) > 0 && args[0] == "definition" && !explicit {
+		return definitionHelp
+	}
+
 	if len(args) > 0 && args[0] == "node" && !explicit {
 		return "Alloy nodes\n\n  alloy node create [path] [--name n] [--sdk path]\n  alloy node list [--server name] [--details] [--json]\n  alloy node inspect <name|path> [--server name] [--json]\n  alloy node run <name|path> [--server name]\n\nNo path: create under ~/.alloy/nodes with metal-name suggestions.\nCreation never registers or executes a node. Run uses a unique registration\nor the sole configured server; ambiguity requires selection or --server.\n"
 	}
 
 	if len(args) > 1 {
 		switch args[1] {
-		case "resources", "providers", "mcps", "harness-profiles":
-			return "Alloy resource inspection\n\n  alloy <server> resources [--details] [--json]\n  alloy <server> providers|mcps|harness-profiles [list|inspect <name>] [--details] [--json]\n\nRead-only: no credential refresh, upstream calls, login, or execution.\n"
+		case "resources", "providers", "http", "mcps", "harness-profiles":
+			return "Alloy resource inspection\n\n  alloy <server> resources [--details] [--json]\n  alloy <server> providers|http|mcps|harness-profiles [list|inspect <name>] [--details] [--json]\n\nRead-only: no credential refresh, upstream calls, login, or execution.\n"
 		case "login":
-			return "Alloy resource login\n\n  alloy <server> login [resource|all] [--method browser|token]\n\nlogin all attempts every configured service and reports each result.\nBrowser login requires a terminal. Batch API-key files must be resource-specific:\nALLOY_LOGIN_TOKEN_FILE_OPENAI, _GEMINI, _ANTHROPIC (private 0600 files).\n"
+			return "Alloy resource login\n\n  alloy <server> login [resource|all] [--replace]\n\nOnly configured declarations are selected; login never changes methods or grants.\nBrowser login requires a terminal. Batch API-key files must be resource-specific:\nALLOY_LOGIN_TOKEN_FILE_<RESOURCE> (private 0600 files).\n"
 		}
 	}
 
@@ -94,7 +98,7 @@ func commandKind(args []string, explicit bool) string {
 		return "server.details"
 	}
 
-	category := map[string]string{"resources": "resource", "providers": "provider", "mcps": "mcp", "harness-profiles": "harness_profile"}[args[1]]
+	category := map[string]string{"resources": "resource", "providers": "provider", "http": "http", "mcps": "mcp", "harness-profiles": "harness_profile"}[args[1]]
 	if category != "" {
 		if len(args) > 2 && args[2] == "inspect" {
 			return category + ".details"
@@ -115,7 +119,7 @@ func commandKind(args []string, explicit bool) string {
 }
 
 func validateNewServerName(name string) error {
-	if name == "node" || name == "server" || name == "nodes" {
+	if name == "node" || name == "server" || name == "nodes" || name == "definition" {
 		return fmt.Errorf("server name %q is reserved; choose another name (existing servers remain accessible through alloy server <name>)", name)
 	}
 

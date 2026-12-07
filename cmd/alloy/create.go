@@ -7,10 +7,18 @@ import (
 	"strings"
 
 	"alloy/internal/localstate"
+	"charm.land/huh/v2"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 )
+
+func (a *app) promptStarter(ctx context.Context) (bool, error) {
+	selected := false
+	err := huh.NewForm(huh.NewGroup(huh.NewConfirm().Title("Include OpenAI (ChatGPT browser login)?").Description("Writes alloy.openai into server.json. No login or harness execution is performed.").Value(&selected))).WithInput(a.in).WithOutput(a.out).RunWithContext(ctx)
+
+	return selected, err
+}
 
 func parseCreateArgs(args []string) (path, name string, err error) {
 	for i := 0; i < len(args); i++ {

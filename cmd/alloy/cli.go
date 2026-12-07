@@ -9,8 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"alloy/internal/credentialstore"
 	"alloy/internal/localstate"
+	"alloy/internal/serverdefinition"
 
 	"charm.land/lipgloss/v2"
 	"golang.org/x/term"
@@ -26,7 +29,11 @@ Overview
 Servers
   alloy create [path] [--name n]      alloy-name suggestions; default: ~/.alloy/
   alloy <server> start|stop|status
+  alloy <server> configure <file>      validate and save; does not apply
+  alloy <server> apply                 validate, then restart
   alloy <server> delete [--yes]
+  alloy definition validate <file>    validate JSON without applying it
+  alloy definition schema             print editor JSON Schema
 
 Nodes
   alloy node create [path] [--name n] [--sdk path]
@@ -38,9 +45,9 @@ Nodes
 
 Resources
   alloy <server> resources [--details]
-  alloy <server> providers|mcps|harness-profiles [list|inspect <name>]
-  alloy <server> services             explicit credential checks, not readiness
-  alloy <server> login [resource|all] [--method browser|token]
+  alloy <server> providers|http|mcps|harness-profiles [list|inspect <name>]
+  alloy <server> services             local auth status, no upstream requests
+  alloy <server> login [resource|all] [--replace]
   alloy <server> logout <resource>
 
 Use --help on a group for more detail; --json returns a versioned document.
@@ -111,6 +118,10 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.output(map[string]string{"usage": text}, func() { fmt.Fprint(out, text) })
 	}
 
+	if !explicitServer && len(args) > 0 && args[0] == "definition" {
+		return a.definitions(args[1:])
+	}
+
 	if len(args) == 2 && args[0] == "_serve" {
 		return serve(ctx, root, args[1])
 	}
@@ -140,23 +151,23 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.globalNodes(ctx, args[1:])
 	}
 
-	all, err := configs(root)
-	if err != nil {
-		return err
-	}
-
-	_, initializedErr := os.Lstat(filepath.Join(root, "initialized.json"))
-	if initializedErr != nil && !errors.Is(initializedErr, os.ErrNotExist) {
-		return initializedErr
-	}
-
-	if len(all) == 0 && errors.Is(initializedErr, os.ErrNotExist) && (len(args) == 0 || args[0] == "list") {
-		if err := a.create(ctx, "", "", true); err != nil {
+	if len(args) == 0 || args[0] == "list" {
+		all, err := configs(root)
+		if err != nil {
 			return err
 		}
-	}
 
-	if len(args) == 0 || args[0] == "list" {
+		_, initializedErr := os.Lstat(filepath.Join(root, "initialized.json"))
+		if initializedErr != nil && !errors.Is(initializedErr, os.ErrNotExist) {
+			return initializedErr
+		}
+
+		if len(all) == 0 && errors.Is(initializedErr, os.ErrNotExist) {
+			if err := a.create(ctx, "", "", true); err != nil {
+				return err
+			}
+		}
+
 		if len(args) == 0 && a.interactive() && !a.details {
 			return a.dashboard(ctx, "")
 		}
@@ -177,8 +188,34 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.list(ctx)
 	}
 
+	// A malformed manual edit must not prevent stopping or observing the
+	// already-running daemon. These operations use protected runtime state.
+	if len(args) == 2 && (args[1] == "stop" || args[1] == "status") {
+		if args[1] == "status" {
+			return a.status(ctx, args[0])
+		}
+
+		dir, err := localstate.Directory(root, args[0])
+		if err != nil {
+			return err
+		}
+
+		operation, err := lock(filepath.Join(dir, "operation.lock"))
+		if err != nil {
+			return err
+		}
+		defer operation.Unlock()
+
+		return stop(ctx, root, args[0])
+	}
+
 	cfg, err := readConfig(root, args[0])
 	if err != nil {
+		var failure *commandError
+		if errors.As(err, &failure) {
+			return err
+		}
+
 		return cliFailure("server_not_found", fmt.Sprintf("server %q: %v", args[0], err))
 	}
 
@@ -230,6 +267,10 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	switch args[1] {
 	case "start":
 		err = start(ctx, root, cfg.Name)
+	case "apply":
+		return a.apply(ctx, cfg)
+	case "configure":
+		return a.configure(ctx, cfg, args[2])
 	case "stop":
 		err = stop(ctx, root, cfg.Name)
 	case "status":
@@ -238,7 +279,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.nodes(ctx, cfg, args[2:])
 	case "services":
 		return a.services(ctx, cfg)
-	case "resources", "providers", "mcps", "harness-profiles":
+	case "resources", "providers", "http", "mcps", "harness-profiles":
 		return a.inspectResources(ctx, cfg, args[1], args[2:])
 	case "login":
 		return a.login(ctx, cfg, args[2:])
@@ -280,16 +321,20 @@ func validateCommand(args []string) error {
 		if len(args) == 2 || (len(args) == 3 && args[2] == "--yes") {
 			return nil
 		}
-	case "start", "stop", "status", "services":
+	case "start", "stop", "status", "services", "apply":
 		if len(args) == 2 {
 			return nil
 		}
 	case "node":
 		return validateNodeArgs(args[2:])
-	case "resources", "providers", "mcps", "harness-profiles":
+	case "configure":
+		if len(args) == 3 && args[2] != "" {
+			return nil
+		}
+	case "resources", "providers", "http", "mcps", "harness-profiles":
 		return validateResourceArgs(args[1], args[2:])
 	case "logout":
-		if len(args) == 3 && knownResource(args[2]) {
+		if len(args) == 3 && args[2] != "" && !strings.HasPrefix(args[2], "-") {
 			return nil
 		}
 	case "login":
@@ -297,7 +342,7 @@ func validateCommand(args []string) error {
 			return nil
 		}
 
-		if (knownResource(args[2]) || args[2] == "all") && (len(args) == 3 || (len(args) == 5 && args[3] == "--method" && (args[4] == "token" || args[4] == "browser"))) {
+		if len(args) == 3 && args[2] != "" && !strings.HasPrefix(args[2], "-") || len(args) == 4 && args[2] != "" && !strings.HasPrefix(args[2], "-") && args[3] == "--replace" {
 			return nil
 		}
 	}
@@ -307,7 +352,7 @@ func validateCommand(args []string) error {
 
 func mutatesServer(args []string) bool {
 	switch args[1] {
-	case "start", "stop", "login", "logout":
+	case "start", "stop", "apply", "configure", "login", "logout":
 		return true
 	case "node":
 		return args[2] != "list" && args[2] != "run"
@@ -385,6 +430,19 @@ func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) e
 		return err
 	}
 
+	definition := serverdefinition.Definition{SchemaVersion: 1, Name: name, Access: serverdefinition.Access{Mode: "same_user"}, Resources: map[string]serverdefinition.Resource{}}
+
+	if a.interactive() {
+		selected, err := a.promptStarter(ctx)
+		if err != nil {
+			return err
+		}
+
+		if selected {
+			definition.Resources["openai"] = serverdefinition.Resource{Use: "alloy.openai"}
+		}
+	}
+
 	if err := privateDirectory(a.root); err != nil {
 		return err
 	}
@@ -432,11 +490,15 @@ func (a *app) create(ctx context.Context, path, name string, onlyIfFirst bool) e
 		return fmt.Errorf("create server: %w", err)
 	}
 	// Ignore only this new server directory, never the user's project root.
-	if err := localstate.WriteJSON(filepath.Join(dir, "server.json"), config{Name: name, Account: rand.Text(), Resources: []string{}}); err != nil {
+	if err := localstate.WriteJSON(filepath.Join(dir, "state.json"), privateConfig{Version: 1, Name: name, Account: rand.Text()}); err != nil {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0600); err != nil {
+	if err := localstate.WriteJSON(filepath.Join(dir, "server.json"), definition); err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n!server.json\n!.gitignore\n"), 0600); err != nil {
 		return err
 	}
 
@@ -466,14 +528,36 @@ func (a *app) output(value any, text func()) error {
 }
 
 type serverView struct {
-	Name      string `json:"name"`
-	Live      bool   `json:"live"`
-	Directory string `json:"directory"`
+	Name              string `json:"name"`
+	Live              bool   `json:"live"`
+	Directory         string `json:"directory"`
+	AppliedRevision   string `json:"applied_revision,omitempty"`
+	Pending           bool   `json:"pending"`
+	DefinitionInvalid bool   `json:"definition_invalid"`
 }
 
 func (a *app) view(ctx context.Context, name string) serverView {
 	dir, _ := localstate.Directory(a.root, name)
-	return serverView{Name: name, Directory: dir, Live: control(ctx, a.root, name, "GET", "/status", nil) == nil}
+	view := serverView{Name: name, Directory: dir}
+
+	var running serverView
+	if control(ctx, a.root, name, "GET", "/status", &running) == nil {
+		view.Live, view.AppliedRevision = true, running.AppliedRevision
+	} else if data, err := credentialstore.ReadPrivateFile(filepath.Join(dir, "last-applied.json")); err == nil {
+		var applied serverdefinition.Definition
+		if json.Unmarshal(data, &applied) == nil && applied.SchemaVersion == serverdefinition.Version {
+			view.AppliedRevision = definitionRevision(applied)
+		}
+	}
+
+	cfg, err := readConfig(a.root, name)
+	if err != nil {
+		view.DefinitionInvalid = true
+	} else {
+		view.Pending = definitionRevision(cfg.Definition) != view.AppliedRevision
+	}
+
+	return view
 }
 
 func (a *app) printServer(s serverView) {
@@ -487,6 +571,12 @@ func (a *app) printServer(s serverView) {
 	}
 
 	fmt.Fprintf(a.out, "%s  %s  %s\n", label, s.Name, s.Directory)
+
+	if s.DefinitionInvalid {
+		fmt.Fprintln(a.out, "  Definition is invalid; the running revision was not changed.")
+	} else if s.Pending {
+		fmt.Fprintln(a.out, "  Definition changes are pending; run apply to activate them.")
+	}
 }
 
 func (a *app) list(ctx context.Context) error {
@@ -499,6 +589,16 @@ func (a *app) list(ctx context.Context) error {
 }
 
 func (a *app) status(ctx context.Context, name string) error {
+	dir, err := localstate.Directory(a.root, name)
+	if err != nil {
+		return err
+	}
+
+	if _, err := credentialstore.ReadPrivateFile(filepath.Join(dir, "state.json")); err != nil {
+		return cliFailure("server_not_found", "server identity not found; recreate unsupported old configurations")
+	}
+
 	v := a.view(ctx, name)
+
 	return a.output(v, func() { a.printServer(v) })
 }

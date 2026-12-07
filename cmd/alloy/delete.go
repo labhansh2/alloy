@@ -1,15 +1,15 @@
 package main
 
 import (
+	"alloy/credentials"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
-	"alloy/credentials"
 	"alloy/internal/localstate"
-	"alloy/provider/openai"
+	serviceidentity "alloy/internal/service"
 
 	"charm.land/huh/v2"
 )
@@ -77,24 +77,23 @@ func (a *app) deleteServer(ctx context.Context, original config, confirmed bool)
 	}
 	// Remove saved accounts while the daemon is stopped, before dropping its
 	// configuration. A credential-store failure leaves the server recoverable.
-	for _, name := range cfg.Resources {
-		if !knownResource(name) {
-			return fmt.Errorf("cannot remove unknown credential integration %q", name)
+	if err := rememberAuth(a.root, cfg); err != nil {
+		return err
+	}
+
+	cfg, err = readConfig(a.root, cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	for _, id := range cfg.KnownAuth {
+		store, err := credentials.NewStore(credentials.Namespace{Server: cfg.Account, Integration: serviceidentity.StorageIntegration(id), Account: "default"})
+		if err != nil {
+			return err
 		}
 
-		if name == "openai" {
-			if err := openai.Logout(ctx, openai.WithAccount(cfg.Account)); err != nil {
-				return err
-			}
-		} else {
-			store, err := resourceStore(cfg, name)
-			if err != nil {
-				return err
-			}
-
-			if err := credentials.Delete(ctx, store); err != nil {
-				return err
-			}
+		if err := credentials.Delete(ctx, store); err != nil {
+			return err
 		}
 	}
 
@@ -145,7 +144,7 @@ func (a *app) deleteServer(ctx context.Context, original config, confirmed bool)
 }
 
 func serverFiles(dir string) ([]string, error) {
-	allowed := map[string]bool{"server.json": true, ".gitignore": true, "runtime.json": true, "server.log": true, "events.sqlite": true, "events.sqlite.lock": true, "events.sqlite-wal": true, "events.sqlite-shm": true, "events.sqlite-journal": true, "daemon.lock": true, "operation.lock": true}
+	allowed := map[string]bool{"server.json": true, "state.json": true, "launch.json": true, "last-applied.json": true, "previous-applied.json": true, ".gitignore": true, "runtime.json": true, "server.log": true, "events.sqlite": true, "events.sqlite.lock": true, "events.sqlite-wal": true, "events.sqlite-shm": true, "events.sqlite-journal": true, "daemon.lock": true, "operation.lock": true}
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {

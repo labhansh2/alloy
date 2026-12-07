@@ -4,365 +4,299 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"path/filepath"
-	"slices"
+	"os"
 	"strings"
-	"time"
 
-	"alloy/credentials"
 	"alloy/internal/credentialstore"
-	"alloy/internal/localstate"
+	upstream "alloy/internal/http"
+	"alloy/internal/serverdefinition"
 	"alloy/mcp"
-	"alloy/provider"
-	"alloy/provider/anthropic"
-	"alloy/provider/google"
-	"alloy/provider/openai"
-	"alloy/server"
+	"alloy/service"
 
 	"charm.land/huh/v2"
 	"golang.org/x/term"
 )
 
-var resourceNames = []string{"openai", "notion", "gemini", "anthropic"}
-
-func knownResource(name string) bool { return slices.Contains(resourceNames, name) }
-
-func resourceStore(cfg config, name string) (credentials.Store, error) {
-	return credentials.NewStore(credentials.Namespace{Server: cfg.Account, Integration: name, Account: "default"})
-}
-
-func notionConfig(cfg config) (mcp.Config, error) {
-	store, err := resourceStore(cfg, "notion")
-	if err != nil {
-		return mcp.Config{}, err
-	}
-
-	return mcp.OAuth(mcp.OAuthConfig{URL: "https://mcp.notion.com/mcp", Store: store, Scopes: []string{"default"}, IntrospectionURL: "https://mcp.notion.com/introspect", IdentityFields: []string{"user_id", "workspace_id"}})
-}
-
-func keyProvider(cfg config, name string) (provider.Config, error) {
-	store, err := resourceStore(cfg, name)
-	if err != nil {
-		return provider.Config{}, err
-	}
-
-	switch name {
-	case "gemini":
-		return google.Managed(store)
-	case "anthropic":
-		return anthropic.Managed(store)
-	default:
-		return provider.Config{}, errors.New("unknown API-key provider")
-	}
-}
-
-func compose(cfg config) (*server.Server, error) {
-	srv := server.New()
-
-	for _, name := range cfg.Resources {
-		if !knownResource(name) {
-			return nil, fmt.Errorf("unknown configured resource %q", name)
-		}
-
-		if name == "notion" {
-			connection, err := notionConfig(cfg)
-			if err != nil {
-				return nil, err
-			}
-			// A logged-out/expired upstream must not stop the personal daemon.
-			connection.CheckAuth = nil
-			if slices.Contains(cfg.SignedOut, name) {
-				connection.Auth = func(*http.Request) error { return errors.New("resource is signed out") }
-			}
-
-			if err := srv.AddMCP(name, connection); err != nil {
-				return nil, err
-			}
-
-			continue
-		}
-
-		connection := openai.Provider(openai.WithAccount(cfg.Account), openai.WithoutEnvironmentCredentials())
-
-		if name != "openai" {
-			var err error
-
-			connection, err = keyProvider(cfg, name)
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		connection.CheckAuth = nil
-		if slices.Contains(cfg.SignedOut, name) {
-			connection.Auth = func(*http.Request) error { return errors.New("resource is signed out") }
-		}
-
-		if err := srv.AddProvider(name, connection); err != nil {
-			return nil, err
-		}
-	}
-
-	for name, profile := range cfg.HarnessProfiles {
-		if err := srv.AddHarnessProfile(name, profile); err != nil {
-			return nil, err
-		}
-	}
-
-	return srv, nil
-}
-
 type serviceView struct {
-	Name       string `json:"name"`
-	Configured bool   `json:"configured"`
-	Auth       string `json:"auth"`
+	Name        string `json:"name"`
+	Configured  bool   `json:"configured"`
+	Auth        string `json:"auth"`
+	SetupURL    string `json:"setup_url,omitempty"`
+	Environment string `json:"environment,omitempty"`
+}
+
+func resourceSelection(cfg config, selection string) (string, error) {
+	if strings.HasPrefix(selection, "auth/") {
+		name := strings.TrimPrefix(selection, "auth/")
+		if _, ok := cfg.Definition.Auth[name]; ok {
+			for _, resource := range cfg.Definition.Resources {
+				if resource.Auth != nil && resource.Auth.Profile == name {
+					return name, nil
+				}
+			}
+
+			return "", errors.New("auth profile is not bound to a configured resource")
+		}
+	}
+
+	if r, ok := cfg.Definition.Resources[selection]; ok {
+		resolved, err := cfg.Definition.Resolve()
+		if err != nil {
+			return "", err
+		}
+
+		r = resolved.Resources[selection]
+
+		return r.Kind + "/" + selection, nil
+	}
+
+	return "", errors.New("select a configured resource or auth/<profile>")
 }
 
 func (a *app) services(ctx context.Context, cfg config) error {
-	views := make([]serviceView, 0, len(resourceNames))
-	for _, name := range resourceNames {
-		v := serviceView{Name: name, Configured: slices.Contains(cfg.Resources, name), Auth: "not configured"}
-		if v.Configured {
-			checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err := checkResource(checkCtx, cfg, name)
+	states, err := authStates(ctx, a.root, cfg)
+	if err != nil {
+		return err
+	}
 
-			cancel()
-
-			v.Auth = "credentials available (not a remote entitlement check)"
-			if err != nil {
-				v.Auth = "authentication needs attention"
-			}
-
-			if slices.Contains(cfg.SignedOut, name) {
-				v.Auth = "signed out"
-			}
-		}
-
-		views = append(views, v)
+	views := make([]serviceView, 0, len(cfg.Resources))
+	for _, name := range cfg.Resources {
+		views = append(views, serviceView{Name: name, Configured: true, Auth: states[name].State, SetupURL: states[name].Setup.URL, Environment: states[name].Setup.Environment})
 	}
 
 	return a.output(views, func() {
-		for _, v := range views {
-			fmt.Fprintf(a.out, "%s  %s\n", v.Name, v.Auth)
+		for _, view := range views {
+			fmt.Fprintf(a.out, "%s  %s (local status, not an upstream entitlement check)\n", view.Name, view.Auth)
+
+			if view.Environment != "" && view.Auth != "ready" {
+				fmt.Fprintf(a.out, "  Set %s in the server's environment before starting/applying it; no managed key is saved.\n", view.Environment)
+			} else if view.SetupURL != "" && view.Auth == "setup_required" {
+				fmt.Fprintf(a.out, "  Create a key at %s, then run explicit login.\n", view.SetupURL)
+			}
 		}
 	})
 }
 
-func checkResource(ctx context.Context, cfg config, name string) error {
-	if slices.Contains(cfg.SignedOut, name) {
-		return errors.New("resource is signed out")
-	}
-
-	if name == "notion" {
-		c, err := notionConfig(cfg)
-		if err != nil {
-			return err
-		}
-
-		return c.CheckAuth(ctx)
-	}
-
-	c := openai.Provider(openai.WithAccount(cfg.Account), openai.WithoutEnvironmentCredentials())
-
-	if name != "openai" {
-		var err error
-
-		c, err = keyProvider(cfg, name)
-		if err != nil {
-			return err
-		}
-	}
-
-	return c.CheckAuth(ctx)
-}
-
 func (a *app) login(ctx context.Context, cfg config, args []string) error {
-	if len(args) > 0 && args[0] == "all" {
-		return a.loginAll(ctx, cfg, args[1:])
+	replace := len(args) > 0 && args[len(args)-1] == "--replace"
+	if replace {
+		args = args[:len(args)-1]
 	}
 
-	names := []string{}
-	method := ""
+	selections := slicesForResources(cfg)
 
-	if len(args) > 0 {
-		names = append(names, args[0])
+	all := len(args) == 1 && args[0] == "all"
+	if len(args) == 1 && !all {
+		selections = []string{args[0]}
 	}
 
-	if len(args) == 3 {
-		method = args[2]
-	}
-
-	if len(names) == 0 {
+	if len(args) == 0 {
 		if !a.interactive() {
-			return errors.New("select a resource explicitly for noninteractive login")
+			return cliFailure("setup_selection_required", "select a configured resource or login all; JSON/noninteractive setup never prompts")
 		}
 
-		options := make([]huh.Option[string], 0, len(resourceNames))
-		for _, name := range resourceNames {
-			options = append(options, huh.NewOption(name, name))
-		}
-
-		if err := huh.NewForm(huh.NewGroup(huh.NewMultiSelect[string]().Title("Log in to server resources").Options(options...).Value(&names))).WithInput(a.in).WithOutput(a.out).RunWithContext(ctx); err != nil {
+		states, err := authStates(ctx, a.root, cfg)
+		if err != nil {
 			return err
 		}
-	}
 
-	for _, name := range names {
-		if err := a.loginResource(ctx, cfg, name, method); err != nil {
-			return fmt.Errorf("%s login: %w", name, err)
+		options := make([]huh.Option[string], 0, len(selections))
+		chosen := []string{}
+
+		for _, name := range selections {
+			options = append(options, huh.NewOption(name+" — "+states[name].State, name))
+			if states[name].State != "ready" && states[name].State != "not_required" {
+				chosen = append(chosen, name)
+			}
 		}
 
-		if !slices.Contains(cfg.Resources, name) {
-			cfg.Resources = append(cfg.Resources, name)
-		}
-
-		cfg.SignedOut = slices.DeleteFunc(cfg.SignedOut, func(s string) bool { return s == name })
-		if err := a.saveResources(ctx, cfg); err != nil {
+		if err := huh.NewForm(huh.NewGroup(huh.NewMultiSelect[string]().Title("Set up configured resources").Options(options...).Value(&chosen))).WithInput(a.in).WithOutput(a.out).RunWithContext(ctx); err != nil {
 			return err
 		}
+
+		selections = chosen
 	}
 
-	return a.services(ctx, cfg)
-}
+	login := *a
+	login.allLogin = all || len(selections) > 1
+	report := loginReport{Server: cfg.Name, Results: []loginOutcome{}}
+	seen := make(map[string]loginOutcome)
 
-func (a *app) loginResource(ctx context.Context, cfg config, name, method string) error {
-	if name == "openai" {
-		if method == "token" && a.tokenFile(name) != "" {
-			secret, err := credentialstore.ReadPrivateFile(a.tokenFile(name))
-			if err != nil {
-				return err
+	var failures []error
+
+	for _, selection := range selections {
+		if err := ctx.Err(); err != nil {
+			report.Results = append(report.Results, loginOutcome{Resource: selection, Status: "canceled"})
+			failures = append(failures, err)
+
+			continue
+		}
+
+		id, err := resourceSelection(cfg, selection)
+		if r, exists := cfg.Definition.Resources[selection]; exists && r.Auth != nil && r.Auth.Profile != "" {
+			id = r.Auth.Profile
+		}
+
+		if prior, exists := seen[id]; exists && err == nil {
+			prior.Resource = selection
+			if prior.Status == "succeeded" {
+				prior.Status = "shared"
 			}
 
-			return openai.LoginAPIKey(ctx, strings.TrimSpace(string(secret)), openai.WithAccount(cfg.Account))
+			report.Results = append(report.Results, prior)
+
+			continue
 		}
 
-		if !a.interactive() {
-			return errors.New("OpenAI login currently requires an interactive terminal; credentials are never accepted in arguments")
+		if err == nil {
+			err = login.setupResource(ctx, cfg, selection, replace)
 		}
 
-		return openai.Provider(openai.WithAccount(cfg.Account), openai.WithoutEnvironmentCredentials()).Login(ctx, provider.LoginOptions{Method: method})
-	}
-
-	if name == "notion" {
-		if !a.interactive() {
-			return errors.New("Notion OAuth requires an interactive browser login")
-		}
-
-		c, err := notionConfig(cfg)
+		outcome := loginOutcome{Resource: selection, Status: "succeeded"}
 		if err != nil {
-			return err
+			outcome.Status, outcome.Error = "failed", safeText(err.Error())
+			outcome.Code = "setup_unavailable"
+
+			var (
+				commandFailure *commandError
+				requirement    *mcp.SetupRequirement
+			)
+
+			if errors.As(err, &commandFailure) {
+				outcome.Code = commandFailure.Code
+			}
+
+			if errors.Is(err, service.ErrSetupRequired) {
+				outcome.Code = "setup_required"
+			}
+
+			if errors.As(err, &requirement) {
+				outcome.Code = requirement.Code()
+			}
+
+			if ctx.Err() != nil {
+				outcome.Status, outcome.Code = "canceled", "canceled"
+			}
+
+			failures = append(failures, err)
 		}
 
-		return c.Login(ctx, mcp.LoginOptions{Method: method})
+		report.Results = append(report.Results, outcome)
+		seen[id] = outcome
 	}
 
-	if method == "browser" {
-		return errors.New("this resource supports API keys only; use --method token")
+	report.OK = len(failures) == 0
+	if err := a.output(report, func() {
+		for _, outcome := range report.Results {
+			fmt.Fprintf(a.out, "%s  %s\n", outcome.Resource, outcome.Status)
+			if outcome.Error != "" {
+				fmt.Fprintf(a.out, "  %s\n", outcome.Error)
+			}
+		}
+	}); err != nil {
+		return err
 	}
 
-	var (
-		secret []byte
-		err    error
-	)
+	return errors.Join(failures...)
+}
 
-	if path := a.tokenFile(name); path != "" {
-		secret, err = credentialstore.ReadPrivateFile(path)
+func slicesForResources(cfg config) []string { return append([]string(nil), cfg.Resources...) }
+
+func (a *app) readSetupSecret(ctx context.Context, selection string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	if path := a.tokenFile(selection); path != "" {
+		data, err := credentialstore.ReadPrivateFile(path)
+		if err != nil {
+			return "", errors.New("cannot read protected API-key file")
+		}
+
+		return strings.TrimSpace(string(data)), nil
+	}
+
+	if !a.interactive() {
+		return "", service.ErrSetupRequired
+	}
+
+	fmt.Fprintf(a.out, "%s API key (hidden): ", selection)
+	value, err := term.ReadPassword(int(a.in.Fd()))
+	fmt.Fprintln(a.out)
+
+	return strings.TrimSpace(string(value)), err
+}
+
+func (a *app) openSetupBrowser(ctx context.Context, link string) error {
+	if !a.interactive() {
+		return service.ErrSetupRequired
+	}
+
+	fmt.Fprintln(a.out, "Authorize on this machine: "+link)
+
+	return upstream.OpenBrowser(ctx, link)
+}
+
+func (a *app) logout(ctx context.Context, cfg config, selection string) error {
+	id, err := resourceSelection(cfg, selection)
+	if err != nil {
+		return err
+	}
+
+	live, err := daemonRunning(ctx, a.root, cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	var affected []string
+	if live {
+		err = controlValue(ctx, a.root, cfg.Name, "POST", "/auth/logout", setupSelection{Selection: id, Revision: definitionRevision(cfg.Definition)}, &affected)
 	} else {
-		if !a.interactive() {
-			return errors.New("API key login needs a terminal or ALLOY_LOGIN_TOKEN_FILE pointing to a 0600 file")
+		srv, composeErr := compose(cfg)
+		if composeErr != nil {
+			return composeErr
 		}
 
-		fmt.Fprintf(a.out, "%s API key (hidden): ", name)
-		secret, err = term.ReadPassword(int(a.in.Fd()))
-		fmt.Fprintln(a.out)
+		affected, err = srv.LogoutAuth(ctx, id)
 	}
 
 	if err != nil {
 		return err
 	}
 
-	key := strings.TrimSpace(string(secret))
-
-	store, err := resourceStore(cfg, name)
-	if err != nil {
-		return err
-	}
-
-	switch name {
-	case "gemini":
-		return google.LoginAPIKey(ctx, store, key)
-	case "anthropic":
-		return anthropic.LoginAPIKey(ctx, store, key)
-	default:
-		return errors.New("unknown API-key provider")
-	}
+	return a.output(map[string]any{"affected": affected}, func() {
+		fmt.Fprintf(a.out, "Removed local credentials for %s; upstream authority was not revoked.\n", selection)
+	})
 }
 
-func (a *app) saveResources(ctx context.Context, cfg config) error {
-	live := a.view(ctx, cfg.Name).Live
-	if live {
-		if err := stop(ctx, a.root, cfg.Name); err != nil {
-			return err
+func selectionAuth(cfg config, selection string) serverdefinition.Auth {
+	resolved, _ := cfg.Definition.Resolve()
+	if strings.HasPrefix(selection, "auth/") {
+		return resolved.Auth[strings.TrimPrefix(selection, "auth/")]
+	}
+
+	if r, exists := resolved.Resources[selection]; exists && r.Auth != nil {
+		if r.Auth.Profile != "" {
+			return resolved.Auth[r.Auth.Profile]
 		}
+
+		return *r.Auth
 	}
 
-	if err := localstateWriteConfig(a.root, cfg); err != nil {
-		return err
-	}
-
-	if live {
-		return start(ctx, a.root, cfg.Name)
-	}
-
-	return nil
+	return serverdefinition.Auth{}
 }
 
-func localstateWriteConfig(root string, cfg config) error {
-	dir, err := localstate.Directory(root, cfg.Name)
-	if err != nil {
-		return err
+// Keep environment lookup scoped to explicit protected-input references; keys
+// are never accepted as argument values or written into the definition.
+func (a *app) tokenFile(resource string) string {
+	name := strings.NewReplacer("-", "_", ".", "_", "/", "_").Replace(strings.ToUpper(resource))
+	if path := os.Getenv("ALLOY_LOGIN_TOKEN_FILE_" + name); path != "" {
+		return path
 	}
 
-	return localstate.WriteJSON(filepath.Join(dir, "server.json"), cfg)
-}
-
-func (a *app) logout(ctx context.Context, cfg config, name string) error {
-	// Stop the daemon first: cached upstream authority must not survive logout.
-	live := a.view(ctx, cfg.Name).Live
-	if err := stop(ctx, a.root, cfg.Name); err != nil {
-		return err
+	if !a.allLogin {
+		return os.Getenv("ALLOY_LOGIN_TOKEN_FILE")
 	}
 
-	var err error
-	if name == "openai" {
-		err = openai.Logout(ctx, openai.WithAccount(cfg.Account))
-	} else {
-		store, storeErr := resourceStore(cfg, name)
-		if storeErr != nil {
-			return storeErr
-		}
-
-		err = credentials.Delete(ctx, store)
-	}
-
-	if err != nil {
-		return err
-	}
-
-	if !slices.Contains(cfg.SignedOut, name) {
-		cfg.SignedOut = append(cfg.SignedOut, name)
-	}
-
-	if err := localstateWriteConfig(a.root, cfg); err != nil {
-		return err
-	}
-
-	if live {
-		if err := start(ctx, a.root, cfg.Name); err != nil {
-			return err
-		}
-	}
-
-	return a.services(ctx, cfg)
+	return ""
 }
