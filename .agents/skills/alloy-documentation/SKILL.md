@@ -6,7 +6,14 @@ description: Guides documentation changes in Alloy. Use when documenting prototy
 - Document meaningful findings, not every code change: bottlenecks, API decisions, and validated architecture.
 - Keep prototype documentation in `docs/prototype/`.
 - Reserve the root of `docs/` for architecture, core design, and research documents.
-- Update existing documents where possible; avoid redundant notes.
-- Prefer mermaid diagrams over asci diagrams wherever diagraming is needed to define architecture or design.
-- While documenting ideations, vision and reserach do not assume anything unless it's explicitly said. If unclear on how certain thing is achieved or we are planning to architect, mention probable solutions explicity in the docs instead of assuming we are going to use certain architecture decision
-- Check for discrepencies and irregularies across documention and report the author
+- Keep active documentation fresh: reconcile it with current source and agreed direction; replace obsolete claims and sketches instead of appending corrective caveats.
+- Give each topic one authoritative home and link to it. Remove redundant explanations, inventories, and proposals across documents.
+- Rewrite sections into a coherent narrative when incremental edits make them feel patched together. Create a new document only when it has a distinct purpose; move unique useful material before removing a redundant one.
+- Keep `docs/sdk.md` conceptual, `docs/sdk-reference/` precise and source-checked, and implementation mechanics in the relevant server/node documents.
+- Distinguish implemented behavior, agreed future direction, and unresolved proposals. Ask before choosing unclear product directions; never turn candidate mechanisms into architectural commitments.
+- Review substantial pruning chunk by chunk with the user unless a broader cleanup is authorized. Keep distant proposals brief rather than designing speculative frameworks.
+- Preserve archives/assets and historical research unless removal or revision is requested. Historical material may remain stale, but must not be presented as current guidance.
+- Prefer Mermaid over ASCII diagrams. Show meaningful boundaries and flows, label future behavior, and validate diagrams with a Mermaid parser rather than checking fences alone.
+- Use realistic examples that demonstrate Alloy's intended value; label invented APIs/configuration as illustrative and never imply they are supported.
+- Repair incoming links, anchors, and indexes when moving/removing sections. Check formatting, local links, and structured examples before finishing.
+- Report remaining contradictions or unreviewed chunks honestly; do not claim the entire documentation is reconciled after a partial review.
