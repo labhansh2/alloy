@@ -6,6 +6,7 @@ Start with the [SDK guide](../sdk.md) for concepts and short examples. Use these
 
 - [`alloy/server`](server.md): construction, registration, grants, authentication, events, and tunnels.
 - [`alloy/node`](node.md): connection settings, native resources, events, project definitions, and optional sessions.
+- [`alloy/service`](service.md): HTTP declarations/connections, shared authentication, optional named profiles, and trusted drivers.
 - [`alloy/provider` and integrations](providers.md): configuration, native clients, and managed API-key helpers.
 - [`alloy/mcp`](mcp.md): Streamable HTTP settings, connection clients, and upstream OAuth.
 - [`alloy/harness` and `harness/opencode`](harness.md): profiles and native configuration rendering.

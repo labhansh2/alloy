@@ -116,7 +116,7 @@ func TestFoundationsDoNotDependOnIntegrations(t *testing.T) {
 
 			for _, spec := range file.Imports {
 				value, _ := strconv.Unquote(spec.Path.Value)
-				for _, forbidden := range []string{"alloy/provider", "alloy/mcp", "alloy/harness", "alloy/server", "alloy/node", "alloy/internal/provider", "alloy/internal/mcp"} {
+				for _, forbidden := range []string{"alloy/service", "alloy/provider", "alloy/mcp", "alloy/harness", "alloy/server", "alloy/node", "alloy/internal/provider", "alloy/internal/mcp"} {
 					if value == forbidden || strings.HasPrefix(value, forbidden+"/") {
 						t.Errorf("%s: foundation imports %s", path, value)
 					}

@@ -16,6 +16,8 @@ Each topic has a primary home; related documents link there rather than repeat i
 
 The runtime/embedding SDK is Go and local by default; the CLI composes a fixed catalog from private JSON configuration today. An experimental [TypeScript node SDK](../sdk/typescript/README.md) consumes the same server from Node.js, Bun and Deno using an explicit trusted fetch transport. Implemented features include [durable node events](sdk.md#durable-events-between-go-nodes), the macOS/Linux CLI, and [MCP-only HTTPS tunnels](../tunnel/README.md). General JSON resource authoring, capability discovery, callable agents, distributed hosts, pairing, and workload credential issuance remain proposals. Package documentation owns detailed [provider examples](../provider/README.md), [native MCP usage](../mcp/README.md), and [credential storage](../credentials/README.md); [alpha examples](../examples/alpha/README.md) provide runnable workflows.
 
+Implemented Go [native HTTP and shared auth](../service/README.md) declarations are documented separately from the proposed general server definition. Inline authentication is the default; named sharing is optional.
+
 ## Research
 
 The selected next authoring direction is [one JSON server definition](server.md#proposed-json-first-server-definition) edited directly or through the CLI, with shared auth declarations and selective setup. It is not yet a general implemented schema; the CLI's current private JSON configuration is narrower. Go embedding remains supported, while separate language-specific declaration SDKs are not required. Distributed capabilities and remote provisioning are documented future requirements, not part of the first local service-definition milestone.

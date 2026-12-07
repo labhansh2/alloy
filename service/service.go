@@ -1,0 +1,132 @@
+// Package service declares HTTP connections and upstream authentication.
+// Declarations contain configuration, never credentials or running clients.
+package service
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"alloy/credentials"
+)
+
+// HTTP declares one fixed upstream. Registration never grants node access.
+type HTTP struct {
+	BaseURL         string
+	Auth            Auth
+	Timeout         time.Duration
+	MaxRequestBytes int64
+}
+
+// Auth is an inline declaration or an explicit reference to a named profile.
+type Auth interface{ AuthMethod() string }
+
+// Source selects one source; there is no implicit fallback between sources.
+type Source struct {
+	Type string `json:"type"`
+	Env  string `json:"env,omitempty"`
+}
+
+func Managed() Source                { return Source{Type: "managed"} }
+func Environment(name string) Source { return Source{Type: "environment", Env: name} }
+
+// APIKey describes a key, not its value. Header is required for generic HTTP;
+// known adapters supply their supported default (Authorization means Bearer).
+type APIKey struct {
+	Header   string
+	Source   Source
+	SetupURL string
+}
+
+func (APIKey) AuthMethod() string { return "api_key" }
+
+// OAuth supports authorization code with S256 PKCE and a registered public
+// client. Supply an approved Issuer for discovery, or both explicit endpoints.
+// Device flow, client credentials, and confidential clients are not supported.
+type OAuth struct {
+	Source           Source
+	Issuer           string
+	AuthorizationURL string
+	TokenURL         string
+	ClientID         string
+	RedirectURL      string
+	Scopes           []string
+	Resource         string
+}
+
+func (OAuth) AuthMethod() string { return "oauth" }
+
+// NoAuth explicitly opts into an unauthenticated upstream, not public Alloy access.
+type NoAuth struct{}
+
+func (NoAuth) AuthMethod() string { return "none" }
+
+// Reference shares setup and renewal with a previously declared named profile.
+// Apply optionally supplies the resource's application of a shared API key.
+type Reference struct {
+	Profile string
+	Apply   []Application
+}
+
+func (Reference) AuthMethod() string { return "reference" }
+
+type Application struct{ Header string }
+
+func Header(name string) Application { return Application{Header: name} }
+func Bearer() Application            { return Header("Authorization") }
+func Use(profile string, application ...Application) Reference {
+	return Reference{Profile: profile, Apply: append([]Application(nil), application...)}
+}
+
+// Custom selects a trusted Go driver supplied separately to the server.
+// It is a dependency reference, not executable code or an extension protocol.
+type Custom struct{ Driver string }
+
+func (Custom) AuthMethod() string { return "custom" }
+
+// Policy describes a protocol adapter's supported methods and API-key defaults.
+// Empty Methods permits all built-in methods; it does not assert upstream support.
+type Policy struct {
+	Methods      []string
+	APIKeyHeader string
+	SetupURL     string
+	// Account is an adapter's explicit storage slot, not a verified identity.
+	Account string
+}
+
+type Setup struct {
+	Method      string
+	URL         string
+	Environment string
+}
+
+type Status struct {
+	State string // ready, renewal_required, setup_required, unavailable, or not_required
+	Setup Setup
+}
+
+// LoginOptions applies only to explicit setup. Secret is obtained through a
+// protected input callback, never a command-line argument. Replace is explicit.
+type LoginOptions struct {
+	Replace     bool
+	ReadSecret  func(context.Context) (string, error)
+	OpenBrowser func(context.Context, string) error
+}
+
+// Driver includes lifecycle and setup, not only request mutation. Inspect must
+// not renew or contact upstreams. Authenticate may perform coordinated renewal,
+// but never interactive setup. All methods must be safe for concurrent use.
+type Driver interface {
+	Inspect(context.Context) (Status, error)
+	Login(context.Context, LoginOptions) error
+	Authenticate(*http.Request) error
+}
+
+type DriverConfig struct {
+	Endpoint string
+	// Store is optional for drivers owning an external source/lifecycle. WithName
+	// or an injected store supplies a configuration-bound managed record.
+	Store credentials.Store
+}
+
+type DriverFactory func(DriverConfig) (Driver, error)

@@ -4,9 +4,13 @@ Alloy manages access and server-side authentication without translating inferenc
 
 **Implemented scope:** see [server forwarding](../docs/server.md#native-http-gateway-behavior) for request processing and the [provider API reference](../docs/sdk-reference/providers.md) for exact settings/defaults. The native SDK runs on the node, requests/responses pass through the Alloy gateway, and the upstream provider runs the model. Harness execution, interactive credential issuance, and remote helper enrollment are not implemented by these provider helpers; local Codex/OpenCode composition is covered separately in the [harness reference](../docs/sdk-reference/harness.md).
 
+## Shared declarative authentication
+
+New embedding code can use `WithAuth(service.APIKey{...})` on known providers or `provider.FromHTTP(service.HTTP{...})` for custom native inference endpoints. Authentication methods live under `alloy/service`; vendor adapters supply supported defaults and policy. See the [HTTP/auth guide](../service/README.md) for inline declarations, optional named sharing, setup, and legacy compatibility. Existing examples below retain their documented callback/environment behavior.
+
 ## Package boundaries
 
-The planned [JSON-first service model](../docs/server.md#proposed-json-first-server-definition) will share auth profiles/setup metadata across providers, HTTP services, and MCP while keeping protocol policy separate. It is not a new public API today: current custom Go providers still supply `Auth`, `CheckAuth`, and `Login` callbacks. Known wrappers should eventually be conveniences over the same declarations, not separate login systems. CLI-owned selection and startup-with-missing-auth are proposals, not changes to the SDK preflight contract documented below.
+The [JSON-first server definition](../docs/server.md#proposed-json-first-server-definition) remains a proposal. Shared Go auth declarations and startup-with-missing-auth are implemented for new declarative registrations; existing callback registrations retain their preflight contract. CLI-owned JSON editing and profile selection remain future work.
 
 - `alloy/provider`: public configuration, connection settings, and authentication helpers. Custom integrations return `provider.Config` and may supply their own `Auth`, `CheckAuth`, and `Login` callbacks.
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.
@@ -14,7 +18,7 @@ The planned [JSON-first service model](../docs/server.md#proposed-json-first-ser
 - `internal/credentialstore`: shared encryption, atomic file I/O, and cross-process locking. OpenAI uses it with its legacy identifiers.
 - `internal/provider`: OpenAI account policy, explicit login and refresh orchestration, and the legacy typed credential adapter. Public OpenAI functions only map configuration and native SDK settings into this implementation.
 - `internal/http`: shared transports, HTTP authentication, managed keys, and OAuth mechanics. Public helpers delegate to this single internal package; first-party adapters own service policy.
-- `internal/provider/proxy` and `internal/provider/wire`: gateway enforcement and Alloy wire details, not public SDK APIs. The server maps public registration configs into forwarding-only internal settings.
+- `internal/http/gateway`: shared fixed-upstream HTTP/provider forwarding; `internal/provider/proxy` retains the provider compatibility boundary. Private `wire` packages define separate routes/grants, not public SDK APIs.
 
 OpenAI's internal implementation retains its credential schema, OAuth policy, and registration identity; encryption and locked persistence use the shared storage engine without moving existing logins. Public adapters contain no credential-file, cryptographic, or interactive-input implementation. Google and Anthropic support both existing environment-key constructors and explicit `Managed(store)` registrations. `LoginAPIKey(ctx, store, key)` persists a validated key without a prompt or network probe. Managed registrations have no environment fallback; local logout uses `credentials.Delete(ctx, store)`. Neither adapter supplies browser login.
 

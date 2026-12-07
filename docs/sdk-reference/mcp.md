@@ -7,6 +7,7 @@ Import `alloy/mcp`. Describes native Streamable HTTP connections and upstream OA
 ```go
 type Config struct {
     URL                   string
+    Authentication        service.Auth
     Auth                  func(*http.Request) error
     CheckAuth             func(context.Context) error
     Login                 func(context.Context, LoginOptions) error
@@ -20,7 +21,8 @@ type LoginOptions struct { Method string }
 ```
 
 - `URL`: fixed HTTPS or literal-loopback HTTP endpoint, without userinfo/query/fragment. Registration does not host its process or grant access.
-- `Auth`: required concurrent-safe server callback; an explicit no-op is appropriate only for an intentionally unauthenticated upstream.
+- `Authentication`: shared API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration. Mutually exclusive with legacy `Auth`, `CheckAuth`, and `Login`; generic `service.OAuth` is not MCP authorization.
+- `Auth`: required concurrent-safe callback on the legacy path; an explicit no-op is appropriate only for an intentionally unauthenticated upstream.
 - `CheckAuth`/`Login`: optional startup check and explicit setup callback. `Method` is integration-specific.
 - `Timeout`: entire exchange including SSE; zero selects five minutes.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB.
@@ -37,9 +39,28 @@ func NewConnection(url, token string) Connection
 func (c Connection) URL() string
 func (c Connection) Token() string
 func (c Connection) HTTPClient() *http.Client
+func Connect(ctx context.Context, connection Connection) (*native.ClientSession, error)
 ```
 
 `NewConnection` only packages settings; normal callers use `node.MCP`/`PublicMCP`. URL is the Alloy endpoint and token retains all existing Alloy grants, not upstream credentials. `HTTPClient` injects auth only at that exact endpoint, rejects redirects/environment proxies, and has no client-wide timeout cutting off SSE. Callers own deadlines, reconnection, and stream/session cleanup. `String()`/`GoString()` redact credentials.
+
+`Connect` constructs an ordinary `github.com/modelcontextprotocol/go-sdk/mcp` client/session with native default protocol negotiation, no standalone SSE listener, and no transport retries. Use the session's native tools/resources/prompts methods and close it when finished. For custom client capabilities, identity metadata, protocol selection, or options, construct a native client from the connection settings directly.
+
+## Declarative MCP authorization
+
+```go
+type Authorization struct {
+    Issuer              string
+    ResourceMetadataURL string
+    ClientID            string
+    RedirectURL         string
+    Scopes              []string
+    IntrospectionURL    string
+    IdentityFields      []string
+}
+```
+
+Use `Authorization` as inline `Config.Authentication` or a named auth declaration. `AuthMethod` returns `mcp_oauth`. The server supplies the endpoint and configuration-bound managed store; the fields retain the discovery/client/scope meanings below. Named sharing requires the same exact resource/configuration, never an inferred REST/MCP token exchange. New registrations can start pending login, and `AuthStatus` never refreshes. Explicit setup currently rejects `service.LoginOptions.Replace` and browser overrides; browser consent retains the existing record-lock lifecycle.
 
 ## Upstream OAuth
 

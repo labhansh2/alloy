@@ -9,6 +9,7 @@ import (
 	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
 	"alloy/mcp"
+	"alloy/service"
 )
 
 type mcpSetup struct {
@@ -34,6 +35,26 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 		return errors.New("MCP connection already registered")
 	}
 
+	var (
+		runtime *authRuntime
+		authID  string
+	)
+
+	if config.Authentication != nil {
+		if config.Auth != nil || config.CheckAuth != nil || config.Login != nil {
+			return errors.New("declarative authentication cannot be combined with legacy callbacks")
+		}
+
+		var err error
+
+		runtime, authID, err = s.compileAuthLocked("mcp/"+name, config.URL, config.Authentication, service.Policy{Methods: []string{"api_key", "mcp_oauth", "none", "custom"}})
+		if err != nil {
+			return err
+		}
+
+		config.Auth = runtime.driver.Authenticate
+	}
+
 	gateway, err := mcpproxy.New(mcpproxy.Config{
 		URL:                   config.URL,
 		Auth:                  config.Auth,
@@ -53,6 +74,10 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 	}
 
 	s.mcps[name] = gateway
+	if runtime != nil {
+		s.commitAuthLocked(authID, "mcp/"+name, runtime)
+	}
+
 	s.mcpSetups[name] = mcpSetup{check: config.CheckAuth, login: config.Login}
 
 	return nil

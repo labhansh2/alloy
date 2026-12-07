@@ -1,0 +1,128 @@
+# Package `service`
+
+Import `alloy/service`. Data-only declarations describe upstream HTTP/authentication; runtime stores and trusted Go drivers are injected separately. See the [HTTP/auth guide](../../service/README.md) for examples and [server lifecycle](../server.md#common-service-and-setup-lifecycle) for mechanics. No general JSON loader is implemented.
+
+## HTTP declaration and connection
+
+```go
+type HTTP struct {
+    BaseURL         string
+    Auth            Auth
+    Timeout         time.Duration
+    MaxRequestBytes int64
+}
+type Auth interface { AuthMethod() string }
+
+func NewConnection(baseURL, token string) Connection
+func (c Connection) BaseURL() string
+func (c Connection) HTTPClient() *http.Client
+```
+
+Register through `server.AddHTTP`; grant access through `server.Client.HTTP`; resolve through `node.HTTP`. `BaseURL` requires HTTPS or literal-loopback HTTP, with no userinfo/query/fragment or traversal-style path. Explicit supported auth is required. Zero limits select one minute for the complete exchange and 1 MiB buffered uploads; negative limits are rejected.
+
+`NewConnection` packages settings, not an access check. A resolved base URL ends in `/` and targets Alloy's gateway, never upstream directly. `HTTPClient` injects the existing Alloy token only below that gateway origin/path, rejects ambiguous paths/host overrides/redirects, and disables environment proxies. It has no client-wide timeout; callers own deadlines and stream cleanup. `String`/`GoString` redact authority. Every gateway exchange rechecks grants/expiry/revocation.
+
+## Built-in authentication
+
+```go
+type Source struct {
+    Type string
+    Env  string
+}
+func Managed() Source
+func Environment(name string) Source
+
+type APIKey struct {
+    Header   string
+    Source   Source
+    SetupURL string
+}
+type OAuth struct {
+    Source           Source
+    Issuer           string
+    AuthorizationURL string
+    TokenURL         string
+    ClientID         string
+    RedirectURL      string
+    Scopes           []string
+    Resource         string
+}
+type NoAuth struct{}
+```
+
+- `Managed()` selects encrypted Alloy-owned storage; the zero `Source` defaults to managed. Supply `server.WithName` or an explicit store dependency. There is no environment fallback.
+- `Environment(name)` selects exactly that server-side variable and saves no managed record. Names must match `[A-Za-z_][A-Za-z0-9_]*`; unknown/contradictory source settings fail validation.
+- `APIKey.Header` is explicit for generic HTTP; known adapters supply their supported default. `Authorization` means bearer application. Header syntax and transport/cookie/forwarding-header restrictions are validated; keys must be nonempty printable ASCII without whitespace. `SetupURL` is optional approved HTTPS/literal-loopback guidance, not automatic key issuance.
+- `OAuth` requires managed storage, a registered public `ClientID`, and a fixed literal-loopback HTTP `RedirectURL` with an explicit valid port and nonempty unambiguous path. Supply `Issuer` for OAuth metadata discovery or both explicit authorization/token endpoints. If issuer and endpoints are all supplied, endpoints must use its origin. `Scopes` are copied; `Resource` optionally supplies a resource indicator. Only authorization code/S256 PKCE and public-client token requests are supported. MCP uses its own [authorization declaration](mcp.md#declarative-mcp-authorization).
+- `NoAuth` explicitly declares an unauthenticated upstream, subject to adapter support. Alloy grants and credential stripping still apply; omitted/missing auth never means anonymous fallback.
+
+These declarations implement `AuthMethod`: `api_key`, `oauth`, and `none`. Only supported concrete declarations are accepted; arbitrary implementations of `Auth` do not register custom behavior.
+
+## Optional named sharing and adapter policy
+
+```go
+type Reference struct {
+    Profile string
+    Apply   []Application
+}
+type Application struct { Header string }
+func Header(name string) Application
+func Bearer() Application
+func Use(profile string, application ...Application) Reference
+
+type Policy struct {
+    Methods      []string
+    APIKeyHeader string
+    SetupURL     string
+    Account      string
+}
+```
+
+`Reference` (`AuthMethod: reference`) selects a previously registered `server.AddAuth` declaration. References cannot chain. `Use` permits at most one application, for API-key profiles only; `Bearer()` is `Header("Authorization")`. A profile's explicit application cannot be overridden incompatibly.
+
+Compatible key sharing requires the same origin, source, account slot, and header application. OAuth, MCP, and custom drivers additionally bind the exact endpoint/configuration. Sharing is never inferred from names or accounts, and confers no Alloy grants. Inline record IDs are `http/<name>`, `provider/<name>`, and `mcp/<name>`; named declarations use their profile ID. New records bind authority to configuration and refuse incompatible reuse/overwrite; setup-URL edits do not invalidate keys. Renaming an inline resource is not a credential migration.
+
+`Policy` is adapter metadata: supported method names, API-key application/setup defaults, and an optional account storage slot. A nonempty `Methods` list rejects unsupported methods. A declared key header must match a nonempty adapter `APIKeyHeader`. Account labels do not verify upstream identity. Generic HTTP accepts supported built-ins but does not detect whether the upstream actually supports a selected method.
+
+## Setup, status, and errors
+
+```go
+type Setup struct {
+    Method      string
+    URL         string
+    Environment string
+}
+type Status struct {
+    State string
+    Setup Setup
+}
+type LoginOptions struct {
+    Replace     bool
+    ReadSecret  func(context.Context) (string, error)
+    OpenBrowser func(context.Context, string) error
+}
+var ErrSetupRequired error
+var ErrUnavailable error
+```
+
+States are `ready`, `renewal_required`, `setup_required`, `unavailable`, and `not_required`. Inspection reads local state only: presence does not prove remote entitlement, and renewal is not performed by inspection. `LoginOptions` applies to explicit [server setup](server.md#explicit-authentication), never ordinary requests. Default key input is hidden on terminals and bounded on stdin. Custom input/browser callbacks must honor their context and keep secrets out of errors/logs. `Replace` is supported by managed keys and generic OAuth; MCP authorization retains its own documented limits.
+
+`LoginAuth` preserves `ErrSetupRequired` versus `ErrUnavailable` through sanitized errors; use `errors.Is`. Unavailability does not authorize deleting saved authority, switching sources/accounts, or prompting during traffic. HTTP gateway errors remain sanitized native responses, not these Go error values.
+
+## Trusted driver dependency
+
+```go
+type Custom struct { Driver string }
+type Driver interface {
+    Inspect(context.Context) (Status, error)
+    Login(context.Context, LoginOptions) error
+    Authenticate(*http.Request) error
+}
+type DriverConfig struct {
+    Endpoint string
+    Store    credentials.Store
+}
+type DriverFactory func(DriverConfig) (Driver, error)
+```
+
+`Custom` (`AuthMethod: custom`) references a factory injected through `server.WithAuthDriver`. Construction must be side-effect-free. `Store` is configuration-bound and supplied when `WithName` or a store injection is configured; external-source drivers may receive nil. All driver methods must be concurrent-safe. Inspection must not renew/contact upstreams; explicit login owns setup; authentication may renew under coordinated storage but must never prompt or change the destination. Drivers are trusted application code, not isolated plugins. Executable extensions are not implemented.

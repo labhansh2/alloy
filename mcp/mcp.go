@@ -7,12 +7,16 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	"alloy/service"
 )
 
 // Config registers one fixed Streamable HTTP MCP endpoint. Registration grants
 // no access. Upstream processes and credential setup remain operator-owned.
 type Config struct {
 	URL string
+	// Authentication selects shared declarative auth instead of legacy callbacks.
+	// Use Authorization for MCP resource discovery, never generic service.OAuth.
+	Authentication service.Auth
 	// Auth applies server-owned authentication. It must be concurrency-safe;
 	// use a no-op callback for an explicitly unauthenticated upstream.
 	Auth func(*http.Request) error

@@ -16,6 +16,8 @@ import (
 type Client struct {
 	Token     string `json:"-"`
 	Providers []string
+	// HTTP grants connection-wide native HTTP access, separately from providers/MCP.
+	HTTP []string
 	// MCP grants connection-wide access, including future upstream features.
 	MCP []string
 	// HarnessProfiles grants access to named profiles, independently of their dependencies.
@@ -43,6 +45,7 @@ type clientBinding struct {
 	local           bool
 	name            string
 	providers       map[string]bool
+	http            map[string]bool
 	mcp             map[string]bool
 	harnessProfiles map[string]bool
 	publishEvents   map[string]bool
@@ -90,6 +93,16 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	grants := make(map[string]bool, len(config.Providers))
+
+	httpGrants := make(map[string]bool, len(config.HTTP))
+	for _, name := range config.HTTP {
+		if s.httpServices[name] == nil {
+			return errors.New("client requests an unregistered HTTP service")
+		}
+
+		httpGrants[name] = true
+	}
+
 	for _, name := range config.Providers {
 		if s.providers[name] == nil {
 			return errors.New("client requests an unregistered provider")
@@ -131,7 +144,7 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	s.clients[digest] = clientBinding{
-		name: name, providers: grants, mcp: mcpGrants, harnessProfiles: profiles, expiresAt: config.ExpiresAt,
+		name: name, providers: grants, http: httpGrants, mcp: mcpGrants, harnessProfiles: profiles, expiresAt: config.ExpiresAt,
 		publishEvents: publishEvents, subscribeEvents: subscribeEvents,
 	}
 

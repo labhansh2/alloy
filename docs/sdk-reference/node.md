@@ -24,6 +24,7 @@ func New(config Config) (*Node, error)
 ## Native connection resolution
 
 ```go
+func (n *Node) HTTP(ctx context.Context, name string) (service.Connection, error)
 func (n *Node) Provider(ctx context.Context, name string) (provider.Connection, error)
 func (n *Node) MCP(ctx context.Context, name string) (mcp.Connection, error)
 func (n *Node) PublicMCP(ctx context.Context, name string) (mcp.Connection, error)
@@ -32,7 +33,7 @@ func (n *Node) HarnessProfile(ctx context.Context, name string) (harness.Connect
 
 These perform independent authenticated access checks without `Run`, using a five-second HTTP timeout, rejected redirects, and no environment proxy. They do not probe upstream readiness or mint narrower credentials; settings retain the existing Alloy token/grants. Each subsequent gateway exchange rechecks access.
 
-`MCP` returns local settings; `PublicMCP` discovers the tunnel's ready HTTPS endpoint under the same grant. Neither initializes an MCP session. `HarnessProfile` checks the profile and all provider/MCP dependencies, returning configuration/native settings without launching a harness, workspace, or session. See [provider](providers.md#connection), [MCP](mcp.md#connection), and [harness](harness.md) value contracts.
+`HTTP` returns native HTTP settings under its own grant, separately from provider/MCP permissions. `MCP` returns local settings; `PublicMCP` discovers the tunnel's ready HTTPS endpoint under the same grant. Neither initializes an MCP session. `HarnessProfile` checks the profile and all provider/MCP dependencies, returning configuration/native settings without launching a harness, workspace, or session. See [HTTP](service.md#http-declaration-and-connection), [provider](providers.md#connection), [MCP](mcp.md#connection), and [harness](harness.md) value contracts.
 
 ## Durable events
 

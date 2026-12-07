@@ -18,20 +18,28 @@ Authenticators are trusted concurrent-safe server code and may use the request c
 ```go
 type Config struct {
     BaseURL         string
+    Authentication  service.Auth
+    AuthPolicy      service.Policy
+    PrepareRequest  func(*http.Request)
     Auth            Authenticator
     CheckAuth       func(context.Context) error
     Login           func(context.Context, LoginOptions) error
     Timeout         time.Duration
     MaxRequestBytes int64
 }
+func FromHTTP(config service.HTTP) Config
 ```
 
 - `BaseURL`: fixed upstream, HTTPS except explicitly configured literal-loopback HTTP; userinfo/query/fragment are rejected.
-- `Auth`: required; applied after caller credentials/common auth headers/cookies are removed.
+- `Authentication`: shared inline auth or named reference; mutually exclusive with legacy `Auth`, `CheckAuth`, and `Login`. See [service declarations](service.md).
+- `AuthPolicy`: adapter-supported methods and defaults; `PrepareRequest` is a trusted adapter query/header-policy hook run before authentication, not serializable configuration.
+- `Auth`: required on the legacy path; applied after caller credentials/common auth headers/cookies are removed.
 - `CheckAuth`: optional preflight; not necessarily remote validation.
 - `Login`: optional explicit setup, never called by normal traffic or `Run`.
 - `Timeout`: whole request including streamed output; zero selects one minute.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB. Negative limits are rejected.
+
+`FromHTTP` maps a `service.HTTP` declaration to provider registration without changing native inference APIs or conferring HTTP grants. Known adapters supply fixed API-key application and setup defaults; unsupported method/header combinations fail registration.
 
 ## Connection
 
@@ -51,13 +59,16 @@ Import `alloy/provider/openai`:
 ```go
 func Provider(options ...Option) provider.Config
 func WithAccount(name string) Option
+func WithAuth(auth service.Auth) Option
 func WithoutEnvironmentCredentials() Option
 func LoginAPIKey(ctx context.Context, key string, options ...Option) error
 func Logout(ctx context.Context, options ...Option) error
 func Client(connection provider.Connection) native.Client
 ```
 
-`Option` is the integration's configuration function type. `Provider` creates lazy server-owned auth; saved credentials take precedence over the `OPENAI_API_KEY` fallback unless disabled. `WithAccount` selects a separate named registration; verified ChatGPT identity is not silently replaced on re-login. Supported explicit methods are browser and token. `LoginAPIKey` saves protected input without overwriting a ChatGPT registration; `Logout` removes local credentials, not upstream authority or environment keys.
+`Option` is the integration's configuration function type. `WithAuth` selects declarative API-key or trusted custom auth; API keys default to bearer application and the vendor key-creation URL, with no environment fallback. `WithAccount` selects an account storage slot; API-key slots do not verify identity. Use `server.LoginAuth`/`LogoutAuth` for declarations.
+
+Without `WithAuth`, `Provider` retains legacy lazy auth: saved credentials take precedence over `OPENAI_API_KEY` unless fallback is disabled. Legacy account selection pins verified ChatGPT identity across re-login. Explicit legacy methods are browser and token. Standalone `LoginAPIKey` and `Logout` operate on legacy records, not declarative records; local deletion does not revoke upstream authority or remove environment keys.
 
 `Client` returns `github.com/openai/openai-go/v3.Client` using Alloy settings, no SDK retries, and cleared organization/project defaults. Account-login and API-key entitlements differ. See [setup constraints](../server.md#openai-login-and-the-minimal-example).
 
@@ -66,13 +77,14 @@ func Client(connection provider.Connection) native.Client
 Import `alloy/provider/google`:
 
 ```go
-func Provider() provider.Config
+func Provider(options ...Option) provider.Config
+func WithAuth(auth service.Auth) Option
 func Managed(store credentials.Store) (provider.Config, error)
 func LoginAPIKey(ctx context.Context, store credentials.Store, value string) error
 func Client(ctx context.Context, connection provider.Connection) (*genai.Client, error)
 ```
 
-`Provider` reads `GOOGLE_API_KEY`, then `GEMINI_API_KEY`, lazily. `Managed` uses an explicitly injected persisted record with no environment fallback; `LoginAPIKey` validates/saves protected key input. Use `credentials.Delete` for local managed logout. Checks validate local availability/syntax, not remote validity/entitlement. Auth removes caller query credentials and user-project selection.
+With `WithAuth`, `Provider` selects declarative API-key or trusted custom auth, supplying `X-Goog-Api-Key` and setup defaults. Without options it reads `GOOGLE_API_KEY`, then `GEMINI_API_KEY`, lazily. `Managed` uses an explicitly injected legacy persisted record with no environment fallback; `LoginAPIKey` validates/saves protected key input. Use `credentials.Delete` for that managed helper, or server setup/logout methods for new declarations. Checks validate local availability/syntax, not remote validity/entitlement. All modes retain caller query-key and user-project sanitization.
 
 `Client` configures the native `google.golang.org/genai` SDK with explicit backend/endpoint and `v1beta`. No Vertex AI, Gemini Live, or browser login is implemented. Persistence is supported through `Managed`, not the zero-argument environment constructor.
 
@@ -81,12 +93,13 @@ func Client(ctx context.Context, connection provider.Connection) (*genai.Client,
 Import `alloy/provider/anthropic`:
 
 ```go
-func Provider() provider.Config
+func Provider(options ...Option) provider.Config
+func WithAuth(auth service.Auth) Option
 func Managed(store credentials.Store) (provider.Config, error)
 func LoginAPIKey(ctx context.Context, store credentials.Store, value string) error
 func Client(connection provider.Connection) native.Client
 ```
 
-`Provider` lazily reads `ANTHROPIC_API_KEY`. Managed setup/deletion follow the Google helpers above, without environment fallback. Checks are local validation. Browser/Claude subscription login is not supported.
+With `WithAuth`, `Provider` selects declarative API-key or trusted custom auth, supplying `X-Api-Key` and setup defaults. Without options it lazily reads `ANTHROPIC_API_KEY`. Legacy managed helper setup/deletion follow the Google helpers above, without environment fallback; new declarations use server setup/logout methods. Checks are local validation. Browser/Claude subscription login is not supported.
 
 `Client` returns `github.com/anthropics/anthropic-sdk-go/v2.Client` without ambient environment credentials, profiles, custom headers, or endpoint overrides. Native callers own cancellation, stream cleanup, and retry policy; a connection has no background lifecycle.

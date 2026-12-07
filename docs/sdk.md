@@ -2,13 +2,13 @@
 
 Use the Alloy SDK to **connect ordinary programs to shared capabilities and events**, or to embed a server in a Go application. It supplies connections and coordination, not a replacement for native provider/MCP SDKs or your application's lifecycle.
 
-For signatures, fields, defaults, and exact behavior, use the [SDK API reference](sdk-reference/README.md). This guide introduces the main concepts with small excerpts; runnable setups live in [alpha examples](../examples/alpha/README.md).
+For signatures, fields, defaults, and exact behavior, use the [SDK API reference](sdk-reference/README.md). This guide introduces the main concepts with small excerpts; runnable setups include the [native connections example](../examples/native-connections/README.md) and [alpha examples](../examples/alpha/README.md).
 
 ## Choose the surface you need
 
 - **Go server SDK:** construct and embed a server, register connections/profiles, and grant client access.
-- **Go node SDK:** resolve native connections, publish/handle events, and optionally establish a handshake session.
-- **Experimental TypeScript node SDK:** consume the same Go server through native connections, profiles, and events. It is unpublished and requires a trusted fetch transport; see [local setup](../sdk/typescript/README.md).
+- **Go node SDK:** resolve native HTTP, provider, and MCP connections, publish/handle events, and optionally establish a handshake session.
+- **Experimental TypeScript node SDK:** consume the same Go server through provider/MCP connections, profiles, and events. It is unpublished and requires a trusted fetch transport; see [local setup](../sdk/typescript/README.md). General HTTP resolution is currently Go-only.
 
 Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. Future JSON server definitions, richer YAML, callable agents, and remote execution are designs in [Servers](server.md), [Nodes](node.md), and [Architecture](architecture.md), not current SDK APIs.
 
@@ -31,7 +31,7 @@ if err := srv.AddClient("worker", server.Client{
 return srv.Run(ctx)
 ```
 
-Register capabilities and clients before `Run`; registering a connection does not grant access. Run explicit upstream login when needed before starting—ordinary startup never opens a browser. `Run` blocks until cancellation/failure and each server instance runs once. See [server reference](sdk-reference/server.md) and [current embedding](server.md#current-go-embedding-and-integrations).
+Register capabilities and clients before `Run`; registering a connection does not grant access. New declarative connections can start before upstream login; legacy callback registrations, including the example above, retain their auth preflight. Startup never opens a browser. `Run` blocks until cancellation/failure and each server instance runs once. See [server reference](sdk-reference/server.md) and [current embedding](server.md#current-go-embedding-and-integrations).
 
 For a normal CLI-managed personal server, use the CLI rather than write a custom application just to own the daemon. Go embedding remains a separate application-owned mode, not code silently merged with a CLI definition.
 
@@ -66,9 +66,9 @@ client := openai.Client(connection) // import "alloy/provider/openai"
 // Use the native client's Responses or other supported APIs.
 ```
 
-The same pattern applies to `n.MCP(ctx, name)`: supply its settings to a native MCP client and use tools, prompts, and resources normally. `n.PublicMCP` discovers an explicitly published MCP endpoint when a tunnel is ready. Resolving settings checks access; it is not an upstream health probe or a new login.
+The same pattern applies to `n.MCP(ctx, name)`: supply its settings to a native MCP client and use tools, prompts, and resources normally. `n.PublicMCP` discovers an explicitly published MCP endpoint when a tunnel is ready. For ordinary APIs, `n.HTTP(ctx, name)` returns a gateway base URL and authenticated native `http.Client`; see the [HTTP/auth guide](../service/README.md).
 
-Connection settings retain the client's Alloy authority, not upstream secrets or a newly narrowed token. Provider and MCP access are independent grants. Your application owns native request cancellation, retries, and stream/session cleanup. See [provider reference](sdk-reference/providers.md), [MCP reference](sdk-reference/mcp.md), and [native MCP examples](../mcp/README.md). Forwarding and credential flow are explained in [server request processing](server.md#current-server-request-processing).
+Resolving settings checks access; it is not an upstream health probe or a new login. Connection settings retain the client's Alloy authority, not upstream secrets or a newly narrowed token. HTTP, provider, and MCP access are independent grants. Your application owns native request cancellation, retries, and stream/session cleanup. See [HTTP reference](sdk-reference/service.md), [provider reference](sdk-reference/providers.md), [MCP reference](sdk-reference/mcp.md), and [native MCP examples](../mcp/README.md). Forwarding and credential flow are explained in [server request processing](server.md#current-server-request-processing).
 
 ## Durable events between Go nodes
 
@@ -110,19 +110,21 @@ See [harness reference](sdk-reference/harness.md), [composition direction](serve
 
 ## Node configuration and optional session
 
-Provider, MCP, profile, and event operations do **not** require `n.Run`. That Go method maintains an optional handshake-only session; it is not an event loop or a prerequisite for one-shot calls. Programs that use it own its context and handle disconnection themselves. See [session contract](sdk-reference/node.md#optional-handshake-session).
+HTTP, provider, MCP, profile, and event operations do **not** require `n.Run`. That Go method maintains an optional handshake-only session; it is not an event loop or a prerequisite for one-shot calls. Programs that use it own its context and handle disconnection themselves. See [session contract](sdk-reference/node.md#optional-handshake-session).
 
 Likewise, node YAML is optional project metadata, not permission or a mandatory lifecycle framework. Current `node.LoadDefinition` accepts only a name and optional command; richer needs/agent declarations remain [proposals](node.md#proposed-optional-node-declarations).
 
 ## Authentication integrations and storage
 
-Known integrations handle their own upstream authentication; native clients receive Alloy connection settings. Current helpers support managed OpenAI account/API-key setup, and environment or explicitly managed Google/Anthropic API keys. Generic `mcp.OAuth` handles supported upstream MCP OAuth. Check each integration's eligibility and protocol limits rather than treating vendor credentials as interchangeable.
+New Go registrations use shared `service` declarations: inline auth by default, optional named profiles for deliberate sharing, explicit setup, and protected managed/environment sources. Known provider wrappers supply supported defaults; `mcp.Authorization` retains MCP discovery and resource-bound OAuth policy. Generic HTTP OAuth supports registered public clients and authorization code with PKCE. See the [HTTP/auth guide](../service/README.md) and [service reference](sdk-reference/service.md).
 
-Custom Go integrations can use provider/MCP auth/setup callbacks and inject an opaque `credentials.Store`. The store supplies locking/persistence, not a universal OAuth schema or grant. See [provider helpers](sdk-reference/providers.md), [OAuth settings](sdk-reference/mcp.md#upstream-oauth), and [credential reference](sdk-reference/credentials.md). Broader declarative auth and executable extensions belong in [server design](server.md), not an additional SDK abstraction hierarchy.
+Existing OpenAI account/API-key helpers, Google/Anthropic environment or managed constructors, `mcp.OAuth`, and provider/MCP callbacks remain supported with their existing credential formats and preflight behavior. Check each integration's eligibility and protocol limits rather than treating vendor credentials as interchangeable.
+
+Trusted Go integrations may inject a `credentials.Store` or a lifecycle-aware authentication driver separately from declarations. The store supplies locking/persistence, not a universal token schema or grant. See [provider helpers](sdk-reference/providers.md), [OAuth settings](sdk-reference/mcp.md#upstream-oauth), and [credential reference](sdk-reference/credentials.md). General JSON server loading and executable extensions remain [future server design](server.md).
 
 ## TypeScript usage
 
-The experimental node consumer follows the same connection/event concepts, using promises, `AbortSignal`, and explicit handler-context publication for lineage. It does not implement Go's optional handshake or read CLI runtime bindings.
+The experimental node consumer follows the same provider/MCP connection and event concepts, using promises, `AbortSignal`, and explicit handler-context publication for lineage. It does not implement Go's general HTTP resolution, optional handshake, or CLI runtime-binding reader.
 
 Use the [TypeScript API reference](sdk-reference/typescript.md), [build/native-client guide](../sdk/typescript/README.md), and [short node example](node.md#typescript-usage). Applications own payload validation, trusted transport selection, cleanup, and supervision in both languages.
 

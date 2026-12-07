@@ -12,6 +12,7 @@ import (
 	providerwire "alloy/internal/provider/wire"
 	"alloy/mcp"
 	"alloy/provider"
+	"alloy/service"
 )
 
 type providerSetup struct {
@@ -41,6 +42,31 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 		return errors.New("provider already registered")
 	}
 
+	var (
+		runtime *authRuntime
+		authID  string
+	)
+
+	if config.Authentication != nil {
+		if config.Auth != nil || config.CheckAuth != nil || config.Login != nil {
+			return errors.New("declarative authentication cannot be combined with legacy callbacks")
+		}
+
+		var err error
+
+		runtime, authID, err = s.compileAuthLocked("provider/"+name, config.BaseURL, config.Authentication, config.AuthPolicy)
+		if err != nil {
+			return err
+		}
+
+		config.Auth = runtime.driver.Authenticate
+	}
+
+	if prepare := config.PrepareRequest; prepare != nil && config.Auth != nil {
+		authenticate := config.Auth
+		config.Auth = func(r *http.Request) error { prepare(r); return authenticate(r) }
+	}
+
 	gateway, err := providerproxy.New(providerproxy.Config{
 		BaseURL:         config.BaseURL,
 		Auth:            config.Auth,
@@ -56,6 +82,10 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 	}
 
 	s.providers[name] = gateway
+	if runtime != nil {
+		s.commitAuthLocked(authID, "provider/"+name, runtime)
+	}
+
 	if s.setups == nil {
 		s.setups = make(map[string]providerSetup)
 	}
@@ -68,6 +98,22 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 // Login runs registered provider and MCP explicit authentication setup. It must
 // be invoked before Run, typically behind an application's --login flag.
 func (s *Server) Login(ctx context.Context, options LoginOptions) error {
+	// New declarations own their selected method; a legacy method override cannot
+	// silently change them. LoginAuth is the richer explicit setup API.
+	if options.Method == "" {
+		if err := s.LoginAuth(ctx, service.LoginOptions{}); err != nil {
+			return err
+		}
+	} else {
+		s.mu.Lock()
+		hasDeclarations := len(s.authRuntimes) != 0
+		s.mu.Unlock()
+
+		if hasDeclarations {
+			return errors.New("declarative auth selects its method in configuration; use LoginAuth")
+		}
+	}
+
 	setups, err := s.loginSetups()
 	if err != nil {
 		return err
@@ -137,6 +183,29 @@ func (s *Server) loginSetups() (map[string]func(context.Context, provider.LoginO
 // CheckAuth checks registered provider/MCP credentials without opening a listener or
 // starting a login. Run also performs this preflight automatically.
 func (s *Server) CheckAuth(ctx context.Context) error {
+	legacy := s.checkLegacyAuth(ctx)
+	s.mu.Lock()
+
+	runtimes := make(map[string]*authRuntime, len(s.authRuntimes))
+	for id, r := range s.authRuntimes {
+		runtimes[id] = r
+	}
+
+	s.mu.Unlock()
+
+	failures := []error{legacy}
+
+	for id, runtime := range runtimes {
+		status, err := runtime.driver.Inspect(ctx)
+		if err != nil || (status.State != "ready" && status.State != "renewal_required" && status.State != "not_required") {
+			failures = append(failures, fmt.Errorf("auth %q requires setup or is unavailable", id))
+		}
+	}
+
+	return errors.Join(failures...)
+}
+
+func (s *Server) checkLegacyAuth(ctx context.Context) error {
 	s.mu.Lock()
 
 	setups := make(map[string]providerSetup, len(s.setups))

@@ -16,7 +16,7 @@ Registration and YAML validation read metadata; they are not code approval, depe
 
 ### Scoped SDK clients
 
-SDK-authored servers normally register operator-provisioned Alloy bearer tokens with separate provider, MCP, profile, and exact-subject event grants. Tokens are hashed in the in-memory client registry. Reuse across servers is unsafe; keep tokens out of repositories, URLs, shell arguments, and logs.
+SDK-authored servers normally register operator-provisioned Alloy bearer tokens with separate HTTP, provider, MCP, harness-profile, and exact-subject event grants. Tokens are hashed in the in-memory client registry. Reuse across servers is unsafe; keep tokens out of repositories, URLs, shell arguments, and logs. Sharing an upstream auth profile does not share Alloy grants.
 
 Each new authorized request checks its applicable grants, expiry, and revocation. `RevokeClient` blocks subsequent admissions; it does not cancel already admitted calls/streams or terminate an idle handshake session. A token without expiry lasts until revocation/process exit. Persistent enrollment and automatic client-credential renewal are not implemented.
 
@@ -30,7 +30,7 @@ The CLI lifecycle-control listener is separate from the SDK resource listener. D
 
 The default server is local and the SDK resource listener has no administrative HTTP endpoints. Anonymous Go sessions are handshake-only; they do not authorize events or capability access. Browser-origin access is rejected. Loopback does not protect against other local processes or same-user credential theft.
 
-Optional public tunneling exposes only authenticated MCP routes, not provider/event routes or node sessions. The tunnel operator is a trusted traffic intermediary; public HTTPS is not end-to-end privacy from that operator. See [tunnel boundaries](../tunnel/README.md).
+Optional public tunneling exposes only authenticated MCP routes, not HTTP/provider/event routes or node sessions. The tunnel operator is a trusted traffic intermediary; public HTTPS is not end-to-end privacy from that operator. See [tunnel boundaries](../tunnel/README.md).
 
 The experimental TypeScript client requires a trusted fetch transport. Its endpoint/redirect checks do not disable runtime/global proxies; callers must control routing before supplying real credentials. Explicit token/configuration values remain sensitive even when SDK instance serialization is redacted. See [TypeScript transport requirements](../sdk/typescript/README.md#choose-the-transport-explicitly).
 
@@ -38,7 +38,7 @@ The experimental TypeScript client requires a trusted fetch transport. Its endpo
 
 Prefer gateway-backed native connection settings over exporting upstream secrets. Upstream credentials and Alloy client credentials are different authorities; resolved connection settings currently retain the client's existing Alloy grants rather than minting narrower per-resource credentials.
 
-- **Provider grants** cover supported HTTP operations beneath a configured upstream base URL. They do not enforce model, operation, spending, or budget limits.
+- **HTTP and provider grants** independently cover supported HTTP operations beneath a configured upstream base URL. They do not enforce model, operation, spending, or budget limits.
 - **MCP grants** cover the whole configured connection, including new upstream tools/features. There is no per-tool filtering. Gateway session IDs are client-bound; revocation checks on new exchanges do not cancel already admitted streams.
 - **Profiles** compose dependencies; resolving one neither grants those dependencies nor executes a harness.
 - **Destinations** are operator-approved. Caller URLs, redirects, headers, and targets must not turn the gateway into an arbitrary credential-injecting proxy. Native response bodies are not secret-scrubbed.
@@ -53,7 +53,7 @@ Event payloads and history persist in SQLite, including events with no subscribe
 
 ## Vault and key lifecycle
 
-Existing managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Managed OpenAI and MCP OAuth flows coordinate refresh rotation and persistence. OpenAI retains legacy user-profile/account-scoped storage, so separate named servers do not automatically isolate those logins. Local logout is not upstream revocation.
+Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth, managed OpenAI, and MCP OAuth coordinate refresh rotation and persistence. New declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores; legacy OpenAI login retains user-profile/account-scoped storage, so naming a server does not isolate those old logins. Local logout is not upstream revocation.
 
 Keep real credentials outside definitions, `.env.example`, inspection output, and ordinary logs. Environment references are explicit credential sources, not isolation from the process/user that can read them. A custom secret backend must define renewal ownership, concurrency, and failure behavior, not only storage calls.
 
@@ -61,7 +61,7 @@ Headless unlock, external backends, backup/recovery, and credential namespace mi
 
 ## Proposed service authentication and remote provisioning
 
-These are agreed requirements for future work, not implemented remote administration:
+Remote administration and general JSON composition remain future work. Go declarations already implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection; legacy callback APIs retain their existing behavior. The requirements for extending this model are:
 
 - **Definitions are not executable authority:** JSON validation/inspection must not execute extensions, install dependencies, log in, refresh secrets, or change grants. Secret values remain outside the portable definition.
 - **Missing auth is not anonymous access:** a valid server may expose an unavailable capability pending setup; its calls fail closed. Intentionally public upstreams require explicit no-auth declarations and still require Alloy-side access checks.

@@ -312,8 +312,13 @@ type authTransport struct {
 }
 
 func (t authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	endpoint := r.URL.String()
 	if err := t.auth(r); err != nil {
 		return nil, errors.New("MCP upstream authentication unavailable")
+	}
+
+	if r.URL == nil || r.URL.String() != endpoint || (r.Host != "" && r.Host != r.URL.Host) {
+		return nil, errors.New("MCP authentication changed upstream destination")
 	}
 
 	return t.base.RoundTrip(r)
