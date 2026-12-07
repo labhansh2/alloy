@@ -6,6 +6,7 @@ import (
 	"alloy/credentials"
 	upstream "alloy/internal/http"
 	"alloy/provider"
+	"alloy/service"
 	"context"
 
 	native "github.com/anthropics/anthropic-sdk-go/v2"
@@ -35,7 +36,28 @@ func LoginAPIKey(ctx context.Context, store credentials.Store, value string) err
 // Construction reads no credentials. Preflight checks local configuration, not
 // remote entitlement or key validity. Browser/Claude subscription login and
 // credential persistence are not implemented.
-func Provider() provider.Config {
+type Option func(*settings)
+type settings struct {
+	auth    service.Auth
+	authSet bool
+}
+
+// WithAuth opts into shared declarative authentication, without environment fallback.
+func WithAuth(auth service.Auth) Option { return func(s *settings) { s.auth = auth; s.authSet = true } }
+
+func Provider(options ...Option) provider.Config {
+	s := settings{}
+	for _, option := range options {
+		option(&s)
+	}
+
+	if s.authSet {
+		config := provider.FromHTTP(service.HTTP{BaseURL: "https://api.anthropic.com", Auth: s.auth})
+		config.AuthPolicy = service.Policy{Methods: []string{"api_key", "custom"}, APIKeyHeader: "X-Api-Key", SetupURL: "https://console.anthropic.com/settings/keys"}
+
+		return config
+	}
+
 	key := upstream.NewEnvironmentKey("X-Api-Key", "ANTHROPIC_API_KEY")
 
 	return provider.Config{

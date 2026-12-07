@@ -13,14 +13,18 @@ import (
 	"sync"
 	"time"
 
+	"alloy/credentials"
 	"alloy/internal/events"
 	"alloy/internal/events/wire"
 	harnesswire "alloy/internal/harness/wire"
+	httpgateway "alloy/internal/http/gateway"
 	mcpproxy "alloy/internal/mcp/proxy"
 	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
 	providerproxy "alloy/internal/provider/proxy"
 	providerwire "alloy/internal/provider/wire"
+	httpwire "alloy/internal/service/wire"
+	"alloy/service"
 	"alloy/tunnel"
 )
 
@@ -37,6 +41,13 @@ type Server struct {
 	addr             string
 	ready            chan struct{}
 	providers        map[string]*providerproxy.Gateway
+	httpServices     map[string]*httpgateway.Gateway
+	authNamespace    string
+	authProfiles     map[string]service.Auth
+	authRuntimes     map[string]*authRuntime
+	resourceAuth     map[string]string
+	authStores       map[string]credentials.Store
+	authDrivers      map[string]service.DriverFactory
 	clients          map[[32]byte]clientBinding
 	setups           map[string]providerSetup
 	mcps             map[string]*mcpproxy.Gateway
@@ -57,8 +68,13 @@ type Server struct {
 
 // New creates an instance without opening sockets, starting goroutines, reading
 // credentials, or writing files. Call Run to start it.
-func New() *Server {
-	return &Server{ready: make(chan struct{}), tunnelReady: make(chan struct{})}
+func New(options ...Option) *Server {
+	s := &Server{ready: make(chan struct{}), tunnelReady: make(chan struct{})}
+	for _, option := range options {
+		option(s)
+	}
+
+	return s
 }
 
 // Addr returns the bound local address, or an empty string before startup.
@@ -114,13 +130,17 @@ func (s *Server) Run(ctx context.Context) error {
 		return errors.New("an MCP tunnel requires at least one registered MCP connection")
 	}
 
-	if err := s.CheckAuth(ctx); err != nil {
+	// Preserve legacy callback preflight. Declarative services are independently
+	// unavailable until setup, rather than blocking unrelated server capabilities.
+	if err := s.checkLegacyAuth(ctx); err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
 
 		return err
 	}
+
+	s.warnAuth(ctx)
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -166,6 +186,8 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	mux.HandleFunc(providerwire.Prefix+"{provider}/http/{path...}", s.providerHandler)
 	mux.HandleFunc("GET "+mcpwire.Prefix+"{mcp}", s.mcpHandler)
 	mux.HandleFunc(mcpwire.Prefix+"{mcp}/http", s.mcpHandler)
+	mux.HandleFunc("GET "+httpwire.Prefix+"{service}", s.httpHandler)
+	mux.HandleFunc(httpwire.Prefix+"{service}/http/{path...}", s.httpHandler)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
@@ -255,6 +277,10 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 func (s *Server) closeGateways() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	for _, gateway := range s.httpServices {
+		gateway.Close()
+	}
 
 	for _, gateway := range s.providers {
 		gateway.Close()

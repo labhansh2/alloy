@@ -9,6 +9,7 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	"alloy/service"
 )
 
 // Authenticator applies upstream authentication to a server-owned request.
@@ -20,7 +21,15 @@ type Authenticator func(request *http.Request) error
 // HTTPS is required except for explicitly configured loopback HTTP services.
 type Config struct {
 	BaseURL string
-	Auth    Authenticator
+	// Authentication is the declarative alternative to legacy callbacks. Do not
+	// combine it with Auth, CheckAuth, or Login. Missing login never blocks Run.
+	Authentication service.Auth
+	// AuthPolicy supplies adapter-supported methods and defaults.
+	AuthPolicy service.Policy
+	// PrepareRequest applies vendor query/header policy before shared auth.
+	// It is trusted adapter code, not part of a serializable declaration.
+	PrepareRequest func(*http.Request)
+	Auth           Authenticator
 	// CheckAuth validates managed credentials before the server opens a listener.
 	// Nil leaves credential validation to the explicit authenticator.
 	CheckAuth func(context.Context) error
@@ -31,6 +40,11 @@ type Config struct {
 	Timeout time.Duration
 	// MaxRequestBytes bounds buffered request bodies. Zero selects 1 MiB.
 	MaxRequestBytes int64
+}
+
+// FromHTTP keeps native HTTP behavior while registering provider permissions.
+func FromHTTP(config service.HTTP) Config {
+	return Config{BaseURL: config.BaseURL, Authentication: config.Auth, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes}
 }
 
 // LoginOptions selects an explicit provider login method. Providers document

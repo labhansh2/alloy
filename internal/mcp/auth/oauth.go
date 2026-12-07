@@ -125,6 +125,41 @@ func (m *Manager) Check(ctx context.Context) error {
 	return err
 }
 
+// Inspect reads local state only; unlike Check it never renews credentials.
+func (m *Manager) Inspect(ctx context.Context) (string, error) {
+	if _, present, err := m.environmentAuth(); present {
+		if err != nil {
+			return "setup_required", nil
+		}
+
+		return "ready", nil
+	}
+
+	state := "setup_required"
+
+	err := m.config.Store.WithRecord(ctx, func(r credentials.Record) error {
+		saved, err := m.load(r)
+		if err != nil {
+			return err
+		}
+
+		if saved.Token != nil {
+			if saved.Token.Valid() {
+				state = "ready"
+			} else if saved.Token.RefreshToken != "" {
+				state = "renewal_required"
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "unavailable", err
+	}
+
+	return state, nil
+}
+
 func (m *Manager) Authenticate(r *http.Request) error {
 	if r.URL.String() != m.endpoint {
 		return errors.New("MCP credentials may only be sent to the configured resource")

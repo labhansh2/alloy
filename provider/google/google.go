@@ -9,6 +9,7 @@ import (
 
 	upstream "alloy/internal/http"
 	"alloy/provider"
+	"alloy/service"
 
 	"google.golang.org/genai"
 )
@@ -36,7 +37,29 @@ func LoginAPIKey(ctx context.Context, store credentials.Store, value string) err
 // GOOGLE_API_KEY takes precedence over GEMINI_API_KEY. Keys are read lazily;
 // preflight checks local configuration, not remote entitlement or key validity.
 // Browser login, credential persistence, and Vertex AI are not implemented.
-func Provider() provider.Config {
+type Option func(*settings)
+type settings struct {
+	auth    service.Auth
+	authSet bool
+}
+
+// WithAuth opts into shared declarative authentication, without environment fallback.
+func WithAuth(auth service.Auth) Option { return func(s *settings) { s.auth = auth; s.authSet = true } }
+
+func Provider(options ...Option) provider.Config {
+	s := settings{}
+	for _, option := range options {
+		option(&s)
+	}
+
+	if s.authSet {
+		config := provider.FromHTTP(service.HTTP{BaseURL: "https://generativelanguage.googleapis.com", Auth: s.auth})
+		config.AuthPolicy = service.Policy{Methods: []string{"api_key", "custom"}, APIKeyHeader: "X-Goog-Api-Key", SetupURL: "https://aistudio.google.com/apikey"}
+		config.PrepareRequest = prepareRequest
+
+		return config
+	}
+
 	key := upstream.NewEnvironmentKey(
 		"X-Goog-Api-Key",
 		"GOOGLE_API_KEY", "GEMINI_API_KEY",
@@ -52,15 +75,19 @@ func configuration(check func(context.Context) error, authenticate func(*http.Re
 		Auth: func(request *http.Request) error {
 			// Gemini also accepts query credentials. Never let caller credentials
 			// select upstream authority or billing instead of the server's key.
-			query := request.URL.Query()
-			query.Del("key")
-			query.Del("access_token")
-			request.URL.RawQuery = query.Encode()
-			request.Header.Del("X-Goog-User-Project")
+			prepareRequest(request)
 
 			return authenticate(request)
 		},
 	}
+}
+
+func prepareRequest(request *http.Request) {
+	query := request.URL.Query()
+	query.Del("key")
+	query.Del("access_token")
+	request.URL.RawQuery = query.Encode()
+	request.Header.Del("X-Goog-User-Project")
 }
 
 // Client returns the native Gen AI SDK configured for an Alloy connection.
