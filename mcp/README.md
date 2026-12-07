@@ -1,8 +1,12 @@
 # Native MCP connections
 
-The planned [JSON-first service model](../docs/server.md#proposed-json-first-server-definition) shares credential profiles and CLI-owned setup across MCP, providers, and HTTP services; it is not an implemented schema. MCP discovery still approves the protecting authorization server and binds tokens to the specific resource. A REST/API token or another MCP audience is not automatically interchangeable. Cross-language tools may use native MCP; managed stdio process ownership and arbitrary auth extensions remain proposals.
+The planned [JSON-first service model](../docs/server.md#proposed-json-first-server-definition) is not an implemented schema; shared Go auth declarations are available first. MCP discovery still approves the protecting authorization server and binds tokens to the specific resource. A REST/API token or another MCP audience is not automatically interchangeable. Cross-language tools may use native MCP; managed stdio ownership and executable auth extensions remain proposals.
 
 Alloy shares a named MCP connection, not an Alloy-maintained list of tools. Use your ordinary MCP SDK or harness against its Streamable HTTP gateway. Upstream authentication stays on the server; the consumer uses a separately provisioned Alloy token.
+
+## Shared declarative authentication
+
+`mcp.Config.Authentication` accepts common inline/named auth declarations. Use `mcp.Authorization{...}` for MCP-specific OAuth, not generic HTTP OAuth; discovery, issuer/resource binding, and sessions remain MCP-owned. See the [HTTP/auth guide](../service/README.md) for setup and compatibility. Existing callback and `mcp.OAuth` examples below remain supported.
 
 ## Server registration
 
@@ -76,18 +80,12 @@ The server can explicitly enable an [MCP-only tunnel](../tunnel/README.md) with 
 With a configured `*node.Node` and caller context, no `n.Run()` is needed:
 
 ```go
-// Import native "github.com/modelcontextprotocol/go-sdk/mcp".
+// Import "alloy/mcp".
 connection, err := n.MCP(ctx, "notes-work")
 if err != nil {
     return err
 }
-client := native.NewClient(&native.Implementation{
-    Name: "research-app", Version: "1",
-}, nil)
-session, err := client.Connect(ctx, &native.StreamableClientTransport{
-    Endpoint:   connection.URL(),
-    HTTPClient: connection.HTTPClient(),
-}, nil)
+session, err := mcp.Connect(ctx, connection)
 if err != nil {
     return err
 }
@@ -98,6 +96,8 @@ tools, err := session.ListTools(ctx, nil)
 _ = tools
 return err
 ```
+
+`mcp.Connect` returns the native SDK session, with native version negotiation and no transport retries or standalone SSE listener. For custom client capabilities/options, construct a native client from the connection settings directly. The [native connections example](../examples/native-connections/README.md) shows ordinary nodes sharing AgentMail, Notion, and local MCP connections under separate grants.
 
 For another native application, supply `connection.URL()` as its MCP Streamable HTTP endpoint and `Authorization: Bearer <Alloy client token>` through protected native configuration. This needs no Alloy SDK or node session in that application. The token retains all grants assigned to that client, so provision a dedicated client for each workload and do not log returned settings. Alloy does not modify application configuration for you. The current server is loopback-only; this does not enable remote machines or browser-origin clients.
 

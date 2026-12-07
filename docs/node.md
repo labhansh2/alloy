@@ -6,7 +6,7 @@ Communicating nodes are central to the product: independently useful programs bu
 
 ## Current support and future direction
 
-- **Implemented:** Go connection settings, native provider/MCP access, harness profile resolution, durable events, and optional handshake sessions. The CLI manages local projects and explicit foreground execution.
+- **Implemented:** Go native HTTP/provider/MCP access, harness profile resolution, durable events, and optional handshake sessions. The CLI manages local projects and explicit foreground execution.
 - **Experimental:** the TypeScript node client supports connections, profiles, and events without a handshake API or CLI-binding reader.
 - **Proposed:** Python support, richer optional YAML, YAML agent-call execution, remote sessions/hosts, and multi-instance work sharing/sharding. The SDK API still needs ergonomic refinement.
 
@@ -29,9 +29,13 @@ if err != nil {
 }
 ```
 
-`New` validates configuration without connecting, installing anything, or starting a background loop. Provider, MCP, profile, and event operations use authenticated HTTP independently of `n.Run`. The application owns its requests, subscriptions, cancellation, and cleanup.
+`New` validates configuration without connecting, installing anything, or starting a background loop. HTTP, provider, MCP, profile, and event operations use authenticated HTTP independently of `n.Run`. The application owns its requests, subscriptions, cancellation, and cleanup.
 
 Today, self-managed programs supply explicit connection settings and an operator-provisioned Alloy credential, or use the Go same-user CLI binding described below. A display name is metadata, not authenticated identity. The Alloy credential is not an upstream provider key; the server checks its grants separately for each capability/event operation. The future connection and enrollment experience remains open.
+
+### Use a registered HTTP API
+
+`n.HTTP(ctx, "deployment-control")` returns an Alloy gateway base URL and authenticated native `http.Client`. Use ordinary `net/http` or a compatible SDK; upstream credentials stay on the server. HTTP grants are independent of provider/MCP permissions. See the [HTTP usage guide](../service/README.md) and [connection reference](sdk-reference/service.md#http-declaration-and-connection).
 
 ### Use a registered provider
 

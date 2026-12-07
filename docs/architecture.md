@@ -38,7 +38,7 @@ flowchart TB
 
         subgraph Connections[Capability connections]
             Resolve[Resolve native connection settings / profiles]
-            Adapters[Protocol-specific provider / MCP adapters]
+            Adapters[Protocol-specific HTTP / provider / MCP adapters]
             Auth[Shared authentication lifecycle]
             Secrets[(Protected credential storage / explicit sources)]
             Auth <-->|Read / persist managed credentials| Secrets
@@ -57,7 +57,7 @@ flowchart TB
     Worker -->|Publish / receive / acknowledge events| Access
     App -->|Resolve settings and make native requests| Access
     Resolve -->|Connection settings - not upstream secrets| App
-    Adapters -->|Apply upstream authentication| Upstream[Inference providers / upstream MCP / future HTTP services]
+    Adapters -->|Apply upstream authentication| Upstream[HTTP APIs / inference providers / upstream MCP]
 
     subgraph Remote[Future agent execution on a selected host]
         Sessions[Runtime / session adapter]
