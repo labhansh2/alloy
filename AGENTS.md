@@ -29,3 +29,4 @@
 ### rules:
 
 - use @alloy-formatting to make sure code is formatted after code change thread completion
+- keep documentation changes attached to the existing authoritative topic and its structure; do not add summaries or links to `README.md` files just because there is room. Update an index only when required to repair navigation or explicitly requested. Prefer editing/replacing/deleting redundant or stale material over appending scattered notes; create a new document only for a distinct topic and link it from the relevant existing document.

@@ -8,6 +8,7 @@ description: Guides documentation changes in Alloy. Use when documenting prototy
 - Reserve the root of `docs/` for architecture, core design, and research documents.
 - Keep active documentation fresh: reconcile it with current source and agreed direction; replace obsolete claims and sketches instead of appending corrective caveats.
 - Give each topic one authoritative home and link to it. Remove redundant explanations, inventories, and proposals across documents.
+- Keep edits within the existing documentation structure and the authoritative home for the topic. Do not add summaries or links to project/readme indexes merely because there is room; update indexes only when needed to repair navigation or when explicitly requested. Prefer revising or removing stale/redundant material over scattering appended notes. Create a new document only for a distinct topic and link it from the relevant existing document.
 - Rewrite sections into a coherent narrative when incremental edits make them feel patched together. Create a new document only when it has a distinct purpose; move unique useful material before removing a redundant one.
 - Keep `docs/sdk.md` conceptual, `docs/sdk-reference/` precise and source-checked, and implementation mechanics in the relevant server/node documents.
 - Distinguish implemented behavior, agreed future direction, and unresolved proposals. Ask before choosing unclear product directions; never turn candidate mechanisms into architectural commitments.
