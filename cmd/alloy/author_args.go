@@ -422,7 +422,7 @@ func (op authorArgs) harness(previous serverdefinition.Harness) (serverdefinitio
 	} else if h.OpenCode != nil {
 		for _, flag := range []string{"sandbox-mode", "approval-policy", "web-search-mode", "disable-shell", "enable-shell"} {
 			if op.has(flag) {
-				return h, errors.New("Codex options cannot be applied to OpenCode")
+				return h, errors.New("codex options cannot be applied to opencode")
 			}
 		}
 

@@ -203,7 +203,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 
 	if info, err := os.Lstat(root); err == nil {
 		if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return errors.New("Alloy root must be private (0700), not a symlink")
+			return errors.New("alloy root must be private (0700), not a symlink")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

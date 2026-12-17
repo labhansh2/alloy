@@ -45,7 +45,7 @@ func readInstallation(root string) (installation, error) {
 	if info, err := os.Lstat(root); err != nil {
 		return installed, err
 	} else if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return installed, errors.New("Alloy root must be private and not a symlink")
+		return installed, errors.New("alloy root must be private and not a symlink")
 	}
 
 	if err := readPrivateJSON(filepath.Join(root, "installation.json"), &installed); err != nil {

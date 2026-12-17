@@ -68,7 +68,7 @@ func run() error {
 			<-r.Context().Done()
 			streamCanceled.Add(1)
 		case "/provider/rate-limit":
-			http.Error(w, "fixture throttled", 429)
+			http.Error(w, "fixture throttled", http.StatusTooManyRequests)
 		case "/provider/redirect":
 			http.Redirect(w, r, "/provider/responses", http.StatusFound)
 		default:
@@ -181,7 +181,7 @@ func run() error {
 
 	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+tokens["control"] {
-			http.Error(w, "unauthorized fixture control", 401)
+			http.Error(w, "unauthorized fixture control", http.StatusUnauthorized)
 			return
 		}
 
@@ -245,7 +245,7 @@ func run() error {
 			proxyCredentials.Add(1)
 		}
 
-		http.Error(w, "proxy must not receive Alloy credentials", 502)
+		http.Error(w, "proxy must not receive Alloy credentials", http.StatusBadGateway)
 	}))
 	defer proxy.Close()
 

@@ -219,7 +219,7 @@ func (n *Node) eventRequest(ctx context.Context, path string, value any, want in
 			return 0, ctx.Err()
 		}
 
-		return 0, errors.New("Alloy event request failed")
+		return 0, errors.New("alloy event request failed")
 	}
 	defer response.Body.Close()
 
@@ -229,13 +229,13 @@ func (n *Node) eventRequest(ctx context.Context, path string, value any, want in
 
 	if response.StatusCode != want {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1024))
-		return response.StatusCode, fmt.Errorf("Alloy event request rejected (HTTP %d)", response.StatusCode)
+		return response.StatusCode, fmt.Errorf("alloy event request rejected (HTTP %d)", response.StatusCode)
 	}
 
 	if target != nil {
 		decoder := json.NewDecoder(io.LimitReader(response.Body, wire.MaxPayload+2048))
 		if err := decoder.Decode(target); err != nil {
-			return response.StatusCode, errors.New("invalid Alloy event response")
+			return response.StatusCode, errors.New("invalid alloy event response")
 		}
 	}
 

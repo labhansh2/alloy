@@ -140,12 +140,7 @@ func TestDeletionRemovesOnlySelectedServerCredentials(t *testing.T) {
 	for _, name := range []string{"first", "second"} {
 		command(t, "create", "--clean", "--name", name)
 
-		cfg, err := readConfig(root, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		cfg = configureTestResources(t, root, name, map[string]serverdefinition.Resource{"gemini": keyResource("google")})
+		cfg := configureTestResources(t, root, name, map[string]serverdefinition.Resource{"gemini": keyResource("google")})
 		command(t, name, "stop")
 
 		srv, err := compose(cfg)

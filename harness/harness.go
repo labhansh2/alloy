@@ -72,7 +72,7 @@ func (p Profile) Validate() error {
 
 		// Codex MCP server names are used as native config key segments.
 		if p.Codex != nil && strings.Contains(name, ".") {
-			return errors.New("Codex MCP names cannot contain dots")
+			return errors.New("codex mcp names cannot contain dots")
 		}
 
 		seen[name] = true
@@ -80,13 +80,13 @@ func (p Profile) Validate() error {
 
 	if p.OpenCode != nil {
 		if p.OpenCode.Model == "" || strings.TrimSpace(p.OpenCode.Model) != p.OpenCode.Model {
-			return errors.New("an OpenCode model ID is required")
+			return errors.New("an opencode model ID is required")
 		}
 
 		switch p.OpenCode.API {
 		case OpenAIResponses, OpenAIChatCompletions:
 		default:
-			return errors.New("unsupported OpenCode provider API")
+			return errors.New("unsupported opencode provider API")
 		}
 	}
 

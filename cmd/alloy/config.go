@@ -68,7 +68,7 @@ func privateDirectory(path string) error {
 	}
 
 	if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return errors.New("Alloy directories must be private (0700), not symlinks")
+		return errors.New("alloy directories must be private (0700), not symlinks")
 	}
 
 	return nil

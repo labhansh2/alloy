@@ -215,8 +215,8 @@ func (n *Node) run(ctx context.Context) error {
 	close(n.ready)
 
 	if _, _, err := conn.Read(ctx); err != nil {
-		return fmt.Errorf("Alloy node disconnected: %w", err)
+		return fmt.Errorf("alloy node disconnected: %w", err)
 	}
 
-	return errors.New("unexpected Alloy server message")
+	return errors.New("unexpected alloy server message")
 }

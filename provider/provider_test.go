@@ -30,7 +30,9 @@ func TestBearerTokenSetupMessagesRemainCompatible(t *testing.T) {
 func TestConnectionDoesNotFormatCredentials(t *testing.T) {
 	c := NewConnection("http://127.0.0.1:8080/alloy/providers/test/http/", "seeded-secret")
 
-	encoded, err := json.Marshal(c)
+	encoded, err := json.Marshal(struct {
+		Connection Connection `json:"connection"`
+	}{Connection: c})
 	if err != nil {
 		t.Fatal(err)
 	}
