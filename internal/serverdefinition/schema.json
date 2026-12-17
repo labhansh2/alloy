@@ -298,13 +298,35 @@
       "additionalProperties": false,
       "properties": {
         "use": {
-          "enum": ["alloy.openai", "alloy.google", "alloy.anthropic"]
+          "enum": [
+            "alloy.openai",
+            "alloy.google",
+            "alloy.anthropic",
+            "alloy.xai",
+            "alloy.openrouter",
+            "alloy.vercel",
+            "alloy.opencode-zen",
+            "alloy.opencode-go",
+            "alloy.groq",
+            "alloy.deepseek"
+          ]
         },
         "kind": {
           "enum": ["http", "provider", "mcp"]
         },
         "adapter": {
-          "enum": ["openai", "google", "anthropic"]
+          "enum": [
+            "openai",
+            "google",
+            "anthropic",
+            "xai",
+            "openrouter",
+            "vercel",
+            "opencode-zen",
+            "opencode-go",
+            "groq",
+            "deepseek"
+          ]
         },
         "endpoint": {
           "$ref": "#/$defs/endpoint"

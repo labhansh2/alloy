@@ -323,3 +323,42 @@ func TestAuthorArgumentConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthorProviderGatewayPreset(t *testing.T) {
+	root := testHome(t)
+	t.Setenv("ALLOY_TEST_ROUTER_KEY", "")
+
+	command(t, "create", "--clean", "--name", "work")
+	command(t, "work", "stop")
+	authorCommand(t, "providers", "add", "openrouter", "--name", "router", "--env", "ALLOY_TEST_ROUTER_KEY")
+
+	cfg, err := readConfig(root, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := compose(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := srv.AuthStatus(t.Context(), "provider/router")
+	if err != nil || state.State != "setup_required" || state.Setup.Method != "api_key" ||
+		state.Setup.URL != "https://openrouter.ai/keys" || state.Setup.Environment != "ALLOY_TEST_ROUTER_KEY" {
+		t.Fatal(state, err)
+	}
+
+	found := false
+
+	for _, entry := range supportedCapabilities(&cfg) {
+		if entry.ID == "alloy.openrouter" && reflect.DeepEqual(entry.Instances, []string{"router"}) {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Fatal("configured provider preset was absent from the catalog")
+	}
+
+	rejectAuthorCommand(t, "providers", "update", "router", "--endpoint", "https://example.com")
+}

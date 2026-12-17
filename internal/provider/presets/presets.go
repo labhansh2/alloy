@@ -32,6 +32,13 @@ var builtins = map[string]Preset{
 	Google: {
 		Endpoint: "https://generativelanguage.googleapis.com", APIKeyHeader: "X-Goog-Api-Key", SetupURL: "https://aistudio.google.com/apikey",
 	},
+	XAI:         {Endpoint: "https://api.x.ai/v1", APIKeyHeader: "Authorization", SetupURL: "https://console.x.ai/"},
+	OpenRouter:  {Endpoint: "https://openrouter.ai/api/v1", APIKeyHeader: "Authorization", SetupURL: "https://openrouter.ai/keys"},
+	Vercel:      {Endpoint: "https://ai-gateway.vercel.sh/v1", APIKeyHeader: "Authorization", SetupURL: "https://vercel.com/ai-gateway"},
+	OpenCodeZen: {Endpoint: "https://opencode.ai/inference/openai/v1", APIKeyHeader: "Authorization", SetupURL: "https://opencode.ai/console"},
+	OpenCodeGo:  {Endpoint: "https://opencode.ai/inference/go/openai/v1", APIKeyHeader: "Authorization", SetupURL: "https://opencode.ai/console"},
+	Groq:        {Endpoint: "https://api.groq.com/openai/v1", APIKeyHeader: "Authorization", SetupURL: "https://console.groq.com/keys"},
+	DeepSeek:    {Endpoint: "https://api.deepseek.com", APIKeyHeader: "Authorization", SetupURL: "https://platform.deepseek.com/api_keys"},
 }
 
 func Names() []string { return slices.Sorted(maps.Keys(builtins)) }

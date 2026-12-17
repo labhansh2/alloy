@@ -135,6 +135,69 @@ func TestEditorSchemaCoversEveryProviderPreset(t *testing.T) {
 	}
 }
 
+func TestGatewayPresetsAndCustomProviderSchema(t *testing.T) {
+	schema := editorSchema(t)
+	for adapter, endpoint := range map[string]string{
+		"xai":          "https://api.x.ai/v1",
+		"openrouter":   "https://openrouter.ai/api/v1",
+		"vercel":       "https://ai-gateway.vercel.sh/v1",
+		"opencode-zen": "https://opencode.ai/inference/openai/v1",
+		"opencode-go":  "https://opencode.ai/inference/go/openai/v1",
+		"groq":         "https://api.groq.com/openai/v1",
+		"deepseek":     "https://api.deepseek.com",
+	} {
+		t.Run(adapter, func(t *testing.T) {
+			text := document(`{"gateway":{"use":"alloy.` + adapter + `"},"custom":{"kind":"provider","endpoint":"http://127.0.0.1:8000/v1","auth":{"mode":"none"},"limits":{"timeout_seconds":20,"max_request_bytes":1200}}}`)
+
+			var value any
+			if err := json.Unmarshal([]byte(text), &value); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := schema.Validate(value); err != nil {
+				t.Fatal(err)
+			}
+
+			definition, err := Decode(strings.NewReader(text))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resolved, err := definition.Resolve()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			gateway, custom := resolved.Resources["gateway"], resolved.Resources["custom"]
+			if gateway.Use != "" || gateway.Adapter != adapter || gateway.Kind != "provider" || gateway.Endpoint != endpoint ||
+				gateway.Auth.Driver != "api_key" || gateway.Auth.Apply.Name != "Authorization" || gateway.Auth.Source.Type != "managed" {
+				t.Fatalf("wrong gateway preset: %+v", gateway)
+			}
+
+			if custom.Adapter != "" || custom.Auth.Mode != "none" || custom.Limits.TimeoutSeconds != 20 || custom.Limits.MaxRequestBytes != 1200 {
+				t.Fatalf("wrong custom declaration: %+v", custom)
+			}
+
+			data, err := json.Marshal(resolved)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := json.Unmarshal(data, &value); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := schema.Validate(value); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := Decode(strings.NewReader(string(data))); err != nil {
+				t.Fatalf("resolved definition cannot be replayed: %v", err)
+			}
+		})
+	}
+}
+
 func TestGatewayProviderValidation(t *testing.T) {
 	for name, resource := range map[string]string{
 		"retargeted preset":   `{"use":"alloy.groq","endpoint":"https://example.com"}`,

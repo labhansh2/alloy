@@ -15,8 +15,14 @@ import (
 	"alloy/provider"
 	"alloy/provider/anthropic"
 	"alloy/provider/custom"
+	"alloy/provider/deepseek"
 	"alloy/provider/google"
+	"alloy/provider/groq"
 	"alloy/provider/openai"
+	"alloy/provider/opencode"
+	"alloy/provider/openrouter"
+	"alloy/provider/vercel"
+	"alloy/provider/xai"
 	"alloy/server"
 	"alloy/service"
 )
@@ -86,6 +92,20 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 				p = google.Provider(google.WithAuth(auth))
 			case presets.Anthropic:
 				p = anthropic.Provider(anthropic.WithAuth(auth))
+			case presets.XAI:
+				p = xai.Provider(xai.WithAuth(auth))
+			case presets.OpenRouter:
+				p = openrouter.Provider(openrouter.WithAuth(auth))
+			case presets.Vercel:
+				p = vercel.Provider(vercel.WithAuth(auth))
+			case presets.OpenCodeZen:
+				p = opencode.Provider(opencode.WithAuth(auth))
+			case presets.OpenCodeGo:
+				p = opencode.Go(opencode.WithAuth(auth))
+			case presets.Groq:
+				p = groq.Provider(groq.WithAuth(auth))
+			case presets.DeepSeek:
+				p = deepseek.Provider(deepseek.WithAuth(auth))
 			default:
 				p = custom.Provider(service.HTTP{BaseURL: r.Endpoint, Auth: auth})
 			}
