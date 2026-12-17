@@ -75,6 +75,37 @@ type OAuth struct {
     RedirectURL      string
     Scopes           []string
     Resource         string
+    Policy           *OAuthPolicy
+}
+type OAuthPolicy struct {
+    Method             string
+    Dynamic            *OAuthDynamicClient
+    Identity           *OAuthIdentity
+    RequiredScopes     []string
+    Token              OAuthTokenPolicy
+    AllowedRequests    []OAuthRequest
+    RetainRegistration bool
+}
+type OAuthDynamicClient struct {
+    CallbackPath    string
+    InitialClientID string
+    AgentHintParam  string
+    AgentHint       string
+}
+type OAuthIdentity struct {
+    JWKSURL     string
+    HostIDParam string
+}
+type OAuthTokenPolicy struct {
+    MaxLifetime          time.Duration
+    RequireExpiry        bool
+    RequireRefreshToken  bool
+    RequireRotation      bool
+    RequireScopeResponse bool
+}
+type OAuthRequest struct {
+    Method string
+    Path   string
 }
 type NoAuth struct{}
 ```
@@ -82,10 +113,11 @@ type NoAuth struct{}
 - `Managed()` selects encrypted Alloy-owned storage; the zero `Source` defaults to managed. Supply `server.WithName` or an explicit store dependency. There is no environment fallback.
 - `Environment(name)` selects exactly that server-side variable and saves no managed record. Names must match `[A-Za-z_][A-Za-z0-9_]*`; unknown/contradictory source settings fail validation.
 - `APIKey.Header` is explicit for generic HTTP; known adapters supply their supported default. `Authorization` means bearer application. Header syntax and transport/cookie/forwarding-header restrictions are validated; keys must be nonempty printable ASCII without whitespace. `SetupURL` is optional approved HTTPS/literal-loopback guidance, not automatic key issuance.
-- `OAuth` requires managed storage, a registered public `ClientID`, and a fixed literal-loopback HTTP `RedirectURL` with an explicit valid port and nonempty unambiguous path. Supply `Issuer` for OAuth metadata discovery or both explicit authorization/token endpoints. If issuer and endpoints are all supplied, endpoints must use its origin. `Scopes` are copied; `Resource` optionally supplies a resource indicator. Only authorization code/S256 PKCE and public-client token requests are supported. MCP uses its own [authorization declaration](mcp.md#declarative-mcp-authorization).
+- `OAuth` requires managed storage and either a registered public `ClientID` with a fixed literal-loopback HTTP `RedirectURL` (explicit valid port and nonempty unambiguous path), or a `Policy.Dynamic` server-issued client over an ephemeral loopback callback. Supply `Issuer` for OAuth metadata discovery or both explicit authorization/token endpoints. If issuer and endpoints are all supplied, endpoints must use its origin. `Scopes` are copied; `Resource` optionally supplies a resource indicator. Only authorization code/S256 PKCE and public-client token requests are supported. MCP uses its own [authorization declaration](mcp.md#declarative-mcp-authorization).
+- `Policy` is optional and contains configuration only, never credential state. `Method` optionally labels setup/status inspection; authentication still uses `AuthMethod: oauth`. `Dynamic` captures a public client identifier issued during authorization and reuses it for later sign-ins; its callback path is fixed while the loopback port is ephemeral. `Identity` requires an approved issuer, persists a host identifier, and verifies signed ID tokens against an issuer-origin `JWKSURL`, binding reauthorization to the same subject. `RequiredScopes` must also be requested; a grant without them may persist identity registration but clears bearer authority and remains setup-required. `Token` bounds issued/refreshed lifetimes and optionally requires server expiry, a refresh token, rotation on refresh, and a granted-scope response. `AllowedRequests` restricts credentials to exact method/path operations on `Resource`; empty allows any authenticated request to the resource. `RetainRegistration` makes logout clear tokens, scope, and ID token while preserving host/client/subject registration metadata instead of deleting the record.
 - `NoAuth` explicitly declares an unauthenticated upstream, subject to adapter support. Alloy grants and credential stripping still apply; omitted/missing auth never means anonymous fallback.
 
-These declarations implement `AuthMethod`: `api_key`, `oauth`, and `none`. Only supported concrete declarations are accepted; arbitrary implementations of `Auth` do not register custom behavior.
+These declarations implement `AuthMethod`: `api_key`, `oauth`, and `none`. `Policy.Method` changes only the reported setup method; authorization remains generic OAuth. Only supported concrete declarations are accepted; arbitrary implementations of `Auth` do not register custom behavior. JSON `oauth` stays a static registered public client; built-in policies such as `openai_siwc` map to these declarations in Go.
 
 ## Optional named sharing and adapter policy
 

@@ -53,7 +53,7 @@ Event payloads and history persist in SQLite, including events with no subscribe
 
 ## Vault and key lifecycle
 
-Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. Declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores. Provider presets use shared API-key storage; the removed OpenAI browser/account implementation does not read or import old records. Local logout is not upstream revocation.
+Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. Declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores. Provider presets use shared API-key storage; OpenAI SIWC uses the shared OAuth engine with its declarative policy, and old or differently configured records are refused rather than silently imported. Clear or recreate the affected store or server before explicit setup. Local logout is not upstream revocation.
 
 Keep real credentials outside definitions, `.env.example`, inspection output, and ordinary logs. Environment references are explicit credential sources, not isolation from the process/user that can read them. A custom secret backend must define renewal ownership, concurrency, and failure behavior, not only storage calls.
 

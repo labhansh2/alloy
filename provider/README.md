@@ -6,7 +6,7 @@ Alloy manages access and server-side authentication without translating inferenc
 
 ## Shared declarative authentication
 
-Use `WithAuth(service.APIKey{...})` on known providers or `custom.Provider(service.HTTP{...})` for custom native inference endpoints. Authentication methods live under `alloy/service`; vendor adapters supply defaults and policy. See the [HTTP/auth guide](../service/README.md) for inline declarations, optional named sharing, setup, and verification.
+Use `WithAuth(service.APIKey{...})` on known providers or `custom.Provider(service.HTTP{...})` for custom native inference endpoints. Authentication methods live under `alloy/service`; vendor adapters supply defaults and policy. The OpenAI adapter also declares Sign in with ChatGPT as `openai.WithSIWC()` over the shared OAuth policy engine. See the [HTTP/auth guide](../service/README.md) for inline declarations, optional named sharing, setup, and verification.
 
 ## Package boundaries
 
@@ -16,7 +16,8 @@ The CLI's [JSON-first server definition](../docs/server.md#json-first-server-def
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.
 - `alloy/credentials`: public opaque-record storage contract and a namespaced OS-keyring-backed store for custom integrations; see [credential storage](../credentials/README.md).
 - `internal/credentialstore`: shared encryption, atomic file I/O, and cross-process locking.
-- `internal/http`: shared transports, HTTP authentication, managed keys, and the browser OAuth lifecycle used by declarative HTTP and provider resources.
+- `internal/http`: shared transports, HTTP authentication, managed keys, and the browser OAuth/OIDC policy engine used by declarative HTTP and provider resources.
+- `internal/provider/presets`: shared built-in endpoint/header metadata and OpenAI SIWC declarative OAuth policy values used by public adapters and CLI configuration.
 - `internal/http/gateway`: shared fixed-upstream HTTP/provider forwarding; `internal/provider/proxy` retains the provider compatibility boundary. Routes and message contracts are in `internal/wire`; the gateways enforce separate grants.
 
 All providers use the server-managed key lifecycle or an explicit environment source. Inject stores through `server.WithCredentialStore`; use `LoginAuth` and `LogoutAuth` for setup/removal.

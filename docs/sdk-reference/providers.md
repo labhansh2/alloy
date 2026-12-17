@@ -114,27 +114,27 @@ Import `alloy/provider/openai`:
 ```go
 func Provider(options ...Option) provider.Config
 func WithAuth(auth service.Auth) Option
+func WithSIWC() Option
+func SIWCAuth() service.OAuth
+const SIWCDriver = "openai_siwc"
 func Client(connection provider.Connection) native.Client
 ```
 
 Like the other provider adapters, `Provider()` uses a managed API key. Pass `WithAuth(service.APIKey{Source: service.Environment("OPENAI_API_KEY")})` to use an explicit server environment variable. Use `server.LoginAuth` and `LogoutAuth` for declarative registrations.
 
-For [Sign in with ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-source), register the trusted OpenAI driver and select it:
+For [Sign in with ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-source), select the declarative policy:
 
 ```go
-srv := server.New(
-    server.WithName("my-server"),
-    server.WithAuthDriver(openai.SIWCDriver, openai.NewSIWCDriver),
-)
+srv := server.New(server.WithName("my-server"))
 err := srv.AddProvider("openai", openai.Provider(openai.WithSIWC()))
 // After checking err, call srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai").
 ```
 
-`openai.SIWCDriver` is the registration name that `WithSIWC()` selects. `openai.NewSIWCDriver` is the factory Alloy calls with the provider endpoint and managed credential store. The CLI registers the same factory automatically.
+`openai.SIWCDriver` is the `openai_siwc` setup/policy identifier selected by `WithSIWC()` and accepted by CLI JSON. `WithSIWC()` and `SIWCAuth()` return a `service.OAuth` declaration configured over the shared OAuth engine; embedded servers do not register a custom driver. The preset supplies the fixed OpenAI issuer and client policy values, while the shared engine provides server-issued registration, host binding, signed identity verification, plan-permission requirements, token renewal, and request restrictions. The CLI composes the same declaration.
 
-Each managed auth profile holds one selected ChatGPT registration. The driver persists the issued client and host IDs, validates the signed identity and plan-use permissions, and renews tokens without prompting. Alloy logout clears local tokens and retains the registration; revoke the upstream connection in ChatGPT settings. API-key and generic OAuth records are not imported.
+Each managed auth profile holds one selected ChatGPT registration. The policy persists the issued client and host IDs, validates the signed identity and plan-use permissions, and renews tokens without prompting. Alloy logout clears local tokens and retains the registration; revoke the upstream connection in ChatGPT settings. API-key and generic OAuth records are not imported.
 
-Use SIWC for the authenticated user's own Alloy application on a runtime they control. The driver supports `GET /v1/models` and `POST /v1/responses`. Pick a model from the ChatGPT catalog and use streaming Responses with `store: false`. Availability depends on OpenAI's preview and the selected account or workspace.
+Use SIWC for the authenticated user's own Alloy application on a runtime they control. The policy supports `GET /v1/models` and `POST /v1/responses`. Pick a model from the ChatGPT catalog and use streaming Responses with `store: false`. Availability depends on OpenAI's preview and the selected account or workspace.
 
 `Client` returns `github.com/openai/openai-go/v3.Client` using Alloy settings, no SDK retries, and cleared organization/project defaults. See [setup constraints](../server.md#openai-login-and-the-minimal-example).
 
