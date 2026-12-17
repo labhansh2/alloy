@@ -141,7 +141,7 @@ func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, erro
 		return nil, errors.New("upstream authentication unavailable")
 	}
 
-	if r.URL == nil || r.URL.Scheme != before.Scheme || r.URL.Host != before.Host || r.URL.Path != before.Path || r.URL.RawPath != before.RawPath || r.URL.Opaque != "" || r.URL.User != nil || (r.Host != "" && r.Host != r.URL.Host) {
+	if !upstream.SameDestination(r, before) {
 		return nil, errors.New("authentication changed upstream destination")
 	}
 

@@ -164,3 +164,114 @@ func TestPassiveRejectionUsesRequestCredential(t *testing.T) {
 		t.Fatal("old request rejected new credential", status, err)
 	}
 }
+
+type querySigningDriver struct{}
+
+func (querySigningDriver) Inspect(context.Context) (service.Status, error) {
+	return service.Status{State: "ready"}, nil
+}
+
+func (querySigningDriver) Login(context.Context, service.LoginOptions) error { return nil }
+
+func (querySigningDriver) Authenticate(r *http.Request) error {
+	query := r.URL.Query()
+	query.Set("signature", "server-signature")
+	r.URL.RawQuery = query.Encode()
+
+	return nil
+}
+
+func TestVerificationAndForwardingAllowQuerySigning(t *testing.T) {
+	for _, kind := range []string{"http", "provider"} {
+		t.Run(kind, func(t *testing.T) {
+			var calls atomic.Int32
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+
+				if r.URL.Path != "/v1/check" || r.URL.Query().Get("signature") != "server-signature" || r.Header.Get("X-Feature") != "on" || r.Header.Get("Authorization") != "" {
+					t.Error("query signing or request policy diverged between verification and forwarding")
+				}
+
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer upstream.Close()
+
+			srv := server.New(server.WithAuthDriver("query", func(service.DriverConfig) (service.Driver, error) { return querySigningDriver{}, nil }))
+			config := service.HTTP{
+				BaseURL: upstream.URL + "/v1", Auth: service.Custom{Driver: "query"},
+				Request: service.RequestPolicy{SetHeaders: map[string]string{"X-Feature": "on"}, StripQuery: []string{"signature"}},
+				Verify:  &service.Verification{Path: "check"},
+			}
+
+			var err error
+			if kind == "http" {
+				err = srv.AddHTTP("api", config)
+			} else {
+				err = srv.AddProvider("api", custom.Provider(config))
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			resource := kind + "/api"
+			if err := srv.LoginAuth(t.Context(), service.LoginOptions{}, resource); err != nil {
+				t.Fatal("setup rejected query signing", err)
+			}
+
+			if result, err := srv.VerifyAuth(t.Context(), resource); err != nil || result.State != "verified" {
+				t.Fatal(result, err)
+			}
+
+			token := strings.Repeat("s", 32)
+
+			grant := server.Client{Token: token}
+			if kind == "http" {
+				grant.HTTP = []string{"api"}
+			} else {
+				grant.Providers = []string{"api"}
+			}
+
+			if err := srv.AddClient("consumer", grant); err != nil {
+				t.Fatal(err)
+			}
+
+			n := httpNode(t, runHTTPServer(t, srv), token)
+
+			var (
+				baseURL string
+				client  *http.Client
+			)
+
+			if kind == "http" {
+				connection, err := n.HTTP(t.Context(), "api")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				baseURL, client = connection.BaseURL(), connection.HTTPClient()
+			} else {
+				connection, err := n.Provider(t.Context(), "api")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				baseURL, client = connection.BaseURL(), connection.HTTPClient()
+			}
+
+			r, _ := http.NewRequestWithContext(t.Context(), "GET", baseURL+"check?signature=caller-signature", nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+
+			response, err := client.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+
+			if response.StatusCode != http.StatusOK || calls.Load() != 3 {
+				t.Fatal("signed forwarding failed", response.Status, calls.Load())
+			}
+		})
+	}
+}

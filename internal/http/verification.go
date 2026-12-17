@@ -65,7 +65,7 @@ func Probe(ctx context.Context, endpoint string, config Verification, policy Req
 		return 0, err
 	}
 
-	if r.URL == nil || r.URL.String() != before.String() || (r.Host != "" && r.Host != before.Host) {
+	if !SameDestination(r, before) {
 		return 0, ErrUnavailable
 	}
 
