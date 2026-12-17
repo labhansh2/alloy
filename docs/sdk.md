@@ -10,7 +10,7 @@ For signatures, fields, defaults, and exact behavior, use the [SDK API reference
 - **Go node SDK:** resolve native HTTP, provider, and MCP connections, publish/handle events, and optionally establish a handshake session.
 - **Experimental TypeScript node SDK:** consume the same Go server through provider/MCP connections, profiles, and events. It is unpublished and requires a trusted fetch transport; see [local setup](../sdk/typescript/README.md). General HTTP resolution is currently Go-only.
 
-Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. Future JSON server definitions, richer YAML, callable agents, and remote execution are designs in [Servers](server.md), [Nodes](node.md), and [Architecture](architecture.md), not current SDK APIs.
+Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. The CLI's JSON server definitions compile into these Go registrations. Richer YAML, callable agents, and remote execution remain designs in [Servers](server.md), [Nodes](node.md), and [Architecture](architecture.md), not current SDK APIs.
 
 ## Embed a server
 

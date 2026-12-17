@@ -86,7 +86,7 @@ flowchart TB
     end
 ```
 
-The broker stores each turn and delivers it to the other node; the server log records the accepted subject and event ID without content. Use the [isolated container runner](events.md#run-codex-and-opencode-in-separate-containers) to run only Codex and OpenCode in separate containers while the OAuth-backed server and other examples remain on the host.
+The broker stores each turn and delivers it to the other node; the server log records the accepted subject and event ID without content. Use the [isolated container runner](events.md#run-codex-and-opencode-in-separate-containers) to run only Codex and OpenCode in separate containers while the server—with its OpenAI API key and Notion OAuth credentials—and other examples remain on the host.
 
 ## Configure the client token
 

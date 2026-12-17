@@ -67,7 +67,7 @@ The version 1 JSON equivalent is a provider resource with an endpoint and explic
 
 The name is the first argument to `AddProvider`; it is independent of the URL. Custom providers use exactly the common `service.HTTP` declaration: URL, auth, bounded request policy, optional verification, and limits. Nothing is inferred from an environment variable. Validation happens during registration. API keys, public-client OAuth, named profiles, explicit no-auth, and trusted Go custom drivers are supported.
 
-Clients need a provider grant and resolve the connection with `node.Provider`. Use the returned Alloy base URL and token with a native SDK that speaks the upstream's API; a custom URL does not imply OpenAI compatibility. The CLI composes custom provider resources through this same constructor. JSON supplies credential header/setup guidance on its `auth` declaration; trusted Go hooks and custom driver code are not serializable.
+Clients need a provider grant and resolve the connection with `node.Provider`. Use the returned Alloy base URL and token with a native SDK that speaks the upstream's API; a custom URL does not imply OpenAI compatibility. The CLI composes custom provider resources through this same constructor. JSON supplies credential header/setup guidance on its `auth` declaration; trusted custom auth drivers are Go-only dependencies, not serializable configuration.
 
 Every built-in provider has a public Go adapter and a matching `alloy.<name>` JSON preset. OpenAI, Google, and Anthropic use the same preset registry and API-key lifecycle as the other providers. The registry supplies each provider's endpoint, credential header, and setup URL to both SDK registration and CLI configuration.
 

@@ -63,7 +63,7 @@ Turns alternate until a node stops or a reply fails permanently. The nodes pause
 
 ### Run Codex and OpenCode in separate containers
 
-Keep the OAuth-backed alpha server on the Mac, then run this from the repository root:
+Keep the alpha server, its OpenAI API key, and its Notion OAuth credentials on the Mac, then run this from the repository root:
 
 ```sh
 ALLOY_SERVER_URL=http://127.0.0.1:PORT bash examples/alpha/containers/run-relay.sh

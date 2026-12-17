@@ -126,7 +126,7 @@ auth := service.OAuth{
 }
 ```
 
-Use it as inline `Auth` or a named declaration for a service supporting registered public-client authorization code with S256 PKCE. Selecting OAuth does not make an API support it. See the [supported fields and restrictions](../docs/sdk-reference/service.md#built-in-authentication) and [lifecycle mechanics](../docs/server.md#unknown-services-and-generic-oauth). OpenAI ChatGPT-backed login remains its existing proprietary, identity-checked adapter, not this generic flow.
+Use it as inline `Auth` or a named declaration for a service supporting registered public-client authorization code with S256 PKCE. Selecting OAuth does not make an API support it. See the [supported fields and restrictions](../docs/sdk-reference/service.md#built-in-authentication) and [lifecycle mechanics](../docs/server.md#unknown-services-and-generic-oauth). ChatGPT-backed browser login is disabled; the OpenAI preset defaults to an API key.
 
 ## Trusted Go dependencies
 

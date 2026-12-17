@@ -23,7 +23,7 @@ Run these from the repository root, outside any example `.env`. When `ALLOY_SERV
 
 `providers add openai` selects a managed OpenAI API key. URL-only Notion selects MCP-native negotiation; issuer/client requirements discovered during explicit setup must still be approved/configured. Google, GitHub, and AgentMail use independent managed keys. Definitions never contain those values. The advanced [server.json](server.json) fixture also includes the optional local MCP connection; validate and import it with `definition validate`, `configure`, and `apply` if you prefer whole-file authoring. JSON is the backing format, not required setup work.
 
-The CLI example deliberately uses **same-user access**: all programs under that OS user have the configured capabilities. It does not reproduce the Go example's three scoped tokens or imply per-project isolation. Keep the Go-embedded variant below to demonstrate independent client grants. The `research` profile composes capabilities only; declaring/resolving it does not launch Codex.
+The CLI example deliberately uses **same-user access**: all programs under that OS user have the configured capabilities. It does not reproduce the Go example's three scoped tokens or imply per-project isolation. The checked-in `server.json` is a hand-written alternative for CLI configuration; the Go-embedded server neither reads nor generates it, and the two are not automatically synchronized. Keep the Go-embedded variant below to demonstrate independent client grants. The `research` profile composes capabilities only; declaring/resolving it does not launch Codex.
 
 ## Go-embedded server
 
@@ -35,7 +35,7 @@ One [Alloy server](server/main.go), three small node programs, overlapping real 
 - **[Inbox review](nodes/inbox-review/main.go):** AgentMail MCP + Notion MCP + Gemini. Lists inbox metadata, reads the connected Notion identity, and optionally asks for a triage checklist.
 - **[Daily brief](nodes/daily-brief/main.go):** GitHub HTTP + AgentMail MCP + Notion MCP. Combines and prints read-only account/workspace metadata.
 
-The OpenAI smoke-test node is isolated from MCP and makes only a native Responses API request; it uses the OpenAI OAuth provider. Inbox review and daily brief share AgentMail/Notion; the daily brief also uses GitHub HTTP, and Gemini is inbox-only. Each node has a different Alloy token and explicit grants. All upstream credentials stay on the server, with one declaration/setup per connection—not per node.
+The OpenAI smoke-test node is isolated from MCP and makes only a native Responses API request using the server's OpenAI API key. Inbox review and daily brief share AgentMail/Notion; the daily brief also uses GitHub HTTP, and Gemini is inbox-only. Each node has a different Alloy token and explicit grants. All upstream credentials stay on the server, with one declaration/setup per connection—not per node.
 
 These are simple read-only metadata checks, not complete release/mail automations. Model output is printed, never executed. MCP grants remain connection-wide; the programs' read-only operations are not per-tool permission enforcement.
 
@@ -79,7 +79,7 @@ Run them independently or concurrently. The OpenAI smoke test makes one API call
 go run ./examples/native-connections/nodes/inbox-review -summarize
 ```
 
-Set `OPENAI_MODEL` to a model available to your OpenAI API key (default: `gpt-6-luna`) and `GEMINI_MODEL` to a model your Google account supports. The OpenAI smoke test sends only its prompt (default: a short greeting) and uses the OpenAI API; inference may incur charges. Inbox review and daily brief do not send message bodies, read file contents, send email, or modify Notion. AgentMail uses the documented read-only `list_inboxes` tool with `limit: 5`; Notion uses `notion-get-self`.
+Set `OPENAI_MODEL` explicitly to a model available to your OpenAI API key (the environment template uses `gpt-6-luna`) and `GEMINI_MODEL` to a model your Google account supports. The OpenAI smoke test sends only its prompt (default: a short greeting) and uses the OpenAI API; inference may incur charges. Inbox review and daily brief do not send message bodies, read file contents, send email, or modify Notion. AgentMail uses the documented read-only `list_inboxes` tool with `limit: 5`; Notion uses `notion-get-self`.
 
 ## Tests and scope
 

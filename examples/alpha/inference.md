@@ -71,7 +71,7 @@ The prompt asks to find General Notes and read its metadata without modifying an
 
 ## Other remote or already-running MCP servers
 
-The same `AddMCP(name, mcp.Config{URL, Auth, ...})` registration accepts an existing Streamable HTTP endpoint on Vercel, another HTTPS host, or a server-local loopback HTTP service. Alloy forwards to that endpoint; it does not deploy it or assume ownership of its process. Register it before the login branch if it has an explicit `Login` callback, then add its name to the client's `MCP` grants. Static bearer authentication can use `provider.BearerToken`; public upstreams require an intentional no-op callback. See [remote registration and native client examples](../../mcp/README.md).
+The same `AddMCP(name, mcp.Config{...})` registration accepts an existing Streamable HTTP endpoint on Vercel, another HTTPS host, or a server-local loopback HTTP service. Alloy forwards to that endpoint; it does not deploy it or assume ownership of its process. Select `Auth` explicitly, register the connection before `LoginAuth`/`Run`, and grant its name through the client's `MCP` list. Fixed bearer credentials use `service.APIKey{Header: "Authorization", Source: service.Environment("MCP_TOKEN")}`; public upstreams use `service.NoAuth{}`. See [remote registration and native client examples](../../mcp/README.md).
 
 This does not add stdio subprocess support or automatically implement every remote service's OAuth flow. Other compatible services can use `mcp.Authorization` on `mcp.Config.Auth`, or inject a trusted `service.Driver` for unsupported authentication mechanisms. The Alloy listener itself remains loopback-only even when the upstream is remote.
 
@@ -93,7 +93,7 @@ The final client response identified **General Notes** as a database, listed a s
 
 ### Codex SDK validation: 2026-11-30
 
-After server login in Rex, the Codex SDK runner completed using Alloy-provided inference and MCP settings, with a fresh temporary Codex home and no copied upstream credentials. A follow-up read-only run recorded **three completed native MCP calls**. No API key or hosted Responses MCP tool was used; Codex managed the local tool loop. The responses identified General Notes as a database; one listed discovered entries and another asked which entry to read, so these runs do not establish a complete enumeration. The prompts requested no changes, and the final responses reported none. No workspace content is included in the checked-in validation notes.
+This historical run used the now-disabled ChatGPT browser login. After server login in Rex, the Codex SDK runner completed using Alloy-provided inference and MCP settings, with a fresh temporary Codex home and no copied upstream credentials. A follow-up read-only run recorded **three completed native MCP calls**. No API key or hosted Responses MCP tool was used; Codex managed the local tool loop. The responses identified General Notes as a database; one listed discovered entries and another asked which entry to read, so these runs do not establish a complete enumeration. The prompts requested no changes, and the final responses reported none. No workspace content is included in the checked-in validation notes. This is not live validation of the current API-key-backed path.
 
 ### API-key hosted MCP validation: 2026-11-30
 
