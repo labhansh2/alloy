@@ -130,6 +130,8 @@ err := srv.AddProvider("openai", openai.Provider(openai.WithSIWC()))
 // After checking err, call srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai").
 ```
 
+`openai.SIWCDriver` is the registration name that `WithSIWC()` selects. `openai.NewSIWCDriver` is the factory Alloy calls with the provider endpoint and managed credential store. The CLI registers the same factory automatically.
+
 Each managed auth profile holds one selected ChatGPT registration. The driver persists the issued client and host IDs, validates the signed identity and plan-use permissions, and renews tokens without prompting. Alloy logout clears local tokens and retains the registration; revoke the upstream connection in ChatGPT settings. API-key and generic OAuth records are not imported.
 
 Use SIWC for the authenticated user's own Alloy application on a runtime they control. The driver supports `GET /v1/models` and `POST /v1/responses`. Pick a model from the ChatGPT catalog and use streaming Responses with `store: false`. Availability depends on OpenAI's preview and the selected account or workspace.
