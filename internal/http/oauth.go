@@ -18,12 +18,11 @@ var (
 	ErrUnavailable   = errors.New("authentication temporarily unavailable")
 )
 
-// Renewal carries optional identity/scope assertions for the adapter to verify.
+// Renewal carries the optional scope assertion for the adapter to validate.
 // It must be persisted under the same lock used to load the previous token.
 type Renewal struct {
-	Token   *oauth2.Token
-	IDToken string
-	Scope   *string
+	Token *oauth2.Token
+	Scope *string
 }
 
 type RefreshPolicy struct {
@@ -72,7 +71,6 @@ func Refresh(ctx context.Context, client *http.Client, endpoint, clientID, resou
 		TokenType    string  `json:"token_type"`
 		ExpiresIn    *int64  `json:"expires_in"`
 		Error        string  `json:"error"`
-		IDToken      string  `json:"id_token"`
 		Scope        *string `json:"scope"`
 	}
 	if json.Unmarshal(data, &result) != nil {
@@ -106,11 +104,11 @@ func Refresh(ctx context.Context, client *http.Client, endpoint, clientID, resou
 		token.Expiry = time.Now().Add(time.Duration(*result.ExpiresIn) * time.Second)
 	}
 
-	return Renewal{Token: token, IDToken: result.IDToken, Scope: result.Scope}, nil
+	return Renewal{Token: token, Scope: result.Scope}, nil
 }
 
 // Exchange centralizes PKCE and the injected HTTP client. The adapter validates
-// token type, lifetime, scopes, identity and audience before saving the result.
+// token type, lifetime, and scopes before saving the result.
 func Exchange(ctx context.Context, client *http.Client, config oauth2.Config, code, verifier string, options ...oauth2.AuthCodeOption) (*oauth2.Token, error) {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 
