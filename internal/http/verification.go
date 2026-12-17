@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// VerificationTimeout bounds the complete probe, including authentication and
+// the bounded response read. Management callers must allow time to return it.
+const VerificationTimeout = 10 * time.Second
+
 type Verification struct {
 	Method string `json:"method,omitempty"`
 	Path   string `json:"path"`
@@ -36,7 +40,7 @@ func CompileVerification(config *Verification) (*Verification, error) {
 // Probe uses the same policy and credential application as an ordinary request,
 // but never follows redirects or forwards response bodies into diagnostics.
 func Probe(ctx context.Context, endpoint string, config Verification, policy RequestPolicy, authenticate func(*http.Request) error) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, VerificationTimeout)
 	defer cancel()
 
 	u, err := URL(endpoint)

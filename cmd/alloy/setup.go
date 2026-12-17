@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	upstream "alloy/internal/http"
 	"alloy/internal/localstate"
 	"alloy/mcp"
 	"alloy/server"
@@ -22,6 +23,18 @@ import (
 
 	"github.com/gofrs/flock"
 )
+
+const verifyManagementPath = "/auth/verify"
+
+// Verification performs bounded upstream I/O; ordinary management exchanges
+// remain short. Leave time beyond the probe limit to encode/deliver its result.
+func managementTimeout(method, path string) time.Duration {
+	if method == http.MethodPost && path == verifyManagementPath {
+		return upstream.VerificationTimeout + 5*time.Second
+	}
+
+	return time.Second
+}
 
 type setupSelection struct {
 	Selection string `json:"selection"`
@@ -123,7 +136,7 @@ func setupManagement(ctx context.Context, mux *http.ServeMux, srv *server.Server
 	mux.HandleFunc("GET /auth/status", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(localAuthStates(r.Context(), srv, cfg))
 	})
-	mux.HandleFunc("POST /auth/verify", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+verifyManagementPath, func(w http.ResponseWriter, r *http.Request) {
 		var request setupSelection
 		if !readManagementJSON(w, r, &request) {
 			return
@@ -133,6 +146,10 @@ func setupManagement(ctx context.Context, mux *http.ServeMux, srv *server.Server
 			http.Error(w, "definition differs from running revision; apply it first", http.StatusConflict)
 			return
 		}
+
+		// Override the management server's shorter default only for this
+		// explicitly networked operation. Client cancellation still propagates.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(managementTimeout(r.Method, r.URL.Path)))
 
 		result, err := srv.VerifyAuth(r.Context(), request.Selection)
 		if err != nil && result.State == "" {
@@ -538,7 +555,7 @@ func controlValue(ctx context.Context, root, name, method, path string, input, o
 		return errors.New("invalid protected local management binding")
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	ctx, cancel := context.WithTimeout(ctx, managementTimeout(method, path))
 	defer cancel()
 
 	var body io.Reader
@@ -567,6 +584,10 @@ func controlValue(ctx context.Context, root, name, method, path string, input, o
 
 	response, err := client.Do(r)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
 		return errors.New("local management endpoint is unreachable")
 	}
 	defer response.Body.Close()

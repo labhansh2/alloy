@@ -295,7 +295,7 @@ func (a *app) verify(ctx context.Context, cfg config, selection string) error {
 
 	var result service.VerificationResult
 	if live {
-		err = controlValue(ctx, a.root, cfg.Name, "POST", "/auth/verify", setupSelection{Selection: id, Revision: definitionRevision(cfg.Definition)}, &result)
+		err = controlValue(ctx, a.root, cfg.Name, "POST", verifyManagementPath, setupSelection{Selection: id, Revision: definitionRevision(cfg.Definition)}, &result)
 	} else {
 		srv, composeErr := compose(cfg)
 		if composeErr != nil {
