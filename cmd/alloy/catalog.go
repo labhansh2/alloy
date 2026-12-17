@@ -8,6 +8,7 @@ import (
 
 	"alloy/internal/localstate"
 	"alloy/internal/provider/presets"
+	"alloy/provider/openai"
 
 	"charm.land/huh/v2"
 )
@@ -31,8 +32,14 @@ func supportedCapabilities(cfg *config) []capabilityView {
 		{ID: "codex", Kind: "harness"},
 		{ID: "opencode", Kind: "harness"},
 	}
+
 	for _, adapter := range presets.Names() {
-		entries = append(entries, capabilityView{ID: "alloy." + adapter, Kind: "provider", AuthMethods: []string{"api_key"}})
+		methods := []string{"api_key"}
+		if adapter == presets.OpenAI {
+			methods = append(methods, openai.SIWCDriver)
+		}
+
+		entries = append(entries, capabilityView{ID: "alloy." + adapter, Kind: "provider", AuthMethods: methods})
 	}
 
 	for i := range entries {

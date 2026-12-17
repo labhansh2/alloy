@@ -5,7 +5,7 @@ no Go server registration or embedded server: `alloy` creates and manages the
 server from the commands below. It intentionally excludes events, harnesses,
 and unrelated application logic.
 
-The connections are OpenAI with the supplied public-client OAuth declaration,
+The connections are OpenAI with Sign in with ChatGPT,
 Notion MCP, AgentMail MCP, a browser MCP, and GitHub's REST API. The nodes make
 small requests: OpenAI returns a short greeting, the MCP node calls the
 read-only Notion identity and AgentMail inbox-list tools and lists browser MCP
@@ -23,14 +23,7 @@ go install ./cmd/alloy
 alloy create ./examples/cli-auth-smoke --clean --name cli-auth-smoke
 
 alloy cli-auth-smoke providers add openai \
-  --name openai-oauth \
-  --auth oauth \
-  --issuer https://auth.openai.com \
-  --authorization-url https://auth.openai.com/oauth/authorize \
-  --token-url https://auth.openai.com/oauth/token \
-  --client-id app_EMoamEEZ73f0CkXaXp7hrann \
-  --redirect-url http://127.0.0.1:1455/auth/callback \
-  --scope openid --scope profile --scope email --scope offline_access
+  --name openai-oauth --auth openai_siwc --verify-path models
 
 alloy cli-auth-smoke mcps add notion \
   --endpoint https://mcp.notion.com/mcp
@@ -84,10 +77,12 @@ alloy cli-auth-smoke login github
 alloy cli-auth-smoke start
 ```
 
-The redirect URI must be registered/accepted for the OpenAI public client. The
-OAuth declaration is configuration, not a guarantee that OpenAI supports this
-client, redirect, scopes, or API operations for every account. Login success
-tests consent/token acquisition; the node request tests actual inference.
+The example's OpenAI login is `alloy cli-auth-smoke login openai-oauth`; the
+other login commands are only needed for their own node checks. If upgrading an
+existing installation of this example, log out of `openai-oauth` under the old
+definition before applying the new one. SIWC needs fresh consent and does not
+reuse a generic OAuth token. Login verifies model-catalog access; the node
+checks inference through `response.completed`.
 
 ## Run the nodes
 
@@ -96,10 +91,13 @@ private same-user binding; no server URL, client token, `.env`, or Go server
 binary is needed by these nodes.
 
 ```sh
-OPENAI_MODEL=gpt-6-luna go run ./examples/cli-auth-smoke/nodes/openai
+go run ./examples/cli-auth-smoke/nodes/openai
 go run ./examples/cli-auth-smoke/nodes/mcp
 go run ./examples/cli-auth-smoke/nodes/github
 ```
+
+The OpenAI node selects the first visible model in the signed-in account's
+catalog by default. Use `OPENAI_MODEL` or `-model` to choose a catalog slug.
 
 The MCP node uses only read operations: `notion-get-self`, AgentMail's
 `list_inboxes` with a limit of five, and tool discovery for `browse`. Tool
@@ -122,10 +120,8 @@ deleting local credentials does not revoke upstream OAuth grants or API keys.
 
 ## Observed live checks
 
-The current Rex run completed OpenAI OAuth consent, GitHub `/user`, Notion
-`notion-get-self`, and AgentMail `list_inboxes`. Browse discovery succeeded once
-the loopback bridge was running and listed `execute`, `status`, and `tabs`. The
-OpenAI provider was locally
-`ready`, but its Responses API call returned HTTP 401 for missing
-`api.responses.write`; token acquisition is therefore working, while that API
-operation is not authorized for this account/token.
+In an earlier run, GitHub `/user`, Notion `notion-get-self`, AgentMail
+`list_inboxes`, and browse tool discovery succeeded. That run used a generic
+OpenAI OAuth grant: models returned HTTP 403 for missing `api.model.read` and
+Responses returned HTTP 401 for missing `api.responses.write`. Those results do
+not establish SIWC account eligibility or live inference.

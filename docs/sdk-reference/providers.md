@@ -117,9 +117,22 @@ func WithAuth(auth service.Auth) Option
 func Client(connection provider.Connection) native.Client
 ```
 
-Like the other provider adapters, `Provider()` uses a managed API key. Pass `WithAuth(service.APIKey{Source: service.Environment("OPENAI_API_KEY")})` to use an explicit server environment variable. Use `server.LoginAuth` and `LogoutAuth` for declarative registrations. ChatGPT browser login is disabled.
+Like the other provider adapters, `Provider()` uses a managed API key. Pass `WithAuth(service.APIKey{Source: service.Environment("OPENAI_API_KEY")})` to use an explicit server environment variable. Use `server.LoginAuth` and `LogoutAuth` for declarative registrations.
 
-The old account, standalone login/logout, and browser-login APIs have been removed. Existing credential files are left untouched, but are not loaded or imported. Set up the API key through the server's shared lifecycle.
+For [Sign in with ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-source), register the trusted OpenAI driver and select it:
+
+```go
+srv := server.New(
+    server.WithName("my-server"),
+    server.WithAuthDriver(openai.SIWCDriver, openai.NewSIWCDriver),
+)
+err := srv.AddProvider("openai", openai.Provider(openai.WithSIWC()))
+// After checking err, call srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai").
+```
+
+Each managed auth profile holds one selected ChatGPT registration. The driver persists the issued client and host IDs, validates the signed identity and plan-use permissions, and renews tokens without prompting. Alloy logout clears local tokens and retains the registration; revoke the upstream connection in ChatGPT settings. API-key and generic OAuth records are not imported.
+
+Use SIWC for the authenticated user's own Alloy application on a runtime they control. The driver supports `GET /v1/models` and `POST /v1/responses`. Pick a model from the ChatGPT catalog and use streaming Responses with `store: false`. Availability depends on OpenAI's preview and the selected account or workspace.
 
 `Client` returns `github.com/openai/openai-go/v3.Client` using Alloy settings, no SDK retries, and cleared organization/project defaults. See [setup constraints](../server.md#openai-login-and-the-minimal-example).
 

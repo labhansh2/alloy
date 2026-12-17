@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"alloy/internal/provider/openai/siwc"
 	"alloy/internal/provider/presets"
 )
 
@@ -26,6 +27,8 @@ func authFields(auth Auth) []string {
 		return []string{"driver", "source", "apply", "setup"}
 	case "oauth":
 		return []string{"driver", "source", "issuer", "authorization_url", "token_url", "client_id", "redirect_url", "scopes", "resource"}
+	case siwc.DriverName:
+		return []string{"driver", "source"}
 	case "mcp_oauth":
 		return []string{"driver", "source", "issuer", "resource_metadata_url", "client_id", "redirect_url", "scopes", "introspection_url", "identity_fields"}
 	default:
@@ -35,7 +38,7 @@ func authFields(auth Auth) []string {
 
 func checkAuthFields(auth Auth, fields map[string]any, path string) error {
 	if auth.Driver == "openai" {
-		return invalid(path, "OpenAI browser login is disabled; select the api_key driver")
+		return invalid(path, "select api_key or openai_siwc for the OpenAI preset")
 	}
 
 	allowed := authFields(auth)

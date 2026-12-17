@@ -54,7 +54,7 @@ Inference still goes through Alloy using the server's OpenAI API key. MCP reques
 
 The runner uses a fresh temporary HOME, CODEX_HOME, and working directory, without ambient Codex auth/config. It disables shell tools and web search, uses a read-only filesystem sandbox, asks only to read General Notes, and removes its temporary session data on exit. This does not enforce read-only Notion access: the Alloy grant remains connection-wide, and Codex can see the registered Notion tools. Inference receives retrieved Notion content. The deadline is five minutes. The runner prints a completed-MCP-call count alongside the final answer.
 
-In earlier testing with the now-disabled browser login, a direct Responses request with `type: "mcp"` was rejected with HTTP 400, `Unsupported tool type: mcp`. [OpenAI's plan-OAuth limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) explicitly exclude hosted MCP/connectors while permitting Codex-managed local MCP tools. The Codex example therefore uses local MCP execution. The separate API-key example below exercises the direct hosted-MCP path instead; neither silently falls back to the other.
+In earlier testing with the former browser-login implementation, a direct Responses request with `type: "mcp"` was rejected with HTTP 400, `Unsupported tool type: mcp`. [OpenAI's plan-OAuth limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) explicitly exclude hosted MCP/connectors while permitting Codex-managed local MCP tools. The Codex example therefore uses local MCP execution. The separate API-key example below exercises the direct hosted-MCP path instead; neither silently falls back to the other.
 
 ### Run OpenAI API with hosted Notion MCP
 
@@ -93,7 +93,7 @@ The final client response identified **General Notes** as a database, listed a s
 
 ### Codex SDK validation: 2026-11-30
 
-This historical run used the now-disabled ChatGPT browser login. After server login in Rex, the Codex SDK runner completed using Alloy-provided inference and MCP settings, with a fresh temporary Codex home and no copied upstream credentials. A follow-up read-only run recorded **three completed native MCP calls**. No API key or hosted Responses MCP tool was used; Codex managed the local tool loop. The responses identified General Notes as a database; one listed discovered entries and another asked which entry to read, so these runs do not establish a complete enumeration. The prompts requested no changes, and the final responses reported none. No workspace content is included in the checked-in validation notes. This is not live validation of the current API-key-backed path.
+This historical run used the former ChatGPT browser-login implementation. After server login in Rex, the Codex SDK runner completed using Alloy-provided inference and MCP settings, with a fresh temporary Codex home and no copied upstream credentials. A follow-up read-only run recorded **three completed native MCP calls**. No API key or hosted Responses MCP tool was used; Codex managed the local tool loop. The responses identified General Notes as a database; one listed discovered entries and another asked which entry to read, so these runs do not establish a complete enumeration. The prompts requested no changes, and the final responses reported none. No workspace content is included in the checked-in validation notes. This is not live validation of the current API-key-backed path.
 
 ### API-key hosted MCP validation: 2026-11-30
 

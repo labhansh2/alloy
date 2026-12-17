@@ -47,18 +47,11 @@
     "openai-oauth": {
       "use": "alloy.openai",
       "auth": {
-        "driver": "oauth",
-        "issuer": "https://auth.openai.com",
-        "authorization_url": "https://auth.openai.com/oauth/authorize",
-        "token_url": "https://auth.openai.com/oauth/token",
-        "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
-        "redirect_url": "http://127.0.0.1:1455/auth/callback",
-        "scopes": [
-          "openid",
-          "profile",
-          "email",
-          "offline_access"
-        ]
+        "driver": "openai_siwc"
+      },
+      "verify": {
+        "method": "GET",
+        "path": "models"
       }
     }
   }

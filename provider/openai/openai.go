@@ -1,4 +1,4 @@
-// Package openai supplies API-key authentication and native SDK configuration
+// Package openai supplies authentication options and native SDK configuration
 // for the OpenAI API.
 package openai
 
@@ -16,7 +16,7 @@ type Option = provider.Option
 // WithAuth selects an explicit auth declaration; the default is a managed API key.
 func WithAuth(auth service.Auth) Option { return provider.WithAuth(auth) }
 
-// Provider registers the OpenAI API with server-owned API-key authentication.
+// Provider declares the OpenAI API with managed API-key auth by default.
 func Provider(options ...Option) provider.Config {
 	return provider.FromPreset(presets.OpenAI, options...)
 }

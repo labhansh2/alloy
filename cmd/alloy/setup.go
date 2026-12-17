@@ -18,6 +18,7 @@ import (
 	upstream "alloy/internal/http"
 	"alloy/internal/localstate"
 	"alloy/mcp"
+	"alloy/provider/openai"
 	"alloy/server"
 	"alloy/service"
 
@@ -429,7 +430,7 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		}
 	}
 
-	if !a.interactive() && (auth.Driver == "oauth" || auth.Driver == "mcp_oauth" || auth.Mode == "mcp_native") {
+	if !a.interactive() && (auth.Driver == "oauth" || auth.Driver == openai.SIWCDriver || auth.Driver == "mcp_oauth" || auth.Mode == "mcp_native") {
 		states, err := authStates(ctx, a.root, cfg)
 		if err != nil {
 			return err

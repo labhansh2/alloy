@@ -73,3 +73,28 @@ func TestAllProviderPresetsShareConfiguration(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthorOpenAISignInWithChatGPT(t *testing.T) {
+	root := testHome(t)
+	command(t, "create", "--clean", "--name", "work")
+	command(t, "work", "stop")
+
+	rejectAuthorCommand(t, "work", "providers", "add", "google", "--auth", "openai_siwc")
+	rejectAuthorCommand(t, "work", "providers", "add", "openai", "--auth", "openai_siwc", "--client-id", "custom")
+	authorCommand(t, "work", "providers", "add", "openai", "--auth", "openai_siwc", "--verify-path", "models")
+
+	cfg, err := readConfig(root, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := composeWithOptions(cfg, []server.Option{server.WithCredentialStore("provider/openai", &compositionStore{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := srv.AuthStatus(t.Context(), "provider/openai")
+	if err != nil || status.State != "setup_required" || status.Setup.Method != "openai_siwc" {
+		t.Fatal(status, err)
+	}
+}

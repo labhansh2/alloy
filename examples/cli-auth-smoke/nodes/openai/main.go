@@ -27,10 +27,6 @@ func run() error {
 
 	flag.Parse()
 
-	if *model == "" {
-		return errors.New("set OPENAI_MODEL or pass -model")
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
@@ -46,8 +42,32 @@ func run() error {
 
 	client := openai.Client(connection)
 
+	var catalog struct {
+		Models []struct {
+			Slug       string `json:"slug"`
+			Visibility string `json:"visibility"`
+		} `json:"models"`
+	}
+
+	if err := client.Get(ctx, "models", nil, &catalog); err != nil {
+		return fmt.Errorf("OpenAI model catalog failed: %w", err)
+	}
+
+	selected := ""
+
+	for _, entry := range catalog.Models {
+		if entry.Visibility == "list" && entry.Slug != "" && (*model == "" || entry.Slug == *model) {
+			selected = entry.Slug
+			break
+		}
+	}
+
+	if selected == "" {
+		return errors.New("no matching model in the ChatGPT plan catalog")
+	}
+
 	stream := client.Responses.NewStreaming(ctx, responses.ResponseNewParams{
-		Model: *model,
+		Model: selected,
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: responses.ResponseInputParam{
 			responses.ResponseInputItemParamOfMessage("Reply with a short greeting.", responses.EasyInputMessageRoleUser),
 		}},
@@ -56,6 +76,7 @@ func run() error {
 	defer stream.Close()
 
 	gotText := false
+	completed := false
 
 	for stream.Next() {
 		event := stream.Current()
@@ -64,10 +85,18 @@ func run() error {
 
 			gotText = true
 		}
+
+		if event.Type == "response.completed" {
+			completed = true
+		}
 	}
 
 	if err := stream.Err(); err != nil {
 		return fmt.Errorf("OpenAI request failed: %w", err)
+	}
+
+	if !completed {
+		return errors.New("OpenAI stream ended without response.completed")
 	}
 
 	if !gotText {

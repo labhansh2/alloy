@@ -469,6 +469,10 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		header = key.Header
 	} else if method == "oauth" {
 		header = "Authorization"
+	} else if bearer, ok := driver.(interface {
+		CurrentBearerCredential(context.Context) (string, error)
+	}); ok {
+		header, currentCredential = "Authorization", bearer.CurrentBearerCredential
 	}
 
 	return &authRuntime{driver: driver, binding: binding, store: rawStore, header: header, currentCredential: currentCredential}, id, nil
@@ -679,8 +683,9 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 	return errors.Join(failures...)
 }
 
-// LogoutAuth removes one managed profile's local record and reports all affected
-// resources. It is not upstream revocation and cannot recall in-flight authority.
+// LogoutAuth clears one managed profile's local authority and reports all affected
+// resources. A driver may retain registration metadata. This is not upstream
+// revocation and cannot recall in-flight authority.
 func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, error) {
 	s.mu.Lock()
 
@@ -714,7 +719,12 @@ func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, er
 
 	defer func() { s.mu.Lock(); s.loggingIn = false; s.mu.Unlock() }()
 
-	if err := credentials.Delete(ctx, runtime.store); err != nil {
+	remove := func(ctx context.Context) error { return credentials.Delete(ctx, runtime.store) }
+	if driver, ok := runtime.driver.(interface{ Logout(context.Context) error }); ok {
+		remove = driver.Logout
+	}
+
+	if err := remove(ctx); err != nil {
 		return nil, errors.New("could not remove managed credential record")
 	}
 

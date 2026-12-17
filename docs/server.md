@@ -119,7 +119,7 @@ Current resolved credentials retain the client's existing Alloy grants; they are
 
 ## Common service and setup lifecycle
 
-`alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. Executable/custom Go driver bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
+`alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. JSON may select built-in drivers such as the [OpenAI SIWC driver](sdk-reference/providers.md#openai); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
 
 1. **Acquisition:** API-key entry, supported browser/OAuth flows, or another supported way to obtain authority.
 2. **Source:** managed storage, an explicit environment reference, or a future external source/backend.

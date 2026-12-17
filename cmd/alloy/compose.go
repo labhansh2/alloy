@@ -43,7 +43,10 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 		return nil, errors.New("private server identity is required")
 	}
 
-	options = append([]server.Option{server.WithName(cfg.Account)}, options...)
+	options = append([]server.Option{
+		server.WithName(cfg.Account),
+		server.WithAuthDriver(openai.SIWCDriver, openai.NewSIWCDriver),
+	}, options...)
 	srv := server.New(options...)
 
 	for _, name := range sortedKeys(d.Auth) {
@@ -183,6 +186,8 @@ func declaredAuth(a serverdefinition.Auth) (service.Auth, error) {
 	case "oauth":
 		return service.OAuth{Source: source, Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL,
 			ClientID: a.ClientID, RedirectURL: a.RedirectURL, Scopes: a.Scopes, Resource: a.Resource}, nil
+	case openai.SIWCDriver:
+		return service.Custom{Driver: openai.SIWCDriver}, nil
 	case "mcp_oauth":
 		return mcp.Authorization{Issuer: a.Issuer, ResourceMetadataURL: a.ResourceMetadataURL, ClientID: a.ClientID,
 			RedirectURL: a.RedirectURL, Scopes: a.Scopes, IntrospectionURL: a.IntrospectionURL, IdentityFields: a.IdentityFields}, nil

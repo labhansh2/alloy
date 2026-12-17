@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -241,7 +242,16 @@ func (a *app) openSetupBrowser(ctx context.Context, link string) error {
 		return service.ErrSetupRequired
 	}
 
-	fmt.Fprintln(a.out, "Authorize on this machine: "+link)
+	authorization, err := url.Parse(link)
+	if err != nil {
+		return errors.New("invalid browser authorization URL")
+	}
+
+	if authorization.Query().Has("id_token_hint") {
+		fmt.Fprintln(a.out, "Continue authorization in your browser.")
+	} else {
+		fmt.Fprintln(a.out, "Authorize on this machine: "+link)
+	}
 
 	return upstream.OpenBrowser(ctx, link)
 }

@@ -15,6 +15,7 @@ import (
 
 	upstream "alloy/internal/http"
 	"alloy/internal/localstate"
+	"alloy/internal/provider/openai/siwc"
 	"alloy/internal/provider/presets"
 )
 
@@ -196,6 +197,10 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 		return invalid(path+".auth", "MCP OAuth requires an MCP resource")
 	}
 
+	if auth.Driver == siwc.DriverName && (r.Kind != "provider" || r.Adapter != presets.OpenAI || r.Endpoint != siwc.Endpoint) {
+		return invalid(path+".auth", "Sign in with ChatGPT requires the OpenAI preset")
+	}
+
 	if r.Kind == "mcp" && auth.Driver != "" && auth.Driver != "api_key" && auth.Driver != "mcp_oauth" {
 		return invalid(path+".auth", "unsupported MCP authentication driver")
 	}
@@ -245,7 +250,7 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 		credentialHeader = auth.Apply.Name
 	}
 
-	if auth.Driver == "oauth" {
+	if auth.Driver == "oauth" || auth.Driver == siwc.DriverName {
 		credentialHeader = "Authorization"
 	}
 
