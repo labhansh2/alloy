@@ -140,11 +140,7 @@ MCP retains its own authorization policy: discover/approve the protecting author
 
 ### CLI-owned setup
 
-`alloy teralith login` opens an interactive selector with unavailable resources preselected; `login all` covers configured resources. Resources resolve to profiles, compatible shared setup is deduplicated, valid credentials are reused, and partial results are reported. `login <resource> --replace` requests supported replacement; MCP replacement requires explicit logout/setup. Failure never silently switches accounts or methods. `auth/<name>` explicitly selects a named profile.
-
-For managed API keys, the setup URL guides the user to create a key and Alloy accepts protected input. Opening a URL does not create a key unless an explicitly supported mechanism exists. Environment-source profiles explain their required references rather than claim to save managed credentials.
-
-Login updates credentials/status, not the definition or grants. Normal requests never open browsers or prompt. A separately authorized local management channel coordinates running-daemon setup while the CLI owns browser interaction and protected input. Bounded ephemeral sessions keep consent URLs and secrets out of daemon logs and normal inspection. Routine login/logout does not restart unrelated capabilities. See [CLI setup](cli.md#resource-login-status-and-logout).
+For a running daemon, explicit setup uses separately authorized, five-minute local management sessions. The daemon owns credential changes and coordinated renewal; the CLI handles browser interaction and protected input. The management session keeps consent URLs and secrets out of daemon logs and ordinary inspection. Ordinary requests never open browsers or prompt. See the [CLI login, status, and logout workflow](cli.md#resource-login-status-and-logout).
 
 ### Alloy-owned renewal and availability
 
