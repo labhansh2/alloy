@@ -476,7 +476,7 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 		defer listener.Close()
 
 		callbackPath = dynamic.CallbackPath
-		redirect, _ = url.Parse("http://" + listener.Addr().String() + callbackPath)
+		redirect = &url.URL{Scheme: "http", Host: listener.Addr().String(), Path: callbackPath}
 
 		return p.authorize(ctx, saved, previous, auth, token, redirect, callbackPath, listener, open)
 	}

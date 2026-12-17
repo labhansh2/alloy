@@ -3,6 +3,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +46,7 @@ type OAuthDynamicClient struct {
 	// InitialClientID is used until the authorization server issues a client.
 	InitialClientID string
 	// AgentHintParam/AgentHint add a first-registration-only authorization hint.
+	// The parameter must be an extension name distinct from HostIDParam.
 	AgentHintParam string
 	AgentHint      string
 }
@@ -54,6 +56,7 @@ type OAuthIdentity struct {
 	// JWKSURL supplies the public signing keys for ID-token verification.
 	JWKSURL string
 	// HostIDParam carries the persisted host ID on authorization requests.
+	// It must be an extension parameter name.
 	HostIDParam string
 }
 
@@ -102,7 +105,8 @@ func validateOAuthPolicy(config OAuthProfileConfig) error {
 			return errors.New("dynamic OAuth requires a valid initial public client ID")
 		}
 
-		if dynamic.CallbackPath == "" || dynamic.CallbackPath[0] != '/' ||
+		_, err := url.ParseRequestURI(dynamic.CallbackPath)
+		if err != nil || !strings.HasPrefix(dynamic.CallbackPath, "/") ||
 			strings.ContainsAny(dynamic.CallbackPath, "?#") || !SafePath(dynamic.CallbackPath) {
 			return errors.New("dynamic OAuth requires a safe loopback callback path")
 		}
@@ -111,7 +115,7 @@ func validateOAuthPolicy(config OAuthProfileConfig) error {
 			return errors.New("dynamic OAuth agent hint requires both parameter and value")
 		}
 
-		if dynamic.AgentHintParam != "" && (ValidateToken(dynamic.AgentHintParam) != nil || ValidateToken(dynamic.AgentHint) != nil) {
+		if dynamic.AgentHintParam != "" && (!validOAuthPolicyParam(dynamic.AgentHintParam) || ValidateToken(dynamic.AgentHint) != nil) {
 			return errors.New("invalid dynamic OAuth agent hint")
 		}
 	}
@@ -130,8 +134,12 @@ func validateOAuthPolicy(config OAuthProfileConfig) error {
 			return errors.New("OIDC identity verification requires a JWKS URL on the approved issuer origin")
 		}
 
-		if identity.HostIDParam == "" || ValidateToken(identity.HostIDParam) != nil {
+		if !validOAuthPolicyParam(identity.HostIDParam) {
 			return errors.New("OIDC identity verification requires a valid host ID parameter")
+		}
+
+		if policy.Dynamic != nil && identity.HostIDParam == policy.Dynamic.AgentHintParam {
+			return errors.New("OAuth host ID and agent hint parameters must differ")
 		}
 	}
 
@@ -162,6 +170,21 @@ func validateOAuthPolicy(config OAuthProfileConfig) error {
 	}
 
 	return nil
+}
+
+// Policy options can add extension parameters, but cannot replace values
+// controlled by the authorization code flow or standard OAuth/OIDC parameters.
+func validOAuthPolicyParam(name string) bool {
+	switch name {
+	case "client_id", "redirect_uri", "response_type", "scope", "state",
+		"code_challenge", "code_challenge_method", "resource", "nonce", "id_token_hint",
+		"response_mode", "request", "request_uri", "prompt", "max_age", "login_hint",
+		"display", "ui_locales", "claims_locales", "acr_values", "claims",
+		"authorization_details", "dpop_jkt":
+		return false
+	}
+
+	return ValidateToken(name) == nil
 }
 
 // CloneOAuthPolicy copies mutable policy configuration.

@@ -38,9 +38,15 @@ func TestOAuthPolicyValidation(t *testing.T) {
 		{"static-and-dynamic", func(config *OAuthProfileConfig) { config.ClientID = "static" }},
 		{"invalid-initial-client", func(config *OAuthProfileConfig) { config.Policy.Dynamic.InitialClientID = "bad client" }},
 		{"unsafe-callback", func(config *OAuthProfileConfig) { config.Policy.Dynamic.CallbackPath = "/callback/../escape" }},
+		{"callback-control-character", func(config *OAuthProfileConfig) { config.Policy.Dynamic.CallbackPath = "/callback\n" }},
 		{"partial-agent-hint", func(config *OAuthProfileConfig) { config.Policy.Dynamic.AgentHint = "" }},
+		{"reserved-agent-hint-param", func(config *OAuthProfileConfig) { config.Policy.Dynamic.AgentHintParam = "state" }},
 		{"jwks-outside-issuer", func(config *OAuthProfileConfig) { config.Policy.Identity.JWKSURL = "https://keys.example.com/jwks" }},
 		{"invalid-host-param", func(config *OAuthProfileConfig) { config.Policy.Identity.HostIDParam = "host id" }},
+		{"reserved-host-param", func(config *OAuthProfileConfig) { config.Policy.Identity.HostIDParam = "code_challenge" }},
+		{"duplicate-policy-param", func(config *OAuthProfileConfig) {
+			config.Policy.Dynamic.AgentHintParam = config.Policy.Identity.HostIDParam
+		}},
 		{"unrequested-required-scope", func(config *OAuthProfileConfig) {
 			config.Policy.RequiredScopes = append(config.Policy.RequiredScopes, "another.scope")
 		}},
