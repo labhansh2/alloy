@@ -21,17 +21,25 @@
 - ai doesn't have to store what it learned about you in only text, vectors and graphs; written software and code can provide a more sophisticated way to store its learning about you and adaptation of your habits
 - we create a space for this learnings to grow and execute in distributes space with access to tools necessary to execute, store and communicate these learnings
 
-### status:
+### status and architectural policy
 
-- in reserch and protoyping phase. refer current plans in @docs/
-- `8ee5fce` the pivot - commit when we planned to go from a simple project to build a personal automation
+- Alloy is in the research and implementation phase. Refer to current plans, implementations and proposals in @docs. Documentation index is in @docs/README.md
+- Backward compatibility is not required unless explicitly specified. Breaking internal and public contracts is acceptable when justified by a clearer design.
+- Existing implementations, tests, and package boundaries are evidence of the current design, not immutable requirements.
+- Prefer evolving or consolidating existing abstractions over introducing competing ones. Establish one authoritative owner per responsibility.
+- Migrate affected consumers and remove superseded implementations within the same task. Do not introduce compatibility layers, fallback paths, or transitional wrappers without justification.
+- Preserve required functionality, security guarantees, and data integrity. Breaking compatibility does not authorize destructive data changes or weakened security.
+- Refactoring necessary for the requested change is in scope; unrelated refactoring is not. Propose significant redesigns outside the authorized scope before implementing them.
 
-### rules:
+### rules
 
-- use @alloy-formatting to make sure code is formatted after code change thread completion
-- keep documentation changes attached to the existing authoritative topic and its structure; do not add summaries or links to `README.md` files just because there is room. Update an index only when required to repair navigation or explicitly requested. Prefer editing/replacing/deleting redundant or stale material over appending scattered notes; create a new document only for a distinct topic and link it from the relevant existing document.
+- Use `@alloy-formatting` to format code after code-change thread completion.
+- Use the `architectural-evolution` skill before changes to abstractions, contracts, subsystem ownership, or cross-package behavior. Use `architectural-review` before completing such changes. Neither is necessary for isolated fixes that do not affect architecture.
+- Keep documentation changes attached to the existing authoritative topic and its structure; do not add summaries or links to `README.md` files just because there is room. Update an index only when required to repair navigation or explicitly requested. Prefer editing/replacing/deleting redundant or stale material over appending scattered notes; create a new document only for a distinct topic and link it from the relevant existing document.
 
-### codebase layout and ownership
+### current codebase layout and ownership
+
+Alloy is still taking shape. This map describes the current stage, not a rigid or final architecture. Package layout and responsibility boundaries are provisional and may change when a clearer design emerges. Do not preserve a boundary merely because it is listed here; update this guidance and the owning docs when the design changes. Structural flexibility does not weaken authorization or credential-safety requirements.
 
 - `server/`: capability registration, client grants, request authorization/routing, and shared authentication lifecycle coordination.
 - `node/`: client-side capability resolution, native connection settings, and event operations; nodes do not receive upstream credentials.
@@ -43,6 +51,23 @@
 - `internal/serverdefinition/`, `cmd/alloy/`: declarative validation/composition and CLI authoring, lifecycle management, and explicit interactive setup. Definitions contain configuration, not secrets or executable extensions.
 - `harness/`, `internal/events/`, `sdk/`: native harness-profile configuration, durable event coordination/storage, and cross-language SDKs/protocol fixtures, respectively.
 - `docs/`: architectural intent and implemented contracts. Start with [architecture](docs/architecture.md), [server behavior](docs/server.md), and the [SDK reference](docs/sdk-reference/README.md); distinguish proposals from implemented behavior.
+
+### architectural evolution
+
+This project is under active development. Existing implementations are not immutable architectural contracts.
+
+- Do not assume backward compatibility is required unless explicitly specified.
+- Before introducing a new abstraction, inspect existing abstractions that serve similar responsibilities.
+- Prefer evolving, consolidating, or replacing existing implementations over introducing parallel implementations.
+- When a new design supersedes an existing design, migrate its consumers and remove the superseded implementation within the same task.
+- Do not introduce compatibility layers, deprecated interfaces, fallback implementations, or transitional wrappers without explicit justification.
+- Treat overlapping abstractions, duplicated responsibilities, and multiple sources of truth as architectural defects.
+- Prefer breaking internal contracts over accumulating unnecessary architectural complexity.
+- Preserve required functionality, security guarantees, and data integrity, not necessarily existing implementation patterns.
+- If a change requires a significant architectural redesign, propose it before implementation.
+- Do not perform unrelated refactoring.
+
+A feature is not complete merely because it works. It must integrate coherently into the overall architecture.
 
 ### integration boundaries
 
