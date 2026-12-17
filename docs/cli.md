@@ -32,7 +32,7 @@ alloy create --clean --name personal
 alloy install --server personal
 ```
 
-The checkout installer also accepts `--server <existing-server>`. `alloy install --json` returns one `installation.result` document with service/supervisor/liveness states, configured providers/profiles, and `next_steps`; it emits no progress chatter or prompts. Failed service-manager preflight does not initialize a server. Later activation failures return a nonzero exit and preserve configuration for inspection/retry rather than claim successful startup.
+Use `./scripts/install.sh --fresh` to rebuild the binary and replace a stale or edited per-user startup service for the current Alloy home. The equivalent startup-only command is `alloy install --fresh`. This keeps existing server definitions, credentials, data, and explicit stop state. The checkout installer also accepts `--server <existing-server>`. `alloy install --json` returns one `installation.result` document with service/supervisor/liveness states, configured providers/profiles, and `next_steps`; it emits no progress chatter or prompts. Failed service-manager preflight does not initialize a server. Later activation failures return a nonzero exit and preserve configuration for inspection/retry rather than claim successful startup.
 
 macOS uses a per-user `~/Library/LaunchAgents/dev.alloy.server.<root-hash>.plist`; Linux uses `alloy-<root-hash>.service` beneath `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user`. Registration is scoped to `ALLOY_HOME`, with one supervised default per root. Service files contain executable/home/state paths, not upstream secrets or arbitrary inherited environment variables. Explicit environment-source credentials must be provisioned to the service environment separately; a shell's exported variables are not automatically available there.
 
@@ -40,7 +40,7 @@ These services start at user sign-in and recover both the supervisor and daemon 
 
 `alloy service status` distinguishes service registration/activity, supervisor readiness, daemon liveness, and explicit stop intention. macOS supervisor logs are in `<ALLOY_HOME>/supervisor.log`; Linux supervisor logs use the displayed `journalctl --user -u ...` command. Each server also retains its own `server.log`. Native launchd install/recovery/removal has been smoke-tested on macOS; Linux service rendering/commands are unit-tested, not live-systemd verified on this checkout's host.
 
-`alloy service remove` stops the installed default and removes startup registration, but retains the binary, definitions, credentials, and other servers. Remove the service before deleting its server or clearing `ALLOY_HOME`; merely deleting files is not service uninstallation. Edited/unrecognized service files are preserved and reported rather than overwritten or deleted automatically.
+`alloy service remove` stops the installed default and removes startup registration, but retains the binary, definitions, credentials, and other servers. Remove the service before deleting its server or clearing `ALLOY_HOME`; merely deleting files is not service uninstallation. Edited or unrecognized service files are preserved and reported by default; `install --fresh` explicitly permits replacing the startup file for the current Alloy home.
 
 ### Overview and inspection
 

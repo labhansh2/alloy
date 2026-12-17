@@ -58,7 +58,7 @@ func wantsHelp(args []string) bool {
 
 func commandHelp(args []string, explicit bool) string {
 	if len(args) > 0 && !explicit && (args[0] == "install" || args[0] == "service") {
-		return "Alloy installation\n\n  alloy install [--server <existing-server>] [--json]\n  alloy service status [--json]\n  alloy service remove [--json]\n\nCreates a default server on a fresh setup, without login, and registers\na per-user launchd (macOS) or systemd (Linux) startup supervisor.\nExplicit stops are remembered. Reinstall does not overwrite definitions.\nService removal stops the server but keeps configuration/credentials/binary.\n"
+		return "Alloy installation\n\n  alloy install [--fresh] [--server <existing-server>] [--json]\n  alloy service status [--json]\n  alloy service remove [--json]\n\nCreates a default server on a fresh setup, without login, and registers\na per-user launchd (macOS) or systemd (Linux) startup supervisor.\n--fresh replaces an unrecognized or edited startup file for this Alloy home.\nExplicit stops are remembered. Reinstall does not overwrite definitions.\nService removal stops the server but keeps configuration/credentials/binary.\n"
 	}
 
 	if len(args) > 0 && args[0] == "create" && !explicit {

@@ -27,7 +27,7 @@ Overview
   alloy <server> [--details]          focus or inspect a server
 
 Servers
-  alloy install [--server name]      initialize and enable persistent startup
+  alloy install [--fresh] [--server name]  initialize and enable persistent startup
   alloy service status|remove        inspect/remove startup service; retain data
   alloy create [path] [--name n] [--clean]
                                       provider/profile defaults; --clean: empty
@@ -138,7 +138,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	if !explicitServer && len(args) > 0 && args[0] == "install" {
-		selected, err := parseInstallArgs(args[1:])
+		options, err := parseInstallArgs(args[1:])
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 			return err
 		}
 
-		return a.install(ctx, selected)
+		return a.install(ctx, options)
 	}
 
 	if !explicitServer && len(args) > 0 && args[0] == "service" {
