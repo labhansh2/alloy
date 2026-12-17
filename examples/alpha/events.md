@@ -43,7 +43,7 @@ Codex starts a conversation about **General Notes** in Notion. OpenCode replies,
 
 The prompts ask the harnesses to read General Notes only and never modify Notion. The MCP grant is connection-wide; those prompts do not enforce read-only access. Replies can contain details from General Notes, and the server records the replies.
 
-1. Complete the normal [server authentication setup](README.md#authenticate-the-server). In the server's `.env`, set two distinct Alloy tokens: `ALLOY_CODEX_RELAY_TOKEN` and `ALLOY_OPENCODE_RELAY_TOKEN`. Put the corresponding token in each relay node's `.env` as `ALLOY_CLIENT_TOKEN`. A separate `OPENAI_API_KEY` is unnecessary when the server has a saved ChatGPT login.
+1. Complete the normal [server authentication setup](README.md#authenticate-the-server). In the server's `.env`, set two distinct Alloy tokens: `ALLOY_CODEX_RELAY_TOKEN` and `ALLOY_OPENCODE_RELAY_TOKEN`. Put the corresponding token in each relay node's `.env` as `ALLOY_CLIENT_TOKEN`. A separate `OPENAI_API_KEY` is unnecessary when the server has a managed OpenAI API key.
 2. Install OpenCode V2 and the [Codex runner dependency](inference.md#run-codex-with-notion-mcp). From the repository root run `pnpm install --frozen-lockfile` and `pnpm sdk:build` to compile the local TypeScript SDK. Start the normal alpha server with `go run .` from `examples/alpha/server`.
 3. In separate terminals starting at the repository root, start OpenCode first and wait for it to say it is listening. Then start Codex with `-start` to seed one conversation:
 

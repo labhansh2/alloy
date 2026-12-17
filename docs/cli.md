@@ -85,17 +85,16 @@ Server creation suggests names from the curated alloy list. **Tab: next name · 
 
 `create [path]` selects a parent directory, not a server name. Explicit locations create `<path>/<name>/` directly, without another `.alloy` layer. Existing parent contents and permissions are unchanged. Each server directory includes `.gitignore` ignoring everything except `server.json` and `.gitignore`; secrets, stable identity, node registrations, databases, logs, and snapshots stay private. With no path, state lives under `~/.alloy/<name>`; `ALLOY_HOME` overrides the root. A private `locations.json` records custom locations so names work from anywhere. Names are unique across registered locations. This is local configuration, not network discovery.
 
-Interactive and noninteractive creation use the same defaults, without a ChatGPT opt-in prompt:
+Interactive and noninteractive creation use the same defaults:
 
-- `openai`: managed ChatGPT browser OAuth, using `alloy.openai`.
-- `openai-key`: an independent managed OpenAI API-key connection.
+- `openai`: a managed OpenAI API-key connection, using `alloy.openai`.
 - `gemini`: the Google provider adapter with a managed API key.
 - `anthropic`: the Anthropic provider adapter with a managed API key.
 - `codex` and `opencode` harness profiles, both referencing `openai`. Codex leaves native model defaults intact; OpenCode starts with `gpt-6-luna` and `openai-responses`. Change these with `harness-profiles update` for your account/model needs.
 
 These are configuration only: no credentials are imported, no environment fallback is enabled, no login is initiated, and no harness is installed or launched. Overview/list output and the live dashboard show a login hint while configured connections need setup; JSON overview responses carry it in `warnings`. Run `alloy login` to choose which connections to configure, or `alloy login <resource>` for one. Multiple servers require `--server <name>` in automation. Startup does not require configuring every default.
 
-`alloy create --clean` creates and starts an empty server instead. Defaults are authored once at creation, never injected on restart or added retroactively to existing servers. Use the authoring commands below to add, change, or remove capabilities over time. For example, `alloy harness-profiles update opencode --provider openai-key --model <id>` explicitly selects API-key access for that profile; browser and key logins never substitute for one another.
+`alloy create --clean` creates and starts an empty server instead. Defaults are authored once at creation, never injected on restart or added retroactively to existing servers. Use the authoring commands below to add, change, or remove capabilities over time.
 
 Old pre-release private catalog configurations are unsupported and rejected with recreate guidance. There is no automatic migration, legacy loader, or silent credential import. Preserve any old files you need before recreating a server.
 
@@ -107,11 +106,12 @@ Canceling the naming prompt creates no new project/server directories or locks. 
 alloy catalog                        # supported integrations, not configured ones
 alloy providers add openai --name work
 alloy providers add google --name work-gemini
+alloy providers add openrouter --name router
+alloy providers add private-model --endpoint https://inference.example.com/v1 --auth api_key --header Authorization
 alloy http add github --endpoint https://api.github.com --auth api_key --header Authorization
 alloy mcps add notion --endpoint https://mcp.notion.com/mcp
 alloy harness-profiles add research --harness codex --provider work --mcp notion
 alloy providers update work --auth api_key --env OPENAI_WORK_API_KEY
-alloy providers update work --auth browser
 alloy http update github --timeout 30s --max-request-bytes 1048576
 alloy harness-profiles update research --clear-mcp
 alloy mcps remove notion
@@ -119,9 +119,17 @@ alloy mcps remove notion
 
 These global commands select the sole configured server. With several servers, use `--server <name>` or select interactively; JSON/noninteractive mode requires the flag. `alloy <server> <group> ...` is equivalent. With no server, authoring reports creation instructions instead of implicitly creating one.
 
-Groups `resources`, `providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` support `add`, `update`, and `remove`. `resources add personal --use alloy.openai` is the generic preset form; `providers add openai|google|anthropic --name <alias>` supplies provider defaults. OpenAI defaults to managed ChatGPT browser OAuth; API keys require explicit selection. MCP endpoint-only additions use native negotiation, not anonymous fallback. HTTP requires explicit auth or `--auth none`.
+Groups `resources`, `providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` support `add`, `update`, and `remove`. Use `providers add <preset> --name <alias>` or `resources add <alias> --use alloy.<preset>` for the [gateway presets](sdk-reference/providers.md#custom-upstreams-and-gateway-presets). Built-in providers use managed API keys by default. Run `alloy login all` when you're ready to set up configured resources.
 
-Updates retain omitted settings; selecting `--auth` replaces the whole authentication variant. `--scope` and `--mcp` are repeatable replacement lists; `--clear-scopes` and `--clear-mcp` clear them. `--env` names an explicit environment variable, never its secret value. Secret values, arbitrary headers, raw JSON, and executable commands are not accepted as authoring flags. See `alloy <group> --help` for typed OAuth and native harness options. Switching harness type replaces its native options; changing options within the same type retains omitted settings.
+OpenAI browser login is disabled. If an existing `server.json` explicitly sets `"driver": "openai"`, change that declaration to `{"driver":"api_key"}` or select an existing API-key profile. An unchanged `"use": "alloy.openai"` now selects a managed API key. Old credential records are not deleted.
+
+For a custom native provider, give `providers add` an alias, `--endpoint`, and explicit `--auth` or `--auth-profile`. Use `--auth none` only if that upstream requires no credential. Custom providers and HTTP services use the same auth and limit flags but have independent grants. An endpoint-only MCP addition uses native negotiation.
+
+Updates retain omitted settings; selecting `--auth` replaces the whole authentication variant. `--scope` and `--mcp` are repeatable replacement lists; `--clear-scopes` and `--clear-mcp` clear them. `--env` names an explicit environment variable, never its secret value. Secret values, raw JSON, and executable commands are not accepted as authoring flags. See `alloy <group> --help` for typed OAuth and native harness options. Switching harness type replaces its native options; changing options within the same type retains omitted settings.
+
+HTTP/provider resources accept repeatable `--set-header NAME=VALUE`, `--strip-header NAME`, and `--strip-query NAME`. Supplying a collection replaces that collection; omission retains it. Clear with `--clear-set-headers`, `--clear-strip-headers`, or `--clear-strip-query` instead of a replacement. Static values must be nonsecret; credential, cookie, transport, forwarding, and selected auth headers cannot be set. Required preset sanitization is always retained. JSON uses `request.set_headers`, `request.strip_headers`, and `request.strip_query`.
+
+Optional `--verify-path models --verify-method GET` configures a safe relative GET/HEAD check under the endpoint (GET is the default). Omitted verification fields retain their settings; `--clear-verify` removes the check. JSON uses `verify: {"method":"GET","path":"models"}`. MCP retains its separate protocol policy and does not accept these HTTP policy/verification fields.
 
 For deliberate shared setup, add `alloy auth-profiles add work-key --auth api_key`, then reference it with `--auth-profile work-key` when adding/updating compatible resources. Inline auth remains the default. Sharing setup does not grant access or make different audiences compatible.
 
@@ -248,22 +256,25 @@ alloy electrum login                 # interactive configured-resource selector
 alloy electrum login openai
 alloy electrum login github --replace
 alloy electrum login all
+alloy electrum verify openai          # explicit network action, only if configured
 alloy electrum logout notion
 ```
 
 `providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups configured categories and supported integrations; `resources inspect <name>` selects a connection across kinds. Server-level `--details` expands resource names/auth states, not every profile's options. Harness inspection shows native options/dependencies and aggregated local dependency auth state without launching a harness. Connection inspection shows declared endpoints, methods, and limits, not a live probe or tool inventory. Ordinary inspection reads local auth availability without renewal, discovery, or upstream calls; pending running definitions report `pending_apply`, and unbound auth profiles report `unbound`.
 
-Definitions support built-in OpenAI/Google/Anthropic provider adapters, fixed native HTTP APIs, and Streamable HTTP MCP connections. Inline auth is the default; named profiles share compatible setup explicitly. OpenAI's preset selects ChatGPT browser OAuth; selecting API keys is an explicit auth override. Profiles have distinct configuration-bound credential namespaces and no implicit environment fallback. Persistence is encrypted with OS-keyring protection, never plaintext. Generic supported API-key/OAuth connections need no vendor-specific callback.
+Definitions support built-in provider adapters and gateway presets, custom providers, fixed native HTTP APIs, and Streamable HTTP MCP connections. Inline auth is the default; named profiles share compatible setup explicitly. Profiles have distinct configuration-bound credential namespaces and no implicit environment fallback. Persistence is encrypted with OS-keyring protection, never plaintext. Generic supported API-key/OAuth connections need no vendor-specific callback.
 
 `services` reads local auth status without renewal/discovery: `ready`, `renewal_required`, `setup_required`, `unavailable`, `not_required`, or `unknown` (MCP-native before negotiation). This does not prove entitlement, connectivity, or inference/tool readiness. Missing credentials do not prevent unrelated capabilities from starting. Apply pending definitions before inspecting/changing their authentication against a running daemon.
 
-`login` opens an interactive configured-resource selector with missing/unknown entries preselected. `login all` attempts **all configured resources**, sequentially, deduplicating compatible shared profiles and reporting failures for every affected selection. `login auth/<profile>` explicitly selects a named profile. Valid credentials are reused; replacement is explicit and supported for API keys/OpenAI, while MCP replacement requires logout/setup. Login never adds resources or changes methods/grants. Cancellation reports remaining selections as canceled; partial failures return one result document and nonzero exit status. An empty configured set succeeds without a browser.
+`login` opens an interactive configured-resource selector with missing/unknown entries preselected. `login all` attempts **all configured resources**, sequentially, deduplicating compatible shared profiles and reporting failures for every affected selection. `login auth/<profile>` explicitly selects a named profile. Valid credentials are reused; replacement is explicit and supported for API keys and generic OAuth, while MCP replacement requires logout/setup. Login never adds resources or changes methods/grants. Cancellation reports remaining selections as canceled; partial failures return one result document and nonzero exit status. An empty configured set succeeds without a browser.
 
 Failed outcomes include a safe `code` and message. MCP discovery can report `issuer_approval_required` or `client_registration_required` without exposing unapproved endpoint URLs; supply explicit approved issuer/public-client settings in the definition and apply them before retrying. An unbound named profile cannot be set up until a resource references it.
 
 For single-resource noninteractive API-key setup use `ALLOY_LOGIN_TOKEN_FILE` pointing to a private `0600` file. Batch login deliberately does not reuse that file across services: use independent `ALLOY_LOGIN_TOKEN_FILE_<RESOURCE>` files; uppercase names and replace `-`, `.`, and `/` with `_`. Environment-source declarations use only their explicit references, without pretending a managed record was saved. JSON/noninteractive mode never opens browsers or prompts; missing browser setup reports an actionable requirement. Never pass secret values as arguments or include them in definitions.
 
 Running-daemon setup uses separately authorized, five-minute local management sessions: the CLI handles protected input/browser actions, while the daemon owns credential mutation and coordinated renewal. URLs/secrets are ephemeral, not daemon log or inspection fields. Cancellation releases the session; unreachable-but-locked daemons are not replaced by competing offline setup. Routine login/logout does not restart the daemon or rewrite definitions. Logout removes a managed profile record and reports affected resources; it is not upstream revocation and cannot undo admitted work. Environment/no-auth declarations have no managed record to delete. Offline setup stays offline and does not start the daemon.
+
+When configured, explicit setup verifies the safe operation before claiming remote success. Candidate managed keys must pass before replacing saved authority; a failure preserves the active credential and its evidence. `verify <resource>` rechecks one HTTP/provider operation without consent, definition edits, or daemon restart. A running daemon handles it through protected, revision-checked management; otherwise the CLI composes the same registration without starting a daemon. Results distinguish 401 rejection, 403 insufficient access, transient/unavailable failures, and successful operation evidence. Services/inspection only show cached timestamps and scope; they never probe. Evidence is process-local (an offline one-shot check is not retained by a daemon), credential-bound, and never proves all permissions or billing. See [verification limits](sdk-reference/service.md#request-policy-and-verification).
 
 ### JSON and automation
 

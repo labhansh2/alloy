@@ -16,7 +16,7 @@ if err := srv.EnableTunnel(ngrok.Open); err != nil {
 return srv.Run(ctx)
 ```
 
-For a custom executable location or startup deadline, use `(ngrok.Config{Executable: path, StartupTimeout: duration}).Open`. Zero values select `ngrok` and 30 seconds. Configuration is side-effect free; the process starts only during `Run`, after credential preflight. A tunnel requires at least one registered MCP connection. Explicit login never starts a tunnel.
+For a custom executable location or startup deadline, use `(ngrok.Config{Executable: path, StartupTimeout: duration}).Open`. Zero values select `ngrok` and 30 seconds. Configuration is side-effect free; the process starts only during `Run`. A tunnel requires at least one registered MCP connection. Explicit login never starts a tunnel.
 
 The alpha server supports:
 

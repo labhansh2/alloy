@@ -114,23 +114,19 @@ cd examples/alpha/server
 go run . -login
 ```
 
-`-login` runs Notion setup and OpenAI setup sequentially and exits. Failures are collected so one failed setup does not hide another connection's requirements; cancellation stops the sequence. The fixed method is `browser`. Notion verifies saved OAuth credentials with its token-status endpoint and reuses them if active, otherwise opens its workspace consent flow. Rerunning `-login` can therefore recover a revoked token before its local expiry. OpenAI retains its explicit browser-login behavior for eligible ChatGPT-plan access. Authorization links are also printed if automatic browser opening fails. Use the browser on the server machine: these are local loopback callbacks, not remote-browser pairing.
-
-Both integrations store managed credentials outside the repository. Notion uses the public encrypted credential store with the explicit namespace `alpha / mcp.oauth.notion / default`; tokens, refresh rotation, and client registration stay server-side. If you previously used the Notion-specific implementation, rerun `-login` once; the old record remains untouched in its old namespace. Normal startup never opens a browser: it checks both integrations and reports outstanding requirements. An unavailable OS keyring fails closed, without a plaintext fallback.
+`-login` sets up OpenAI's managed API key with hidden input and Notion with browser consent. Set `OPENAI_API_KEY` in the server environment to use that source instead. Notion reuses a saved credential if its token-status check succeeds. Use the browser on the server machine for Notion's loopback callback. Managed credentials are encrypted outside this repository.
 
 ### Notion hosted MCP
 
 The endpoint is **`https://mcp.notion.com/mcp`**. Notion hosts it; Alloy does not launch or host a Notion MCP process. Browser OAuth uses PKCE and retains the registration for future refresh/reconnection. Reauthorization reuses its saved loopback callback port; if the port is busy, free it and retry. Notion workspace permissions and administrator policies still apply. The server registers Notion through [generic MCP OAuth](../../mcp/README.md#register-an-oauth-protected-mcp-endpoint), with Notion-specific settings in the example.
 
-As an alternative, eligible Business/Enterprise workspace owners can create a **dedicated Notion MCP token** and set server-only `NOTION_MCP_TOKEN`. This takes precedence over managed OAuth and avoids Notion browser login. `-login` reports that it is configured; only syntax, not remote token validity, is checked at setup. **A normal Notion integration/API token is not a token for the hosted MCP server.** See [Notion's setup and plan requirements](https://developers.notion.com/guides/mcp/get-started-with-mcp).
+The example selects managed MCP OAuth explicitly, with no environment-token fallback. To use an eligible workspace's dedicated Notion MCP token instead, change the declaration to an explicit environment-backed `service.APIKey`; **a normal Notion integration/API token is not a token for the hosted MCP server**. See [Notion's setup and plan requirements](https://developers.notion.com/guides/mcp/get-started-with-mcp).
 
 The node explicitly uses the native MCP SDK with protocol `2026-07-28`, lists the tool catalog (including subsequent pages), and closes its client session. A failed Notion connection stops the example before model inference; it is not silently skipped. No Notion tools are invoked by this example.
 
 ### OpenAI
 
-To explicitly save an OpenAI API key instead, change the login call's method to `token`; input is hidden. Configure Notion first or provide its dedicated MCP token, since Notion cannot obtain a workspace credential through OpenAI's key-entry flow.
-
-The server also registers a separate `openai-api` provider whenever `OPENAI_API_KEY` is set. This provider explicitly uses that key, even when a ChatGPT login is saved for `openai`, so the Codex example can retain plan-backed inference while the API example uses separately billed API access. On the existing `openai` provider, saved-login precedence is unchanged and the key remains a fallback only when no managed login exists. Never put an upstream secret in source. See [OpenAI setup](../../docs/server.md#openai-login-and-the-minimal-example) for eligibility, storage, and request constraints.
+OpenAI accepts a managed API key or an explicit `OPENAI_API_KEY` in the server environment. If that variable is set, the server also registers the separate `openai-api` alias used by the hosted MCP example. Both aliases use API-key authentication.
 
 ## Run
 

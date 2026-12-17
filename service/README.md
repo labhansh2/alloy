@@ -93,7 +93,7 @@ err = srv.AddProvider("openai", openai.Provider(
     openai.WithAuth(service.APIKey{Source: service.Managed()}),
 ))
 
-err = srv.AddProvider("internal-inference", provider.FromHTTP(service.HTTP{
+err = srv.AddProvider("internal-inference", custom.Provider(service.HTTP{
     BaseURL: "https://inference.example.com/v1",
     Auth: service.APIKey{
         Header: "Authorization",
@@ -103,15 +103,15 @@ err = srv.AddProvider("internal-inference", provider.FromHTTP(service.HTTP{
 
 err = srv.AddMCP("notion", mcp.Config{
     URL: "https://mcp.notion.com/mcp",
-    Authentication: mcp.Authorization{},
+    Auth: mcp.Authorization{},
 })
 ```
 
-Imports are `alloy/provider/openai`, `alloy/provider`, and `alloy/mcp`. Anthropic and Google also offer `WithAuth`; adapters supply supported API-key header/setup defaults and reject unsupported methods/applications. Google's query-key/billing sanitization remains intact. `openai.WithAccount` selects a separate credential slot; an API-key slot is not verified account identity. Generic `provider.FromHTTP` supports the same declarations as HTTP without becoming a model router.
+Imports are `alloy/provider/openai`, `alloy/provider/custom`, and `alloy/mcp`. Anthropic and Google also offer `WithAuth`; adapters supply API-key header/setup defaults without excluding explicitly configured standard OAuth. Google's query-key/billing sanitization remains intact. Custom providers accept the same HTTP declaration, policy, verification, and limits without becoming a model router.
 
-MCP accepts common auth through `Authentication`; MCP OAuth uses `mcp.Authorization`, **not** generic `service.OAuth`. `mcp.NativeAuthorization{}` enables protocol-native negotiation without treating missing credentials as anonymous fallback. Resource discovery, issuer approval, registration, and sessions remain MCP-owned. See [MCP declaration limits](../docs/sdk-reference/mcp.md#declarative-mcp-authorization), including explicit logout/setup for replacement and caller-owned browser callbacks.
+MCP accepts common auth through `Auth`; MCP OAuth uses `mcp.Authorization`, **not** generic `service.OAuth`. `mcp.NativeAuthorization{}` enables protocol-native negotiation without treating missing credentials as anonymous fallback. Resource discovery, issuer approval, registration, and sessions remain MCP-owned. See [MCP declaration limits](../docs/sdk-reference/mcp.md#declarative-mcp-authorization), including explicit logout/setup for replacement and caller-owned browser callbacks.
 
-Existing callback configurations, zero-option vendor constructors, and old credential formats remain supported. Those legacy registrations retain strict startup preflight and their documented environment/account behavior. New declarations must not mix `Authentication` with legacy `Auth`, `CheckAuth`, or `Login` callbacks. `LoginAuth` operates on declarations only; legacy `Login` still handles legacy callbacks, and with no method override first sets up declarations. `CheckAuth` inspects declarations without renewal but retains legacy check behavior. Prefer the explicit declarative APIs in new embedding code.
+Vendor `Provider()` constructors default to shared managed API-key declarations, with explicit environment selection through `WithAuth`. Callback registrations and standalone vendor setup APIs are removed; existing credential files are not imported or deleted. Use `LoginAuth`, `AuthStatus`, and `LogoutAuth` consistently. HTTP/provider declarations optionally support bounded nonsecret request policy and safe upstream verification; see the [reference](../docs/sdk-reference/service.md#request-policy-and-verification). Inspection never probes.
 
 ## Generic OAuth without custom code
 

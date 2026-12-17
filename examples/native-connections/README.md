@@ -21,7 +21,7 @@ ALLOY_SERVER_NAME=native-connections OPENAI_MODEL=your-model-id go run ./example
 
 Run these from the repository root, outside any example `.env`. When `ALLOY_SERVER_NAME` is set, it explicitly selects the private CLI binding instead of URL/token values loaded from `.env`. Start the local MCP example separately if using the `local` connection; it is not required by these three nodes. `login all` reports per-resource failures and does not restart the daemon; set up only the resources you need if others are unavailable.
 
-`providers add openai` selects managed ChatGPT browser authorization, not API-key fallback. URL-only Notion selects MCP-native negotiation; issuer/client requirements discovered during explicit setup must still be approved/configured. Google, GitHub, and AgentMail use independent managed keys. Definitions never contain those values. The advanced [server.json](server.json) fixture also includes the optional local MCP connection; validate and import it with `definition validate`, `configure`, and `apply` if you prefer whole-file authoring. JSON is the backing format, not required setup work.
+`providers add openai` selects a managed OpenAI API key. URL-only Notion selects MCP-native negotiation; issuer/client requirements discovered during explicit setup must still be approved/configured. Google, GitHub, and AgentMail use independent managed keys. Definitions never contain those values. The advanced [server.json](server.json) fixture also includes the optional local MCP connection; validate and import it with `definition validate`, `configure`, and `apply` if you prefer whole-file authoring. JSON is the backing format, not required setup work.
 
 The CLI example deliberately uses **same-user access**: all programs under that OS user have the configured capabilities. It does not reproduce the Go example's three scoped tokens or imply per-project isolation. Keep the Go-embedded variant below to demonstrate independent client grants. The `research` profile composes capabilities only; declaring/resolving it does not launch Codex.
 
@@ -52,7 +52,7 @@ go run ./examples/native-connections/server -login mcp/notion
 go run ./examples/native-connections/server -login provider/openai provider/google
 ```
 
-OpenAI uses the existing ChatGPT browser OAuth flow, isolated to the OpenAI smoke-test node; that node makes no MCP calls. Gemini uses a managed API key entered as hidden input. AgentMail uses `https://mcp.agentmail.to/mcp` with its documented **`x-api-key`** header, not REST bearer authentication or query-string secrets. Notion uses OAuth consent. Alloy persists credentials through its default encrypted/keyring-backed store under the `native-connections` namespace. `-login` without names sets up everything; the local MCP needs no upstream login.
+OpenAI and Gemini use independent managed API keys entered as hidden input. Only the smoke-test node has the OpenAI grant. AgentMail uses `https://mcp.agentmail.to/mcp` with its documented **`x-api-key`** header, not REST bearer authentication or query-string secrets. Notion uses OAuth consent. Alloy persists credentials through its default encrypted/keyring-backed store under the `native-connections` namespace. `-login` without names sets up everything; the local MCP needs no upstream login.
 
 AgentMail is now `mcp/agentmail`, not `http/agentmail`. If you used the earlier HTTP example, run the new MCP login; existing HTTP credential records are not migrated or deleted.
 
@@ -79,7 +79,7 @@ Run them independently or concurrently. The OpenAI smoke test makes one API call
 go run ./examples/native-connections/nodes/inbox-review -summarize
 ```
 
-Set `OPENAI_MODEL` to a model available to your ChatGPT plan (default: `gpt-6-luna`) and `GEMINI_MODEL` to a model your Google account supports. The OpenAI smoke test sends only its prompt (default: a short greeting) and uses ChatGPT plan limits; Gemini inference may incur charges. Inbox review and daily brief do not send message bodies, read file contents, send email, or modify Notion. AgentMail uses the documented read-only `list_inboxes` tool with `limit: 5`; Notion uses `notion-get-self`.
+Set `OPENAI_MODEL` to a model available to your OpenAI API key (default: `gpt-6-luna`) and `GEMINI_MODEL` to a model your Google account supports. The OpenAI smoke test sends only its prompt (default: a short greeting) and uses the OpenAI API; inference may incur charges. Inbox review and daily brief do not send message bodies, read file contents, send email, or modify Notion. AgentMail uses the documented read-only `list_inboxes` tool with `limit: 5`; Notion uses `notion-get-self`.
 
 ## Tests and scope
 
