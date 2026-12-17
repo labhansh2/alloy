@@ -88,7 +88,7 @@ func TestVerificationOperationValidation(t *testing.T) {
 	}
 }
 
-func TestProbeBoundsAndRedirects(t *testing.T) {
+func TestProbeStatusAndRedirects(t *testing.T) {
 	var redirected atomic.Int32
 
 	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1) }))
@@ -99,7 +99,7 @@ func TestProbeBoundsAndRedirects(t *testing.T) {
 		case "/redirect":
 			http.Redirect(w, r, outside.URL, http.StatusFound)
 		case "/large":
-			_, _ = w.Write([]byte(strings.Repeat("x", (64<<10)+1)))
+			_, _ = w.Write([]byte(strings.Repeat("x", 1<<20)))
 		}
 	}))
 	defer upstream.Close()
@@ -109,8 +109,8 @@ func TestProbeBoundsAndRedirects(t *testing.T) {
 		t.Fatal("probe followed redirect", status, err)
 	}
 
-	if _, err := auth.Probe(t.Context(), upstream.URL, auth.Verification{Method: "GET", Path: "large"}, auth.RequestPolicy{}, authenticate); err == nil {
-		t.Fatal("probe accepted oversized response")
+	if status, err := auth.Probe(t.Context(), upstream.URL, auth.Verification{Method: "GET", Path: "large"}, auth.RequestPolicy{}, authenticate); err != nil || status != http.StatusOK {
+		t.Fatal("response size affected status verification", status, err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())

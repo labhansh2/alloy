@@ -94,6 +94,7 @@ func (s *setupSession) event() setupEvent {
 
 			if errors.Is(s.err, service.ErrVerificationFailed) {
 				code = "verification_failed"
+				message = "configured upstream verification failed; inspect auth status and use alloy verify to retry the check"
 			}
 
 			var requirement *mcp.SetupRequirement

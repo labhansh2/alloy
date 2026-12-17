@@ -3,15 +3,14 @@ package http
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-// VerificationTimeout bounds the complete probe, including authentication and
-// the bounded response read. Management callers must allow time to return it.
+// VerificationTimeout bounds authentication and receipt of response headers.
+// Management callers must allow time to return the result.
 const VerificationTimeout = 10 * time.Second
 
 type Verification struct {
@@ -38,7 +37,8 @@ func CompileVerification(config *Verification) (*Verification, error) {
 }
 
 // Probe uses the same policy and credential application as an ordinary request,
-// but never follows redirects or forwards response bodies into diagnostics.
+// but never follows redirects. Only the status is evidence; the body is closed
+// without reading it.
 func Probe(ctx context.Context, endpoint string, config Verification, policy RequestPolicy, authenticate func(*http.Request) error) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, VerificationTimeout)
 	defer cancel()
@@ -80,11 +80,6 @@ func Probe(ctx context.Context, endpoint string, config Verification, policy Req
 		return 0, ErrUnavailable
 	}
 	defer response.Body.Close()
-
-	n, err := io.Copy(io.Discard, io.LimitReader(response.Body, (64<<10)+1))
-	if err != nil || n > 64<<10 {
-		return 0, ErrUnavailable
-	}
 
 	return response.StatusCode, nil
 }
