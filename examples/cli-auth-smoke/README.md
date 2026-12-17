@@ -5,31 +5,49 @@ Go node. Alloy manages the browser login and keeps the OpenAI tokens on the
 server. The same [server definition](cli-auth-smoke/server.json) includes
 optional MCP and GitHub checks.
 
-## Run the OpenAI smoke test
+## Build the server from scratch
 
-For a fresh setup, run these commands from the repository root:
+Run from the repository root. Install this checkout with `go install ./cmd/alloy`
+and make sure `alloy` is on your `PATH`. The commands below build the same
+definition as the checked-in [`server.json`](cli-auth-smoke/server.json) using
+only CLI commands. They stop the empty server while adding resources, then start
+it with the complete configuration.
+
+Use a fresh server named `cli-auth-smoke`, which the smoke nodes expect. If that
+name is already in use, set `ALLOY_HOME` to a fresh directory and keep it set
+when running the CLI and nodes.
 
 ```sh
-go install ./cmd/alloy
 alloy create --clean --name cli-auth-smoke
-alloy cli-auth-smoke configure ./examples/cli-auth-smoke/cli-auth-smoke/server.json
-alloy cli-auth-smoke apply
+alloy cli-auth-smoke stop
+
+alloy cli-auth-smoke providers add openai \
+  --name openai-oauth --auth openai_siwc --verify-method GET --verify-path models
+
+alloy cli-auth-smoke mcps add notion \
+  --endpoint https://mcp.notion.com/mcp
+alloy cli-auth-smoke mcps add agentmail \
+  --endpoint https://mcp.agentmail.to/mcp \
+  --auth api_key --header X-API-Key --setup-url https://console.agentmail.to
+alloy cli-auth-smoke mcps add browse \
+  --endpoint http://127.0.0.1:8765/mcp --auth none
+
+alloy cli-auth-smoke http add github \
+  --endpoint https://api.github.com \
+  --auth api_key --header Authorization \
+  --setup-url https://github.com/settings/personal-access-tokens
+
+alloy cli-auth-smoke start
+```
+
+## Run the OpenAI smoke test
+
+```sh
 alloy cli-auth-smoke login openai-oauth
 go run ./examples/cli-auth-smoke/nodes/openai
 ```
 
-If `cli-auth-smoke` already exists, skip `create`. If its `openai-oauth` alias
-still uses the old generic `oauth` driver, run
-`alloy cli-auth-smoke logout openai-oauth` under the old definition before
-configuring and applying the new one. SIWC needs its own consent.
-
-The definition selects `openai_siwc` for `openai-oauth` and verifies the model
-catalog at login. For a CLI-authored server, the equivalent provider command is:
-
-```sh
-alloy cli-auth-smoke providers add openai \
-  --name openai-oauth --auth openai_siwc --verify-path models
-```
+OpenAI login opens the browser for consent and checks access to the model catalog.
 
 The node resolves the same-user Alloy binding, selects the first visible model
 in the signed-in account's catalog, and prompts for a short greeting. Set
