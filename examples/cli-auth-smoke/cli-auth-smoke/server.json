@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "name": "cli-auth-smoke",
+  "access": {
+    "mode": "same_user"
+  },
+  "resources": {
+    "agentmail": {
+      "kind": "mcp",
+      "endpoint": "https://mcp.agentmail.to/mcp",
+      "auth": {
+        "driver": "api_key",
+        "apply": {
+          "type": "header",
+          "name": "X-API-Key"
+        },
+        "setup": {
+          "url": "https://console.agentmail.to"
+        }
+      }
+    },
+    "browse": {
+      "kind": "mcp",
+      "endpoint": "http://127.0.0.1:8765/mcp",
+      "auth": {
+        "mode": "none"
+      }
+    },
+    "github": {
+      "kind": "http",
+      "endpoint": "https://api.github.com",
+      "auth": {
+        "driver": "api_key",
+        "apply": {
+          "type": "header",
+          "name": "Authorization"
+        },
+        "setup": {
+          "url": "https://github.com/settings/personal-access-tokens"
+        }
+      }
+    },
+    "notion": {
+      "kind": "mcp",
+      "endpoint": "https://mcp.notion.com/mcp"
+    },
+    "openai-oauth": {
+      "use": "alloy.openai",
+      "auth": {
+        "driver": "oauth",
+        "issuer": "https://auth.openai.com",
+        "authorization_url": "https://auth.openai.com/oauth/authorize",
+        "token_url": "https://auth.openai.com/oauth/token",
+        "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+        "redirect_url": "http://127.0.0.1:1455/auth/callback",
+        "scopes": [
+          "openid",
+          "profile",
+          "email",
+          "offline_access"
+        ]
+      }
+    }
+  }
+}
