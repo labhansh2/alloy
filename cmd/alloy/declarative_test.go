@@ -100,7 +100,7 @@ func TestLiveDeclarativeSetupDoesNotRestartOrChangeDefinition(t *testing.T) {
 	d := serverdefinition.Definition{SchemaVersion: 1, Name: "live", Access: serverdefinition.Access{Mode: "same_user"},
 		Auth: map[string]serverdefinition.Auth{"account": {Driver: "api_key", Apply: &serverdefinition.Application{Type: "header", Name: "Authorization"}}},
 		Resources: map[string]serverdefinition.Resource{
-			"key":    {Kind: "http", Endpoint: upstream.URL, Auth: &serverdefinition.Auth{Profile: "account"}},
+			"key":    {Kind: "http", Endpoint: upstream.URL, Auth: &serverdefinition.Auth{Profile: "account"}, Verify: &service.Verification{Path: "check"}},
 			"key2":   {Kind: "http", Endpoint: upstream.URL + "/other", Auth: &serverdefinition.Auth{Profile: "account"}},
 			"public": {Kind: "http", Endpoint: upstream.URL, Auth: &serverdefinition.Auth{Mode: "none"}},
 		}}
@@ -162,6 +162,11 @@ func TestLiveDeclarativeSetupDoesNotRestartOrChangeDefinition(t *testing.T) {
 
 	if request(key.BaseURL()+"data", key.HTTPClient()) != http.StatusOK {
 		t.Fatal("saved authority not available to existing connection")
+	}
+
+	var verification service.VerificationResult
+	if err := json.Unmarshal([]byte(command(t, "verify", "key", "--server", "live", "--json")), &verification); err != nil || verification.State != "verified" {
+		t.Fatal(verification, err)
 	}
 
 	after, _ := localstate.Read(root, "live")

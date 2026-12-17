@@ -57,6 +57,7 @@ Resources
   alloy <server> services             local auth status, no upstream requests
   alloy <server> login [resource|all] [--replace]
   alloy <server> logout <resource>
+  alloy <server> verify <resource>
 
 Use --help on a group for more detail; --json returns a versioned document.
 Pathless nodes use ~/.alloy/nodes and metal-name suggestions. Custom names work.
@@ -361,6 +362,8 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.login(ctx, cfg, args[2:])
 	case "logout":
 		return a.logout(ctx, cfg, args[2])
+	case "verify":
+		return a.verify(ctx, cfg, args[2])
 	}
 
 	if err != nil {
@@ -414,7 +417,7 @@ func validateCommand(args []string) error {
 		}
 
 		return validateResourceArgs(args[1], args[2:])
-	case "logout":
+	case "logout", "verify":
 		if len(args) == 3 && args[2] != "" && !strings.HasPrefix(args[2], "-") {
 			return nil
 		}

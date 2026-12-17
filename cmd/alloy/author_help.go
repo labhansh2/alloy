@@ -30,9 +30,14 @@ Resource options:
   --authorization-url <url> --token-url <url> --resource <url>
   --resource-metadata-url <url> --introspection-url <url>
   --scope <scope> (repeatable) --clear-scopes --identity-field <field> (repeatable)
+  HTTP/providers: --set-header NAME=VALUE --strip-header NAME --strip-query NAME
+    (repeatable; each supplied field replaces that field's previous collection)
+  --clear-set-headers --clear-strip-headers --clear-strip-query
+  --verify-path <relative-path> --verify-method GET|HEAD --clear-verify
 Selecting --auth replaces the entire auth variant; omitted settings retain
 their current values on update. --env names a variable, never a secret value.
-Secret values, arbitrary headers, commands and raw JSON options are not accepted.
+Static headers must be nonsecret and cannot set authority or transport controls.
+Secret values, commands and raw JSON options are not accepted.
 
 Shared authentication:
   alloy auth-profiles add work --auth api_key

@@ -18,11 +18,12 @@ import (
 )
 
 type serviceView struct {
-	Name        string `json:"name"`
-	Configured  bool   `json:"configured"`
-	Auth        string `json:"auth"`
-	SetupURL    string `json:"setup_url,omitempty"`
-	Environment string `json:"environment,omitempty"`
+	Name         string                      `json:"name"`
+	Configured   bool                        `json:"configured"`
+	Auth         string                      `json:"auth"`
+	SetupURL     string                      `json:"setup_url,omitempty"`
+	Environment  string                      `json:"environment,omitempty"`
+	Verification *service.VerificationResult `json:"verification,omitempty"`
 }
 
 func resourceSelection(cfg config, selection string) (string, error) {
@@ -61,12 +62,16 @@ func (a *app) services(ctx context.Context, cfg config) error {
 
 	views := make([]serviceView, 0, len(cfg.Resources))
 	for _, name := range cfg.Resources {
-		views = append(views, serviceView{Name: name, Configured: true, Auth: states[name].State, SetupURL: states[name].Setup.URL, Environment: states[name].Setup.Environment})
+		views = append(views, serviceView{Name: name, Configured: true, Auth: states[name].State, SetupURL: states[name].Setup.URL, Environment: states[name].Setup.Environment, Verification: states[name].Verification})
 	}
 
 	return a.output(views, func() {
 		for _, view := range views {
 			fmt.Fprintf(a.out, "%s  %s (local status, not an upstream entitlement check)\n", view.Name, view.Auth)
+
+			if view.Verification != nil {
+				fmt.Fprintf(a.out, "  Verification: %s (cached evidence only)\n", view.Verification.State)
+			}
 
 			if view.Environment != "" && view.Auth != "ready" {
 				fmt.Fprintf(a.out, "  Set %s in the server's environment before starting/applying it; no managed key is saved.\n", view.Environment)
@@ -170,6 +175,10 @@ func (a *app) login(ctx context.Context, cfg config, args []string) error {
 				outcome.Code = "setup_required"
 			}
 
+			if errors.Is(err, service.ErrVerificationFailed) {
+				outcome.Code = "verification_failed"
+			}
+
 			if errors.As(err, &requirement) {
 				outcome.Code = requirement.Code()
 			}
@@ -267,6 +276,48 @@ func (a *app) logout(ctx context.Context, cfg config, selection string) error {
 	return a.output(map[string]any{"affected": affected}, func() {
 		fmt.Fprintf(a.out, "Removed local credentials for %s; upstream authority was not revoked.\n", selection)
 	})
+}
+
+func (a *app) verify(ctx context.Context, cfg config, selection string) error {
+	id, err := resourceSelection(cfg, selection)
+	if err != nil {
+		return err
+	}
+
+	if !strings.HasPrefix(id, "http/") && !strings.HasPrefix(id, "provider/") {
+		return cliFailure("invalid_arguments", "verify selects one HTTP/provider resource, not an auth profile or MCP")
+	}
+
+	live, err := daemonRunning(ctx, a.root, cfg.Name)
+	if err != nil {
+		return err
+	}
+
+	var result service.VerificationResult
+	if live {
+		err = controlValue(ctx, a.root, cfg.Name, "POST", "/auth/verify", setupSelection{Selection: id, Revision: definitionRevision(cfg.Definition)}, &result)
+	} else {
+		srv, composeErr := compose(cfg)
+		if composeErr != nil {
+			return composeErr
+		}
+
+		result, err = srv.VerifyAuth(ctx, id)
+	}
+
+	if err != nil && result.State == "" {
+		return err
+	}
+
+	if outputErr := a.output(result, func() { fmt.Fprintf(a.out, "%s  %s (configured operation only)\n", selection, result.State) }); outputErr != nil {
+		return outputErr
+	}
+
+	if result.State != "verified" {
+		return cliFailure("verification_failed", "configured upstream operation did not establish access")
+	}
+
+	return nil
 }
 
 func selectionAuth(cfg config, selection string) serverdefinition.Auth {

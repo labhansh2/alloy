@@ -95,7 +95,7 @@ func (a *app) catalog(args []string) error {
 }
 
 func globalServerGroup(group string) bool {
-	return authorGroup(group) || group == "services" || group == "login" || group == "logout"
+	return authorGroup(group) || group == "services" || group == "login" || group == "logout" || group == "verify"
 }
 
 func splitServerOption(args []string) ([]string, string, error) {

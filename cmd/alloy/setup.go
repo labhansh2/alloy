@@ -78,6 +78,10 @@ func (s *setupSession) event() setupEvent {
 				code = "setup_required"
 			}
 
+			if errors.Is(s.err, service.ErrVerificationFailed) {
+				code = "verification_failed"
+			}
+
 			var requirement *mcp.SetupRequirement
 			if errors.As(s.err, &requirement) {
 				code, message = requirement.Code(), requirement.Error()
@@ -118,6 +122,25 @@ func setupManagement(ctx context.Context, mux *http.ServeMux, srv *server.Server
 
 	mux.HandleFunc("GET /auth/status", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(localAuthStates(r.Context(), srv, cfg))
+	})
+	mux.HandleFunc("POST /auth/verify", func(w http.ResponseWriter, r *http.Request) {
+		var request setupSelection
+		if !readManagementJSON(w, r, &request) {
+			return
+		}
+
+		if request.Revision != definitionRevision(cfg.Definition) {
+			http.Error(w, "definition differs from running revision; apply it first", http.StatusConflict)
+			return
+		}
+
+		result, err := srv.VerifyAuth(r.Context(), request.Selection)
+		if err != nil && result.State == "" {
+			http.Error(w, "select an HTTP/provider resource", http.StatusBadRequest)
+			return
+		}
+
+		_ = json.NewEncoder(w).Encode(result)
 	})
 	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		var request setupSelection

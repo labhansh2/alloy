@@ -62,7 +62,7 @@ func commandHelp(args []string, explicit bool) string {
 	}
 
 	if len(args) > 0 && args[0] == "create" && !explicit {
-		return "Alloy server creation\n\n  alloy create [path] [--name <name>] [--clean]\n\nNew servers include openai (ChatGPT browser OAuth), openai-key, gemini,\nanthropic, and codex/opencode profiles using openai. No login or harness\nexecution is initiated. Run alloy login to choose what to configure.\n--clean creates an empty server instead.\n"
+		return "Alloy server creation\n\n  alloy create [path] [--name <name>] [--clean]\n\nNew servers include openai, gemini, anthropic, and codex/opencode profiles using openai. No login or harness\nexecution is initiated. Run alloy login to choose what to configure.\n--clean creates an empty server instead.\n"
 	}
 
 	if len(args) > 0 && !explicit && (authorGroup(args[0]) || args[0] == "catalog") {
@@ -73,8 +73,8 @@ func commandHelp(args []string, explicit bool) string {
 		return authorHelp
 	}
 
-	if len(args) > 0 && !explicit && (args[0] == "login" || args[0] == "logout" || args[0] == "services") {
-		return "Alloy authentication\n\n  alloy login [resource|all] [--replace] [--server name]\n  alloy logout <resource> [--server name]\n  alloy services [--server name] [--json]\n\nOnly configured resources are selected. No login is initiated by inspection.\n"
+	if len(args) > 0 && !explicit && (args[0] == "login" || args[0] == "logout" || args[0] == "services" || args[0] == "verify") {
+		return "Alloy authentication\n\n  alloy login [resource|all] [--replace] [--server name]\n  alloy logout <resource> [--server name]\n  alloy verify <resource> [--server name] [--json]\n  alloy services [--server name] [--json]\n\nOnly configured resources are selected. Inspection is offline; verify explicitly contacts the configured upstream.\n"
 	}
 
 	if len(args) > 0 && args[0] == "definition" && !explicit {
