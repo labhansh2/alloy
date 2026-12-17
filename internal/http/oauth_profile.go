@@ -240,6 +240,28 @@ func (p *OAuthProfile) Authenticate(r *http.Request) error {
 
 func (p *OAuthProfile) Check(ctx context.Context) error { _, err := p.token(ctx); return err }
 
+// CurrentCredential is inspection only: an expired token is not renewed.
+func (p *OAuthProfile) CurrentCredential(ctx context.Context) (string, error) {
+	var value string
+
+	err := p.store.WithRecord(ctx, func(r credentials.Record) error {
+		saved, _, err := p.load(r)
+		if err != nil {
+			return err
+		}
+
+		if saved.Token == nil || !saved.Token.Valid() {
+			return ErrLoginRequired
+		}
+
+		value = "Bearer " + saved.Token.AccessToken
+
+		return nil
+	})
+
+	return value, err
+}
+
 func (p *OAuthProfile) discover(ctx context.Context) (string, string, error) {
 	if p.config.TokenURL != "" {
 		return p.config.AuthorizationURL, p.config.TokenURL, nil

@@ -236,7 +236,7 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 		}
 	}
 
-	if r.Kind == "mcp" && r.Request != nil {
+	if r.Kind == "mcp" && (r.Request != nil || r.Verify != nil) {
 		return invalid(path, "MCP uses its own request and verification policy")
 	}
 
@@ -257,6 +257,13 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 
 		r.Request = &policy
 	}
+
+	verification, err := upstream.CompileVerification(r.Verify)
+	if err != nil {
+		return invalid(path+".verify", "invalid verification operation")
+	}
+
+	r.Verify = verification
 
 	if profile != "" {
 		binding := *auth

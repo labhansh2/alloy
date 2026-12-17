@@ -77,7 +77,7 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 
 		switch r.Kind {
 		case "http":
-			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes}
+			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Verify: r.Verify, Timeout: timeout, MaxRequestBytes: maxBytes}
 			if r.Request != nil {
 				config.Request = *r.Request
 			}
@@ -115,6 +115,7 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 
 			p.Timeout, p.MaxRequestBytes = timeout, maxBytes
 
+			p.Verify = r.Verify
 			if r.Request != nil {
 				p.Request = *r.Request
 			}

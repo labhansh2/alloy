@@ -39,14 +39,14 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 		return err
 	}
 
-	policy, err := upstream.CompilePolicy(config.Request, runtime.header)
+	connection, err := s.compileHTTP(config.HTTP, runtime)
 	if err != nil {
 		return err
 	}
 
 	gateway, err := providerproxy.New(providerproxy.Config{
-		BaseURL: config.BaseURL, Auth: runtime.driver.Authenticate,
-		Request: policy,
+		BaseURL: config.BaseURL, Auth: connection.authenticate,
+		Request: connection.policy, ObserveResponse: connection.observe,
 		Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes,
 	})
 	if err != nil {
@@ -59,6 +59,7 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 
 	s.providers[name] = gateway
 	s.commitAuthLocked(authID, "provider/"+name, runtime)
+	s.commitHTTP("provider/"+name, connection)
 
 	return nil
 }

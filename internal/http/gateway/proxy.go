@@ -73,6 +73,10 @@ func New(config Config) (*Gateway, error) {
 			http.Error(w, "upstream HTTP request failed", http.StatusBadGateway)
 		},
 		ModifyResponse: func(response *http.Response) error {
+			if config.ObserveResponse != nil {
+				config.ObserveResponse(response)
+			}
+
 			switch response.StatusCode {
 			case http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusFound,
 				http.StatusSeeOther, http.StatusUseProxy,

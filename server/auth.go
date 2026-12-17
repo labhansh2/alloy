@@ -52,10 +52,11 @@ func WithAuthDriver(name string, factory service.DriverFactory) Option {
 }
 
 type authRuntime struct {
-	driver  service.Driver
-	binding string
-	store   credentials.Store
-	header  string
+	driver            service.Driver
+	binding           string
+	store             credentials.Store
+	header            string
+	currentCredential func(context.Context) (string, error)
 }
 
 // AddAuth declares optional named sharing. Inline authentication is the default.
@@ -364,7 +365,8 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	}
 
 	var (
-		driver service.Driver
+		driver            service.Driver
+		currentCredential func(context.Context) (string, error)
 	)
 
 	switch a := declaration.(type) {
@@ -375,7 +377,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		}
 
 		setup := service.Setup{Method: method, URL: a.SetupURL, Environment: a.Source.Env}
-
+		currentCredential = manager.CurrentCredential
 		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: setup,
 			login: func(ctx context.Context, options service.LoginOptions) error {
 				read := options.ReadSecret
@@ -393,13 +395,30 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 					}
 				}
 
-				return manager.Login(ctx, options.Replace, read)
+				return manager.Login(ctx, options.Replace, func(ctx context.Context) (string, error) {
+					value, err := read(ctx)
+					if err != nil {
+						return "", err
+					}
+
+					if err := upstream.ValidateToken(value); err != nil {
+						return "", err
+					}
+
+					if err := s.validateKey(ctx, id, a.Header, value); err != nil {
+						return "", err
+					}
+
+					return value, nil
+				})
 			}}
 	case service.OAuth:
 		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL, ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes}, store)
 		if err != nil {
 			return nil, "", err
 		}
+
+		currentCredential = manager.CurrentCredential
 
 		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method},
 			login: func(ctx context.Context, options service.LoginOptions) error {
@@ -411,7 +430,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 				return manager.Login(ctx, options.Replace, open)
 			}}
 	case service.NoAuth:
-
+		currentCredential = func(context.Context) (string, error) { return "", nil }
 		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
 	case service.Custom:
 		factory := s.authDrivers[a.Driver]
@@ -452,7 +471,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		header = "Authorization"
 	}
 
-	return &authRuntime{driver: driver, binding: binding, store: rawStore, header: header}, id, nil
+	return &authRuntime{driver: driver, binding: binding, store: rawStore, header: header, currentCredential: currentCredential}, id, nil
 }
 
 func (s *Server) commitAuthLocked(id, resource string, runtime *authRuntime) {
@@ -523,6 +542,14 @@ func (s *Server) AuthStatus(ctx context.Context, resource string) (service.Statu
 
 	if err != nil {
 		return service.Status{State: "unavailable"}, service.ErrUnavailable
+	}
+
+	s.mu.Lock()
+	c := s.httpConnections[resource]
+	s.mu.Unlock()
+
+	if c != nil {
+		status.Verification = c.cached(ctx)
 	}
 
 	return status, nil
@@ -603,6 +630,26 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 		}
 
 		err := selected[id].driver.Login(ctx, options)
+		if err == nil {
+			s.mu.Lock()
+
+			var resources []string
+
+			for resource, connection := range s.httpConnections {
+				if s.resourceAuth[resource] == id && connection.config.Verify != nil {
+					resources = append(resources, resource)
+				}
+			}
+
+			s.mu.Unlock()
+			slices.Sort(resources)
+
+			for _, resource := range resources {
+				if _, verifyErr := s.VerifyAuth(ctx, resource); verifyErr != nil {
+					err = errors.Join(err, verifyErr)
+				}
+			}
+		}
 
 		if err != nil {
 			if ctx.Err() != nil {
@@ -615,6 +662,10 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 
 			if errors.Is(err, service.ErrSetupRequired) {
 				cause = service.ErrSetupRequired
+			}
+
+			if errors.Is(err, service.ErrVerificationFailed) {
+				cause = service.ErrVerificationFailed
 			}
 
 			if errors.As(err, &requirement) {

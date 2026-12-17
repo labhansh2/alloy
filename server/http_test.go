@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -443,7 +444,8 @@ func TestGenericOAuthAcrossHTTPAndProvider(t *testing.T) {
 	_ = callback.Close()
 
 	var (
-		exchanges atomic.Int32
+		exchanges   atomic.Int32
+		rejectProbe atomic.Bool
 	)
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -471,6 +473,9 @@ func TestGenericOAuthAcrossHTTPAndProvider(t *testing.T) {
 			t.Error("OAuth authority was not applied to the upstream")
 		}
 
+		if rejectProbe.Load() {
+			w.WriteHeader(http.StatusForbidden)
+		}
 	}))
 	defer upstream.Close()
 
@@ -483,7 +488,7 @@ func TestGenericOAuthAcrossHTTPAndProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	config := service.HTTP{BaseURL: upstream.URL + "/v1", Auth: service.Use("deployments")}
+	config := service.HTTP{BaseURL: upstream.URL + "/v1", Auth: service.Use("deployments"), Verify: &service.Verification{Path: "rollouts"}}
 	if err := srv.AddHTTP("deployments", config); err != nil {
 		t.Fatal(err)
 	}
@@ -580,6 +585,69 @@ func TestGenericOAuthAcrossHTTPAndProvider(t *testing.T) {
 		t.Fatal("shared profile logged in more than once")
 	}
 
+	for _, resource := range []string{"http/deployments", "provider/deployments"} {
+		status, err := srv.AuthStatus(t.Context(), resource)
+		if err != nil || status.Verification.State != "verified" {
+			t.Fatal(status, err)
+		}
+	}
+	// Expire only the access token. Inspection must not refresh; explicit verify
+	// may rotate authority, and a later resource rejection must not roll it back.
+	if err := store.WithRecord(t.Context(), func(record credentials.Record) error {
+		data, err := record.Load()
+		if err != nil {
+			return err
+		}
+		var envelope struct {
+			Version int    `json:"version"`
+			Binding string `json:"binding"`
+			Data    []byte `json:"data"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			return err
+		}
+		var saved map[string]json.RawMessage
+		if err := json.Unmarshal(envelope.Data, &saved); err != nil {
+			return err
+		}
+		var token map[string]json.RawMessage
+		if err := json.Unmarshal(saved["token"], &token); err != nil {
+			return err
+		}
+		token["expiry"], _ = json.Marshal(time.Now().Add(-time.Hour))
+		saved["token"], _ = json.Marshal(token)
+		envelope.Data, _ = json.Marshal(saved)
+		data, err = json.Marshal(envelope)
+		if err != nil {
+			return err
+		}
+		return record.Save(data)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := srv.AuthStatus(t.Context(), "http/deployments")
+	if err != nil || status.State != "renewal_required" || status.Verification.State != "stale" || exchanges.Load() != 1 {
+		t.Fatal("inspection renewed expired authority", status, err)
+	}
+
+	rejectProbe.Store(true)
+
+	result, err := srv.VerifyAuth(t.Context(), "http/deployments")
+	if !errors.Is(err, service.ErrVerificationFailed) || result.State != "forbidden" || exchanges.Load() != 2 {
+		t.Fatal(result, err)
+	}
+
+	status, err = srv.AuthStatus(t.Context(), "provider/deployments")
+	if err != nil || status.State != "ready" || status.Verification.State != "stale" {
+		t.Fatal("probe restored consumed authority or shared resource evidence", status, err)
+	}
+
+	rejectProbe.Store(false)
+
+	if result, err := srv.VerifyAuth(t.Context(), "http/deployments"); err != nil || result.State != "verified" || exchanges.Load() != 2 {
+		t.Fatal("rotated authority was not preserved", result, err)
+	}
 }
 
 func TestPublicHTTPStreamingAndLimits(t *testing.T) {

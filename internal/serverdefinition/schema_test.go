@@ -217,3 +217,43 @@ func TestGatewayProviderValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPPolicyAndVerificationDefinition(t *testing.T) {
+	input := document(`{"api":{"kind":"provider","endpoint":"https://example.com/v1","auth":{"driver":"api_key","apply":{"type":"header","name":"X-Custom-Key"}},"request":{"set_headers":{"X-Version":"2026"},"strip_headers":["X-Caller"],"strip_query":["key"]},"verify":{"path":"models","method":"GET"}}}`)
+
+	var value any
+	if err := json.Unmarshal([]byte(input), &value); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := editorSchema(t).Validate(value); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := Decode(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := d.Resolve()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := resolved.Resources["api"]
+	if r.Request.SetHeaders["X-Version"] != "2026" || r.Verify.Path != "models" {
+		t.Fatal(r)
+	}
+
+	for _, replacement := range []struct{ old, new string }{
+		{`"X-Version":"2026"`, `"X-Custom-Key":"secret"`},
+		{`"X-Version":"2026"`, `"Cookie":"secret"`},
+		{`"path":"models"`, `"path":"../escape"`},
+		{`"method":"GET"`, `"method":"POST"`},
+		{`"kind":"provider"`, `"kind":"mcp"`},
+	} {
+		if _, err := Decode(strings.NewReader(strings.Replace(input, replacement.old, replacement.new, 1))); err == nil {
+			t.Fatal("unsafe policy/verification accepted", replacement)
+		}
+	}
+}

@@ -1,7 +1,12 @@
 package http_test
 
 import (
+	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	auth "alloy/internal/http"
@@ -63,5 +68,55 @@ func TestRequiredPolicySurvivesOverlay(t *testing.T) {
 
 	if _, err := auth.MergePolicy(policy, auth.RequestPolicy{SetHeaders: map[string]string{"X-Version": "changed"}}); err == nil {
 		t.Fatal("required value overridden")
+	}
+}
+
+func TestVerificationOperationValidation(t *testing.T) {
+	for _, path := range []string{"", "/absolute", "//outside.example", "../escape", "a/../escape", "https://outside.example", "a?key=secret", "a#fragment", "a%2fescape", "a\\escape"} {
+		if _, err := auth.CompileVerification(&auth.Verification{Path: path}); err == nil {
+			t.Errorf("accepted unsafe verification path %q", path)
+		}
+	}
+
+	if _, err := auth.CompileVerification(&auth.Verification{Method: "POST", Path: "models"}); err == nil {
+		t.Fatal("accepted mutating verification")
+	}
+
+	config, err := auth.CompileVerification(&auth.Verification{Path: "models"})
+	if err != nil || config.Method != "GET" {
+		t.Fatal(config, err)
+	}
+}
+
+func TestProbeBoundsAndRedirects(t *testing.T) {
+	var redirected atomic.Int32
+
+	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { redirected.Add(1) }))
+	defer outside.Close()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect":
+			http.Redirect(w, r, outside.URL, http.StatusFound)
+		case "/large":
+			_, _ = w.Write([]byte(strings.Repeat("x", (64<<10)+1)))
+		}
+	}))
+	defer upstream.Close()
+
+	authenticate := func(r *http.Request) error { r.Header.Set("Authorization", "Bearer private-key"); return nil }
+	if status, err := auth.Probe(t.Context(), upstream.URL, auth.Verification{Method: "GET", Path: "redirect"}, auth.RequestPolicy{}, authenticate); err == nil || redirected.Load() != 0 {
+		t.Fatal("probe followed redirect", status, err)
+	}
+
+	if _, err := auth.Probe(t.Context(), upstream.URL, auth.Verification{Method: "GET", Path: "large"}, auth.RequestPolicy{}, authenticate); err == nil {
+		t.Fatal("probe accepted oversized response")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if _, err := auth.Probe(ctx, upstream.URL, auth.Verification{Method: "GET", Path: "check"}, auth.RequestPolicy{}, authenticate); !errors.Is(err, context.Canceled) {
+		t.Fatal("probe lost cancellation", err)
 	}
 }

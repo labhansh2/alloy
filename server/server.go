@@ -49,6 +49,7 @@ type Server struct {
 	authDrivers      map[string]service.DriverFactory
 	clients          map[[32]byte]clientBinding
 	mcps             map[string]*mcpproxy.Gateway
+	httpConnections  map[string]*httpConnection
 	tunnel           tunnel.Opener
 	tunnelURL        string
 	tunnelReady      chan struct{}

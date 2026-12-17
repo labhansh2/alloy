@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	upstream "alloy/internal/http"
 	gateway "alloy/internal/http/gateway"
 	"alloy/internal/nodesession"
 	"alloy/internal/wire"
@@ -34,12 +33,12 @@ func (s *Server) AddHTTP(name string, config service.HTTP) error {
 		return err
 	}
 
-	policy, err := upstream.CompilePolicy(config.Request, runtime.header)
+	connection, err := s.compileHTTP(config, runtime)
 	if err != nil {
 		return err
 	}
 
-	proxy, err := gateway.New(gateway.Config{BaseURL: config.BaseURL, Auth: runtime.driver.Authenticate, Request: policy, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes})
+	proxy, err := gateway.New(gateway.Config{BaseURL: config.BaseURL, Auth: connection.authenticate, Request: connection.policy, ObserveResponse: connection.observe, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes})
 	if err != nil {
 		return err
 	}
@@ -50,6 +49,7 @@ func (s *Server) AddHTTP(name string, config service.HTTP) error {
 
 	s.httpServices[name] = proxy
 	s.commitAuthLocked(id, "http/"+name, runtime)
+	s.commitHTTP("http/"+name, connection)
 
 	return nil
 }

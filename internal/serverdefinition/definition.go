@@ -35,6 +35,7 @@ type Resource struct {
 	Auth     *Auth                   `json:"auth,omitempty"`
 	Limits   *Limits                 `json:"limits,omitempty"`
 	Request  *upstream.RequestPolicy `json:"request,omitempty"`
+	Verify   *upstream.Verification  `json:"verify,omitempty"`
 }
 
 type Limits struct {

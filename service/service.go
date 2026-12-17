@@ -16,6 +16,7 @@ type HTTP struct {
 	BaseURL         string
 	Auth            Auth
 	Request         RequestPolicy
+	Verify          *Verification
 	Timeout         time.Duration
 	MaxRequestBytes int64
 }
@@ -23,6 +24,18 @@ type HTTP struct {
 // RequestPolicy bounds nonsecret request configuration. It cannot change the
 // destination or set credentials; upstream authentication runs afterward.
 type RequestPolicy = upstream.RequestPolicy
+
+// Verification selects a safe read operation beneath the registered base URL.
+// Success proves access only to this operation at the recorded time.
+type Verification = upstream.Verification
+
+type VerificationResult struct {
+	State      string    `json:"state"`
+	CheckedAt  time.Time `json:"checked_at,omitzero"`
+	Method     string    `json:"method,omitempty"`
+	Path       string    `json:"path,omitempty"`
+	StatusCode int       `json:"status_code,omitempty"`
+}
 
 // Auth is an inline declaration or an explicit reference to a named profile.
 type Auth interface{ AuthMethod() string }
@@ -107,8 +120,9 @@ type Setup struct {
 }
 
 type Status struct {
-	State string // ready, renewal_required, setup_required, unavailable, not_required, or unknown (MCP-native before negotiation)
-	Setup Setup
+	State        string // ready, renewal_required, setup_required, unavailable, not_required, or unknown (MCP-native before negotiation)
+	Setup        Setup
+	Verification *VerificationResult `json:",omitempty"`
 }
 
 // LoginOptions applies only to explicit setup. Secret is obtained through a
