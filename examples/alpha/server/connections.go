@@ -24,7 +24,14 @@ func addConnections(srv *server.Server, apiKey string) error {
 		}
 	}
 
-	notion := mcp.Config{URL: "https://mcp.notion.com/mcp", Auth: mcp.Authorization{Scopes: []string{"default"}}}
+	notion := mcp.Config{
+		URL: "https://mcp.notion.com/mcp",
+		Auth: mcp.Authorization{
+			Scopes:           []string{"default"},
+			IntrospectionURL: "https://mcp.notion.com/introspect",
+			IdentityFields:   []string{"user_id", "workspace_id"},
+		},
+	}
 
 	if err := srv.AddMCP("notion", notion); err != nil {
 		return err
