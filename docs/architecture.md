@@ -10,7 +10,7 @@ The diagram separates **configuration**, **communication**, and **capability use
 
 ```mermaid
 flowchart TB
-    subgraph Authoring[Configuration and setup - JSON-first direction]
+    subgraph Authoring[Configuration and setup - implemented CLI and JSON]
         CLI[Alloy CLI]
         Definition[server.json - declarations and references]
         Validation[Shared validation and composition]
@@ -81,15 +81,11 @@ Events pass through the broker; capability operations do not. A provider call us
 - **Configuration versus authority:** declaring a resource or attaching a node does not grant access. Shared auth profiles do not merge resource permissions, and reading configuration does not execute extensions. Custom auth/secret backends remain optional escape hatches; prefer MCP for custom tools.
 - **Execution location:** gateway access does not move a program, workspace, or local files to the server. Credentials belong where consumed, without blanket replication. A local reference is local to its owning host.
 
-## Proposed messaging contract
+## Communication and event delivery
 
-Communication is a core product concern, not incidental server plumbing. Nodes should be able to publish discoveries, request work, and contribute results without hardwiring the whole system into one program.
+Communication is a core product concern, not incidental server plumbing. Implemented direct capability calls use each capability's supported interface; implemented events let nodes publish facts and coordinate asynchronous work through named subjects and subscriptions. Progress/output streams are not automatically durable workflow events or worker acknowledgments. Nodes should be able to discover, request work, and contribute results without hardwiring the whole system into one program; authenticated discovery remains a proposal.
 
-- **Direct capability calls** obtain results through the capability's supported interface.
-- **Events** announce facts or coordinate asynchronous work through named subjects and subscriptions.
-- **Progress/output streams** observe runs; they are not automatically durable workflow events or worker acknowledgments.
-
-Today, event publishing commits the event and matching subscription deliveries to local durable storage. Existing subscriptions can wait through consumer downtime; new subscriptions do not backfill earlier events. Delivery is at least once, so handlers must tolerate duplicates. Follow-up publication and input acknowledgment are separate operations. Detailed retry/lease behavior belongs in the [API reference](sdk-reference/node.md#durable-events), with [storage mechanics](server.md#event-coordination-and-storage) in the server guide.
+Event publishing commits the event and matching subscription deliveries to local durable storage. Existing subscriptions can wait through consumer downtime; new subscriptions do not backfill earlier events. Delivery is at least once, so handlers must tolerate duplicates. Follow-up publication and input acknowledgment are separate operations. Detailed retry/lease behavior belongs in the [API reference](sdk-reference/node.md#durable-events), with [storage mechanics](server.md#event-coordination-and-storage) in the server guide.
 
 **Multi-instance communication needs explicit work distribution.** Independent subscriptions receive separate copies; instances sharing work need a distinct work-sharing/sharding design. Shard keys, instance membership, assignment/rebalancing, ordering, and recovery remain open. Today's leases are not an ordered-partition or keyed-sharding implementation.
 
@@ -120,6 +116,4 @@ These are open architectural questions, not an implementation sequence. Agent ex
 
 ### Pairing direction
 
-Pairing is the forward direction for connecting the system across machines; a dedicated machine helper is not required. Existing key-based client access remains separate, and its future relationship to pairing is open. Pairing independent servers and distributing one logical system across hosts are distinct questions, not an automatic merger of identities or state.
-
-The participants, discovery/connection mechanism, identity verification, capability approval, disconnection/recovery, and access withdrawal still need design. No SSH provisioning recipe, direct/intermediary routing topology, or networking protocol is selected. Pairing alone does not replicate credentials or grant host execution authority. See [delegation boundaries](security.md#proposed-interactive-key-issuance-and-delegation).
+Pairing is the proposed direction for connecting the system across machines; a dedicated machine helper is not required. Existing key-based client access remains separate, and its future relationship to pairing is open. Pairing independent servers and distributing one logical system across hosts are distinct questions, not an automatic merger of identities or state. Participants, identity/approval, networking, topology, recovery, and withdrawal remain undecided; pairing alone does not replicate credentials or grant host execution authority. See [delegation boundaries](security.md#proposed-interactive-key-issuance-and-delegation).

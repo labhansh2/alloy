@@ -295,13 +295,11 @@ This replaces the earlier raw-array/raw-object format. JSON mode never launches 
 
 ## Future composition and import
 
-### Proposed profile composition and import
-
 During install/setup, offer to discover skills and relevant nonsecret configuration from agents already installed on the device and import the user's approved selection into Alloy. Preview the source, selected items, and conflicts before changing anything; allow skipping import, and never silently copy credentials or overwrite existing setup. Detection, supported formats, storage, and translation between harnesses remain future design work.
 
 Apply progressive disclosure to authoring as well as inspection: start a profile or agent-call node with a small set of choices and useful defaults, then expose model overrides, skill references, and advanced harness-specific options as needed. CLI-guided composition and direct YAML/options/config editing should describe the same choices, not competing models. Profiles remain composition today; full per-harness configuration coverage and [YAML agent-call nodes](node.md#proposed-yaml-agent-call-nodes) are proposals.
 
-The implemented [definition and setup workflows](#resource-login-status-and-logout) do not include a generic resource-authoring wizard, `--login` aliases, automatic `.env.example` generation, or executable extensions. Future native-format adapters should support reviewed Claude-compatible MCP and Pi provider imports/exports and power internal harness settings through the same translation layer. Runtime dialects are not a universal MCP configuration standard; unsupported transports/options must be reported, not silently dropped. Imports must never execute stdio commands or copy secrets into definitions.
+The implemented [definition and setup workflows](#resource-login-status-and-logout) do not include a generic resource-authoring wizard, `--login` aliases, automatic `.env.example` generation, native-format imports/exports, or executable extensions. Future adapters should support reviewed Claude-compatible MCP and Pi provider formats and power internal harness settings through the same translation layer. Runtime dialects are not a universal MCP configuration standard; unsupported transports/options must be reported, not silently dropped. Imports must never execute stdio commands or copy secrets into definitions.
 
 Remote setup remains future work: identify the consuming host/profile, verify administrative permission, and provision authority securely. Remote callback forwarding, secret delivery, distributed hosts, callable agents, skills, gRPC, and server-side CLI access are not delivered by local JSON composition. See [architectural boundaries](architecture.md#architectural-boundaries) and [agent execution direction](server.md#callable-agent-execution).
 
@@ -323,7 +321,7 @@ Portable credential issuance is not implemented by `AddClient` or local project 
 
 ## Proposed pairing
 
-Pairing is the future direction for connecting the system across machines; a dedicated helper is not required. The participants, identity/approval exchange, networking, and topology remain undecided. Existing key-based client access is separate. Pairing independent servers and distributing one logical system across hosts must not be conflated. No pairing command or SSH provisioning workflow is selected; see [architectural questions](architecture.md#pairing-direction).
+Pairing is the proposed direction for connecting the system across machines. Its open design questions and security boundaries live in [Architecture](architecture.md#pairing-direction); this CLI has no pairing command.
 
 ## Proposed diagnostics and maintenance
 

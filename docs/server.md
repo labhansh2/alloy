@@ -156,7 +156,7 @@ Harness profiles are lightweight composition today: registered provider/MCP depe
 
 Detailed per-harness optimization is deferred. Preserve useful native controls—OpenCode configuration versus Codex SDK options—rather than flatten them into a universal configuration object. Apply progressive disclosure to CLI/options/YAML composition: defaults and references first, advanced native settings when needed.
 
-Future format adapters should generate Claude-compatible MCP declarations, Pi provider settings, and other native formats from resolved Alloy connections. The same translations should serve exports, local profiles, and remote harnesses, while keeping MCP/provider dialects separate. Remote settings need host-reachable endpoints and explicit credential provisioning; generation alone grants no authority or execution. These import/export adapters are not implemented here.
+Future native-format import/export belongs to the [CLI authoring direction](cli.md#future-composition-and-import), not a second server configuration model. Remote settings need host-reachable endpoints and explicit credential provisioning; generating configuration alone grants no authority or execution. These adapters are not implemented.
 
 Future YAML agent-call nodes can reference a profile; an omitted model uses the profile's model default. See [agent-call declarations](node.md#proposed-yaml-agent-call-nodes).
 
