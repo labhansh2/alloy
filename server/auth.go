@@ -18,10 +18,8 @@ import (
 	upstream "alloy/internal/http"
 	mcpauth "alloy/internal/mcp/auth"
 	"alloy/internal/nodesession"
-	providerengine "alloy/internal/provider"
 	serviceidentity "alloy/internal/service"
 	"alloy/mcp"
-	"alloy/provider/openai"
 	"alloy/service"
 )
 
@@ -133,8 +131,6 @@ func cloneAuth(auth service.Auth) (service.Auth, error) {
 		return a, nil
 	case service.NoAuth:
 		return a, nil
-	case openai.Browser:
-		return a, nil
 	case mcp.NativeAuthorization:
 		return a, nil
 	case service.Reference:
@@ -232,10 +228,6 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	// Validate the consuming protocol on every binding, including a reference
 	// to a profile whose runtime has already been constructed by another kind.
 	switch method {
-	case "openai":
-		if !strings.HasPrefix(originalID, "provider/") || endpoint != "https://api.openai.com/v1" {
-			return nil, "", errors.New("OpenAI browser authentication requires the fixed OpenAI provider endpoint")
-		}
 	case "mcp_oauth", "mcp_native":
 		if !strings.HasPrefix(originalID, "mcp/") {
 			return nil, "", errors.New("MCP authorization may only authenticate an MCP resource")
@@ -297,7 +289,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	// New marker-only declarations would otherwise encode like NoAuth ({}).
 	// Preserve existing non-marker binding encodings for Go SDK consumers.
 	bindingMethod := ""
-	if method == "openai" || method == "mcp_native" {
+	if method == "mcp_native" {
 		bindingMethod = method
 	}
 
@@ -334,7 +326,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	switch a := declaration.(type) {
 	case service.APIKey:
 		needsStore = a.Source.Type == "managed"
-	case service.OAuth, mcp.Authorization, mcp.NativeAuthorization, openai.Browser:
+	case service.OAuth, mcp.Authorization, mcp.NativeAuthorization:
 		needsStore = true
 	case service.Custom:
 		_, injected := s.authStores[id]
@@ -370,7 +362,9 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		store = upstream.BoundStore(store, binding)
 	}
 
-	var driver service.Driver
+	var (
+		driver service.Driver
+	)
 
 	switch a := declaration.(type) {
 	case service.APIKey:
@@ -380,6 +374,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		}
 
 		setup := service.Setup{Method: method, URL: a.SetupURL, Environment: a.Source.Env}
+
 		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: setup,
 			login: func(ctx context.Context, options service.LoginOptions) error {
 				read := options.ReadSecret
@@ -415,17 +410,8 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 				return manager.Login(ctx, options.Replace, open)
 			}}
 	case service.NoAuth:
-		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
-	case openai.Browser:
-		manager, err := providerengine.NewBrowserProfile(store)
-		if err != nil {
-			return nil, "", err
-		}
 
-		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method},
-			login: func(ctx context.Context, options service.LoginOptions) error {
-				return manager.Login(ctx, options.Replace, options.OpenBrowser)
-			}}
+		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
 	case service.Custom:
 		factory := s.authDrivers[a.Driver]
 		if factory == nil {
@@ -608,7 +594,9 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 			return errors.Join(append(failures, err)...)
 		}
 
-		if err := selected[id].driver.Login(ctx, options); err != nil {
+		err := selected[id].driver.Login(ctx, options)
+
+		if err != nil {
 			if ctx.Err() != nil {
 				return errors.Join(append(failures, ctx.Err())...)
 			}

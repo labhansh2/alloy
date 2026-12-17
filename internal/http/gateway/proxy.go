@@ -123,6 +123,7 @@ type authenticatedTransport struct {
 
 func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	before := *r.URL
+
 	if err := t.auth(r); err != nil {
 		return nil, errors.New("upstream authentication unavailable")
 	}

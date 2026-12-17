@@ -2,6 +2,7 @@ package node
 
 import (
 	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"alloy/harness"
 
 	upstream "alloy/internal/http"
-	"alloy/internal/wire"
 
 	"alloy/mcp"
 	"alloy/provider"

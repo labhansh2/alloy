@@ -23,6 +23,7 @@ import (
 	"alloy/node"
 	"alloy/provider"
 	"alloy/server"
+	"alloy/service"
 	native "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -90,12 +91,13 @@ func run() error {
 		return err
 	}
 
-	auth, err := provider.BearerToken("fixture-upstream-only")
-	if err != nil {
+	if err := os.Setenv("ALLOY_FIXTURE_UPSTREAM_KEY", "fixture-upstream-only"); err != nil {
 		return err
 	}
 
-	if err := s.AddProvider("fixture", provider.Config{BaseURL: upstream.URL + "/provider", Auth: auth}); err != nil {
+	auth := service.APIKey{Header: "Authorization", Source: service.Environment("ALLOY_FIXTURE_UPSTREAM_KEY")}
+
+	if err := s.AddProvider("fixture", provider.Config{HTTP: service.HTTP{BaseURL: upstream.URL + "/provider", Auth: auth}}); err != nil {
 		return err
 	}
 

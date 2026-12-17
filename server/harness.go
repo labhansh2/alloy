@@ -2,14 +2,13 @@ package server
 
 import (
 	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 
 	"alloy/harness"
-
-	"alloy/internal/wire"
 )
 
 type harnessProfile struct {

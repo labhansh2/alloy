@@ -3,68 +3,22 @@
 package anthropic
 
 import (
-	"alloy/credentials"
-	upstream "alloy/internal/http"
+	"alloy/internal/provider/presets"
 	"alloy/provider"
 	"alloy/service"
-	"context"
 
 	native "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
-// Managed uses an explicit encrypted record with no ambient environment fallback.
-func Managed(store credentials.Store) (provider.Config, error) {
-	key, err := upstream.NewKey(store, "X-Api-Key")
-	if err != nil {
-		return provider.Config{}, err
-	}
+type Option = provider.Option
 
-	return provider.Config{BaseURL: "https://api.anthropic.com", Auth: key.Authenticate, CheckAuth: key.Check}, nil
-}
+// WithAuth selects an explicit auth declaration; the default is a managed API key.
+func WithAuth(auth service.Auth) Option { return provider.WithAuth(auth) }
 
-func LoginAPIKey(ctx context.Context, store credentials.Store, value string) error {
-	key, err := upstream.NewKey(store, "X-Api-Key")
-	if err != nil {
-		return err
-	}
-
-	return key.Login(ctx, value)
-}
-
-// Provider registers the Anthropic API using ANTHROPIC_API_KEY on the server.
-// Construction reads no credentials. Preflight checks local configuration, not
-// remote entitlement or key validity. Browser/Claude subscription login and
-// credential persistence are not implemented.
-type Option func(*settings)
-type settings struct {
-	auth    service.Auth
-	authSet bool
-}
-
-// WithAuth opts into shared declarative authentication, without environment fallback.
-func WithAuth(auth service.Auth) Option { return func(s *settings) { s.auth = auth; s.authSet = true } }
-
+// Provider registers the upstream with server-owned API-key authentication.
 func Provider(options ...Option) provider.Config {
-	s := settings{}
-	for _, option := range options {
-		option(&s)
-	}
-
-	if s.authSet {
-		config := provider.FromHTTP(service.HTTP{BaseURL: "https://api.anthropic.com", Auth: s.auth})
-		config.AuthPolicy = service.Policy{Methods: []string{"api_key", "custom"}, APIKeyHeader: "X-Api-Key", SetupURL: "https://console.anthropic.com/settings/keys"}
-
-		return config
-	}
-
-	key := upstream.NewEnvironmentKey("X-Api-Key", "ANTHROPIC_API_KEY")
-
-	return provider.Config{
-		BaseURL:   "https://api.anthropic.com",
-		Auth:      key.Authenticate,
-		CheckAuth: key.Check,
-	}
+	return provider.FromPreset(presets.Anthropic, options...)
 }
 
 // Client returns the native Anthropic SDK configured for an Alloy connection.

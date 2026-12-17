@@ -13,6 +13,7 @@ import (
 	"alloy/provider"
 	"alloy/provider/openai"
 	"alloy/server"
+	"alloy/service"
 
 	native "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
@@ -40,8 +41,10 @@ func TestClientUsesNativeResponses(t *testing.T) {
 
 	srv := server.New()
 
-	auth, _ := provider.BearerToken("upstream-secret")
-	if err := srv.AddProvider("test", provider.Config{BaseURL: upstream.URL + "/v1", Auth: auth}); err != nil {
+	t.Setenv("TEST_OPENAI_UPSTREAM_KEY", "upstream-secret")
+
+	auth := service.APIKey{Header: "Authorization", Source: service.Environment("TEST_OPENAI_UPSTREAM_KEY")}
+	if err := srv.AddProvider("test", provider.Config{HTTP: service.HTTP{BaseURL: upstream.URL + "/v1", Auth: auth}}); err != nil {
 		t.Fatal(err)
 	}
 

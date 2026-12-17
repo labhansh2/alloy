@@ -126,8 +126,8 @@ func (s *Server) serveTunnel(ctx context.Context, open tunnel.Opener) (result er
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+wire.MCPPrefix+"{mcp}", s.mcpHandler)
-	mux.HandleFunc(wire.MCPPrefix+"{mcp}/http", s.mcpHandler)
+	mux.HandleFunc("GET "+wire.MCPAccessPath("{mcp}"), s.mcpHandler)
+	mux.HandleFunc(wire.MCPGatewayPath("{mcp}"), s.mcpHandler)
 	server := &http.Server{
 		Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
 		WriteTimeout: 30 * time.Second,

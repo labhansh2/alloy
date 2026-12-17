@@ -23,7 +23,7 @@ func assertDefaultServer(t *testing.T, root, name string) config {
 		t.Fatal(err)
 	}
 
-	if len(cfg.Resources) != 4 || len(cfg.HarnessProfiles) != 2 {
+	if len(cfg.Resources) != 3 || len(cfg.HarnessProfiles) != 2 {
 		t.Fatal("missing onboarding declarations", cfg.Definition)
 	}
 
@@ -33,18 +33,13 @@ func assertDefaultServer(t *testing.T, root, name string) config {
 	}
 
 	for _, tc := range []struct{ name, adapter, driver string }{
-		{"openai", "openai", "openai"},
-		{"openai-key", "openai", "api_key"},
+		{"openai", "openai", "api_key"},
 		{"gemini", "google", "api_key"},
 		{"anthropic", "anthropic", "api_key"},
 	} {
 		r := resolved.Resources[tc.name]
 		if r.Kind != "provider" || r.Adapter != tc.adapter || r.Auth.Driver != tc.driver || r.Auth.Profile != "" || r.Auth.Source.Type != "managed" {
 			t.Fatal("unexpected default provider authority", tc, r)
-		}
-
-		if tc.name == "openai" && r.Auth.Method != "browser" {
-			t.Fatal("OpenAI no longer defaults to browser OAuth")
 		}
 	}
 
@@ -63,13 +58,6 @@ func assertDefaultServer(t *testing.T, root, name string) config {
 		if states[name].State != "setup_required" {
 			t.Fatal("default provider was logged in or unavailable", name, states[name])
 		}
-	}
-
-	browser, _ := resourceSelection(cfg, "openai")
-
-	key, _ := resourceSelection(cfg, "openai-key")
-	if browser == key {
-		t.Fatal("browser and key defaults share credential authority")
 	}
 
 	return cfg
@@ -96,7 +84,7 @@ func TestFirstUseDefaultsAndLoginHint(t *testing.T) {
 			view := response.Data[0]
 
 			cfg := assertDefaultServer(t, root, view.Name)
-			if len(view.Resources.Providers) != 4 || len(view.Resources.HarnessProfiles) != 2 {
+			if len(view.Resources.Providers) != 3 || len(view.Resources.HarnessProfiles) != 2 {
 				t.Fatal("defaults hidden from overview", view.Resources)
 			}
 
@@ -119,7 +107,7 @@ func TestFirstUseDefaultsAndLoginHint(t *testing.T) {
 			command(t, view.Name, "start")
 
 			updated, err := readConfig(root, view.Name)
-			if err != nil || len(updated.Resources) != 3 || updated.Account != cfg.Account {
+			if err != nil || len(updated.Resources) != 2 || updated.Account != cfg.Account {
 				t.Fatal("restart/list reseeded removed defaults or changed identity", updated, err)
 			}
 		})
@@ -161,12 +149,12 @@ func TestCleanServerCreation(t *testing.T) {
 
 func TestDefaultDefinitionsOwnTheirData(t *testing.T) {
 	first := newServerDefinition("first", false)
-	first.Resources["openai-key"].Auth.Driver = "changed"
+	first.Resources["openai"] = serverdefinition.Resource{}
 	delete(first.Resources, "gemini")
 	first.HarnessProfiles["codex"].Codex.Model = "changed"
 
 	second := newServerDefinition("second", false)
-	if second.Resources["openai-key"].Auth.Driver != "api_key" || len(second.Resources) != 4 || second.HarnessProfiles["codex"].Codex.Model != "" {
+	if second.Resources["openai"].Use != "alloy.openai" || len(second.Resources) != 3 || second.HarnessProfiles["codex"].Codex.Model != "" {
 		t.Fatal("servers share mutable defaults")
 	}
 

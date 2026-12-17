@@ -14,57 +14,17 @@ import (
 	"testing"
 
 	"alloy/mcp"
-	"alloy/provider/openai"
 	"alloy/server"
 	"alloy/service"
 )
 
-func TestOpenAIBrowserDeclarationIsLazyAndIndependent(t *testing.T) {
-	first, second := &authMemoryStore{}, &authMemoryStore{}
-
-	srv := server.New(server.WithCredentialStore("provider/personal", first), server.WithCredentialStore("provider/work", second))
-	for _, name := range []string{"personal", "work"} {
-		if err := srv.AddProvider(name, openai.Provider(openai.WithAuth(openai.Browser{}))); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if first.reads.Load() != 0 || second.reads.Load() != 0 {
-		t.Fatal("registration read credentials")
-	}
-
-	runHTTPServer(t, srv)
-
-	for _, name := range []string{"personal", "work"} {
-		state, err := srv.AuthStatus(t.Context(), "provider/"+name)
-		if err != nil || state.State != "setup_required" {
-			t.Fatal(state, err)
-		}
-	}
-}
-
 func TestSharedTypedAuthCannotCrossProtocolAfterFirstBinding(t *testing.T) {
-	store := &authMemoryStore{}
-
-	srv := server.New(server.WithCredentialStore("account", store))
-	if err := srv.AddAuth("account", openai.Browser{}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := srv.AddProvider("first", openai.Provider(openai.WithAuth(service.Use("account")))); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := srv.AddHTTP("second", service.HTTP{BaseURL: "https://api.openai.com/v1", Auth: service.Use("account")}); err == nil {
-		t.Fatal("existing browser runtime bypassed protocol policy")
-	}
-
-	srv = server.New(server.WithCredentialStore("account", store))
+	srv := server.New(server.WithCredentialStore("account", &authMemoryStore{}))
 	if err := srv.AddAuth("account", mcp.Authorization{}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddMCP("first", mcp.Config{URL: "https://example.com/mcp", Authentication: service.Use("account")}); err != nil {
+	if err := srv.AddMCP("first", mcp.Config{URL: "https://example.com/mcp", Auth: service.Use("account")}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,7 +49,7 @@ func TestMCPSetupPreservesSafeIssuerApprovalRequirement(t *testing.T) {
 	endpoint = remote.URL + "/mcp"
 
 	srv := server.New(server.WithCredentialStore("mcp/native", &authMemoryStore{}))
-	if err := srv.AddMCP("native", mcp.Config{URL: endpoint, Authentication: mcp.NativeAuthorization{}}); err != nil {
+	if err := srv.AddMCP("native", mcp.Config{URL: endpoint, Auth: mcp.NativeAuthorization{}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,7 +102,7 @@ func TestMCPNativeNegotiation(t *testing.T) {
 			defer upstream.Close()
 
 			srv := server.New(server.WithCredentialStore("mcp/native", store))
-			if err := srv.AddMCP("native", mcp.Config{URL: upstream.URL + "/mcp", Authentication: mcp.NativeAuthorization{}}); err != nil {
+			if err := srv.AddMCP("native", mcp.Config{URL: upstream.URL + "/mcp", Auth: mcp.NativeAuthorization{}}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -253,7 +213,7 @@ func TestMCPNativeRequiresActualInitializationResult(t *testing.T) {
 	defer upstream.Close()
 
 	srv := server.New(server.WithCredentialStore("mcp/native", store))
-	if err := srv.AddMCP("native", mcp.Config{URL: upstream.URL, Authentication: mcp.NativeAuthorization{}}); err != nil {
+	if err := srv.AddMCP("native", mcp.Config{URL: upstream.URL, Auth: mcp.NativeAuthorization{}}); err != nil {
 		t.Fatal(err)
 	}
 

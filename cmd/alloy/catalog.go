@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"alloy/internal/localstate"
+	"alloy/internal/provider/presets"
 
 	"charm.land/huh/v2"
 )
@@ -23,14 +25,16 @@ type capabilityView struct {
 // logged-in accounts, installed harnesses, or verified upstream availability.
 func supportedCapabilities(cfg *config) []capabilityView {
 	entries := []capabilityView{
-		{ID: "alloy.openai", Kind: "provider", AuthMethods: []string{"browser", "api_key"}},
-		{ID: "google", Kind: "provider", AuthMethods: []string{"api_key"}},
-		{ID: "anthropic", Kind: "provider", AuthMethods: []string{"api_key"}},
+		{ID: "custom", Kind: "provider", AuthMethods: []string{"api_key", "oauth", "none"}},
 		{ID: "http", Kind: "http", AuthMethods: []string{"api_key", "oauth", "none"}},
 		{ID: "mcp", Kind: "mcp", AuthMethods: []string{"native", "api_key", "mcp_oauth", "none"}},
 		{ID: "codex", Kind: "harness"},
 		{ID: "opencode", Kind: "harness"},
 	}
+	for _, adapter := range presets.Names() {
+		entries = append(entries, capabilityView{ID: "alloy." + adapter, Kind: "provider", AuthMethods: []string{"api_key"}})
+	}
+
 	for i := range entries {
 		entry := &entries[i]
 		entry.Supported = true
@@ -49,7 +53,12 @@ func supportedCapabilities(cfg *config) []capabilityView {
 		for _, name := range sortedKeys(d.Resources) {
 			r := d.Resources[name]
 
-			match := r.Kind == entry.Kind && (r.Kind != "provider" || r.Adapter == entry.ID || r.Adapter == "openai" && entry.ID == "alloy.openai")
+			adapter := strings.TrimPrefix(entry.ID, "alloy.")
+			if entry.ID == "custom" {
+				adapter = ""
+			}
+
+			match := r.Kind == entry.Kind && (r.Kind != "provider" || r.Adapter == adapter)
 			if match {
 				entry.Instances = append(entry.Instances, name)
 			}

@@ -65,12 +65,12 @@ func TestPresetExpansionAndOwnership(t *testing.T) {
 	}
 
 	personal := resolved.Resources["personal"]
-	if personal.Use != "" || personal.Kind != "provider" || personal.Adapter != "openai" || personal.Endpoint != "https://api.openai.com/v1" || personal.Auth.Driver != "openai" || personal.Auth.Method != "browser" || personal.Auth.Source.Type != "managed" {
+	if personal.Use != "" || personal.Kind != "provider" || personal.Adapter != "openai" || personal.Endpoint != "https://api.openai.com/v1" || personal.Auth.Driver != "api_key" || personal.Auth.Apply.Name != "Authorization" || personal.Auth.Source.Type != "managed" {
 		t.Fatalf("unexpected preset expansion: %#v", personal)
 	}
 
 	work := resolved.Resources["work"]
-	if work.Auth.Method != "" || work.Auth.Driver != "api_key" || work.Auth.Source.Env != "OPENAI_WORK_API_KEY" || work.Auth.Apply.Name != "Authorization" {
+	if work.Auth.Driver != "api_key" || work.Auth.Source.Env != "OPENAI_WORK_API_KEY" || work.Auth.Apply.Name != "Authorization" {
 		t.Fatalf("override was merged with browser fields: %#v", work.Auth)
 	}
 
@@ -109,7 +109,7 @@ func TestInvalidDefinitions(t *testing.T) {
 		"remote access":            `{"schema_version":1,"name":"test","access":{"mode":"public"},"resources":{}}`,
 		"invalid alias":            document(`{"../a":{"use":"alloy.openai"}}`),
 		"integer resource":         document(`{"a":1}`),
-		"unsupported noauth":       document(`{"a":{"use":"alloy.openai","auth":{"mode":"none"}}}`),
+		"unsupported mode":         document(`{"a":{"use":"alloy.openai","auth":{"mode":"fallback"}}}`),
 		"native mode on HTTP":      document(`{"a":{"kind":"http","endpoint":"https://example.com","auth":{"mode":"mcp_native"}}}`),
 		"mixed auth variants":      document(`{"a":{"use":"alloy.openai","auth":{"mode":"none","driver":"api_key"}}}`),
 		"empty disallowed field":   document(`{"a":{"use":"alloy.openai","auth":{"driver":"openai","token_url":""}}}`),

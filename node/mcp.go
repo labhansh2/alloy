@@ -9,9 +9,9 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	"alloy/internal/wire"
 
 	"alloy/internal/nodesession"
-	"alloy/internal/wire"
 	"alloy/mcp"
 )
 

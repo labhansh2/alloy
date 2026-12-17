@@ -10,7 +10,6 @@ import (
 	"syscall"
 
 	"alloy/mcp"
-	"alloy/provider"
 	"alloy/provider/google"
 	"alloy/provider/openai"
 	"alloy/server"
@@ -55,34 +54,10 @@ func run() error {
 
 func loginConnections(ctx context.Context, srv *server.Server, selections ...string) error {
 	if len(selections) == 0 {
-		return srv.Login(ctx, server.LoginOptions{})
+		return srv.LoginAuth(ctx, service.LoginOptions{})
 	}
 
-	var (
-		openAISelected bool
-		declarations   []string
-	)
-
-	for _, selection := range selections {
-		if selection == "provider/openai" {
-			openAISelected = true
-			continue
-		}
-
-		declarations = append(declarations, selection)
-	}
-
-	if len(declarations) > 0 {
-		if err := srv.LoginAuth(ctx, service.LoginOptions{}, declarations...); err != nil {
-			return err
-		}
-	}
-
-	if openAISelected {
-		return openAIProvider().Login(ctx, provider.LoginOptions{})
-	}
-
-	return nil
+	return srv.LoginAuth(ctx, service.LoginOptions{}, selections...)
 }
 
 // Different programs share selected upstream connections, not each other's grants.
@@ -115,15 +90,15 @@ func register(srv *server.Server) error {
 	}
 
 	if err := srv.AddMCP("agentmail", mcp.Config{
-		URL:            "https://mcp.agentmail.to/mcp",
-		Authentication: service.APIKey{Header: "X-API-Key", Source: service.Managed(), SetupURL: "https://console.agentmail.to"},
+		URL:  "https://mcp.agentmail.to/mcp",
+		Auth: service.APIKey{Header: "X-API-Key", Source: service.Managed(), SetupURL: "https://console.agentmail.to"},
 	}); err != nil {
 		return err
 	}
 
 	if err := srv.AddMCP("notion", mcp.Config{
-		URL:            "https://mcp.notion.com/mcp",
-		Authentication: mcp.Authorization{Issuer: "https://mcp.notion.com"},
+		URL:  "https://mcp.notion.com/mcp",
+		Auth: mcp.Authorization{Issuer: "https://mcp.notion.com"},
 	}); err != nil {
 		return err
 	}
@@ -134,20 +109,16 @@ func register(srv *server.Server) error {
 	}
 
 	if err := srv.AddMCP("local", mcp.Config{
-		URL: localURL, Authentication: service.NoAuth{},
+		URL: localURL, Auth: service.NoAuth{},
 	}); err != nil {
 		return err
 	}
 
-	if err := srv.AddProvider("openai", openAIProvider()); err != nil {
+	if err := srv.AddProvider("openai", openai.Provider()); err != nil {
 		return err
 	}
 
 	return srv.AddProvider("google", google.Provider(
 		google.WithAuth(service.APIKey{Source: service.Managed()}),
 	))
-}
-
-func openAIProvider() provider.Config {
-	return openai.Provider(openai.WithoutEnvironmentCredentials())
 }

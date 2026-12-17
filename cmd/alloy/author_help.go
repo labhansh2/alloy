@@ -4,7 +4,8 @@ const authorHelp = `Alloy capability authoring
 
   alloy catalog [--json]                      supported, not auto-configured
   alloy providers add openai [--name work] [--server name]
-  alloy providers add google|anthropic [--name alias]
+  alloy providers add <preset> [--name alias]  see alloy catalog
+  alloy providers add local --endpoint http://127.0.0.1:8080/v1 --auth none
   alloy resources add personal --use alloy.openai
   alloy http add github --endpoint https://api.github.com --auth api_key --header Authorization
   alloy mcps add notion --endpoint https://mcp.notion.com/mcp
@@ -20,9 +21,9 @@ stay stopped. Identical add/update is a no-op. No login is initiated by editing.
 Removal never cascades through dependencies or deletes saved credentials.
 
 Resource options:
-  --use alloy.openai | --kind provider|http|mcp --adapter <provider>
+  --use <alloy.preset> | --kind provider|http|mcp [--adapter <provider>]
   --endpoint <url> --timeout 30s --max-request-bytes 1048576
-  --auth browser|api_key|oauth|mcp_oauth|native|none
+  --auth api_key|oauth|mcp_oauth|native|none
   --auth-profile <name> --source managed|environment --env <VARIABLE_NAME>
   --header <name> --setup-url <url>
   --issuer <url> --client-id <public-id> --redirect-url <loopback-url>

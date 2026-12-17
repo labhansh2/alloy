@@ -389,7 +389,7 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		}
 	}
 
-	if !a.interactive() && (auth.Driver == "openai" || auth.Driver == "oauth" || auth.Driver == "mcp_oauth" || auth.Mode == "mcp_native") {
+	if !a.interactive() && (auth.Driver == "oauth" || auth.Driver == "mcp_oauth" || auth.Mode == "mcp_native") {
 		states, err := authStates(ctx, a.root, cfg)
 		if err != nil {
 			return err
@@ -406,8 +406,13 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		return err
 	}
 
+	options := service.LoginOptions{
+		Replace:     replace,
+		ReadSecret:  func(ctx context.Context) (string, error) { return a.readSetupSecret(ctx, selection) },
+		OpenBrowser: a.openSetupBrowser,
+	}
 	if live {
-		return a.remoteSetup(ctx, cfg, selection, id, replace)
+		return a.remoteSetup(ctx, cfg, id, options)
 	}
 
 	if err := rememberAuth(a.root, cfg); err != nil {
@@ -419,26 +424,14 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		return err
 	}
 
-	setupCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	return srv.LoginAuth(setupCtx, service.LoginOptions{Replace: replace,
-		ReadSecret: func(ctx context.Context) (string, error) { return a.readSetupSecret(ctx, selection) },
-		OpenBrowser: func(ctx context.Context, link string) error {
-			err := a.openSetupBrowser(ctx, link)
-			if err != nil {
-				cancel()
-			}
-
-			return err
-		}}, id)
+	return srv.LoginAuth(ctx, options, id)
 }
 
-func (a *app) remoteSetup(ctx context.Context, cfg config, selection, id string, replace bool) error {
+func (a *app) remoteSetup(ctx context.Context, cfg config, id string, options service.LoginOptions) error {
 	var started struct {
 		ID string `json:"id"`
 	}
-	if err := controlValue(ctx, a.root, cfg.Name, "POST", "/auth/setup", setupSelection{Selection: id, Replace: replace, Revision: definitionRevision(cfg.Definition)}, &started); err != nil {
+	if err := controlValue(ctx, a.root, cfg.Name, "POST", "/auth/setup", setupSelection{Selection: id, Replace: options.Replace, Revision: definitionRevision(cfg.Definition)}, &started); err != nil {
 		return err
 	}
 
@@ -486,9 +479,9 @@ func (a *app) remoteSetup(ctx context.Context, cfg config, selection, id string,
 
 			var err error
 			if event.Type == "browser" {
-				err = a.openSetupBrowser(ctx, event.URL)
+				err = options.OpenBrowser(ctx, event.URL)
 			} else {
-				reply.Value, err = a.readSetupSecret(ctx, selection)
+				reply.Value, err = options.ReadSecret(ctx)
 			}
 
 			if err != nil {

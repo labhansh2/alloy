@@ -346,10 +346,14 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 	})
 
 	if openErr != nil {
-		return errors.New("could not open OAuth authorization URL")
+		return openErr
 	}
 
 	if err != nil {
+		return err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -379,6 +383,10 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 
 		if !bytes.Equal(current, previous) {
 			return errors.New("credentials changed during login; refusing to replace newer authority")
+		}
+
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 
 		return saveOAuthProfile(r, oauthProfileRecord{AuthorizationURL: auth, TokenURL: token, Token: authority})

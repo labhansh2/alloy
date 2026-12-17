@@ -2,6 +2,7 @@
 package main
 
 import (
+	"alloy/service"
 	"context"
 	"errors"
 	"flag"
@@ -38,7 +39,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := server.New()
+	srv := server.New(server.WithName("alpha"))
 
 	if path := os.Getenv("ALLOY_EVENT_STORE_PATH"); path != "" {
 		if err := srv.SetEventStorePath(path); err != nil {
@@ -60,7 +61,7 @@ func run() error {
 	}
 
 	if *login {
-		return srv.Login(ctx, server.LoginOptions{Method: "browser"})
+		return srv.LoginAuth(ctx, service.LoginOptions{})
 	}
 
 	if *tunnel {

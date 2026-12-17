@@ -15,6 +15,7 @@ import (
 	"alloy/node"
 	"alloy/provider"
 	"alloy/server"
+	"alloy/service"
 )
 
 const clientToken = "alloy-test-client-token-0123456789abcdef"
@@ -127,7 +128,9 @@ func TestProviderDenialsDoNotReachUpstream(t *testing.T) {
 	auth, _ := provider.BearerToken("upstream-secret")
 
 	srv := server.New()
-	if err := srv.AddProvider("test", provider.Config{BaseURL: upstream.URL, Auth: auth}); err != nil {
+
+	declaration := providerTestAuth(t, srv, auth)
+	if err := srv.AddProvider("test", provider.Config{HTTP: service.HTTP{BaseURL: upstream.URL, Auth: declaration}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -231,7 +234,9 @@ func providerServer(t *testing.T, upstream string, auth provider.Authenticator) 
 	t.Helper()
 
 	srv := server.New()
-	if err := srv.AddProvider("test", provider.Config{BaseURL: upstream, Auth: auth}); err != nil {
+
+	declaration := providerTestAuth(t, srv, auth)
+	if err := srv.AddProvider("test", provider.Config{HTTP: service.HTTP{BaseURL: upstream, Auth: declaration}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -242,6 +247,20 @@ func providerServer(t *testing.T, upstream string, auth provider.Authenticator) 
 	start(t, srv.Run, srv.Ready())
 
 	return srv
+}
+
+type providerTestDriver struct{ authenticate provider.Authenticator }
+
+func (d providerTestDriver) Inspect(context.Context) (service.Status, error) {
+	return service.Status{State: "ready"}, nil
+}
+func (d providerTestDriver) Login(context.Context, service.LoginOptions) error { return nil }
+func (d providerTestDriver) Authenticate(r *http.Request) error                { return d.authenticate(r) }
+func providerTestAuth(t *testing.T, srv *server.Server, auth provider.Authenticator) service.Auth {
+	t.Helper()
+	server.WithAuthDriver("test", func(service.DriverConfig) (service.Driver, error) { return providerTestDriver{auth}, nil })(srv)
+
+	return service.Custom{Driver: "test"}
 }
 
 func authenticatedNode(t *testing.T, srv *server.Server, token string) *node.Node {

@@ -144,8 +144,6 @@ func (op authorArgs) authentication(previous *serverdefinition.Auth) (*serverdef
 			a = serverdefinition.Auth{Mode: "none"}
 		case "native":
 			a = serverdefinition.Auth{Mode: "mcp_native"}
-		case "browser":
-			a = serverdefinition.Auth{Driver: "openai", Method: "browser"}
 		}
 	}
 
@@ -204,13 +202,9 @@ func (op authorArgs) resource(previous serverdefinition.Resource) (string, serve
 	r := previous
 
 	if op.verb == "add" && op.group == "providers" && !op.has("use") && !op.has("adapter") {
-		switch op.name {
-		case "openai":
-			r = serverdefinition.Resource{Use: "alloy.openai"}
-		case "google", "anthropic":
-			r = serverdefinition.Resource{Kind: "provider", Adapter: op.name, Auth: &serverdefinition.Auth{Driver: "api_key"}}
-		default:
-			return name, r, errors.New("select a supported provider or specify --adapter; see alloy catalog")
+		use := "alloy." + op.name
+		if serverdefinition.PresetAuth(use) != nil {
+			r = serverdefinition.Resource{Use: use}
 		}
 	}
 
@@ -279,11 +273,12 @@ func (op authorArgs) resource(previous serverdefinition.Resource) (string, serve
 	}
 
 	baseAuth := r.Auth
-	if baseAuth == nil && r.Use == "alloy.openai" && op.changesAuthentication() {
-		baseAuth = &serverdefinition.Auth{Driver: "openai", Method: "browser"}
+	if baseAuth == nil && op.changesAuthentication() {
+		baseAuth = serverdefinition.PresetAuth(r.Use)
 	}
 
 	auth, err := op.authentication(baseAuth)
+
 	r.Auth = auth
 
 	return name, r, err

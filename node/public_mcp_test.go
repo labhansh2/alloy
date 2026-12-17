@@ -9,11 +9,12 @@ import (
 	"alloy/mcp"
 	"alloy/node"
 	"alloy/server"
+	"alloy/service"
 )
 
 func TestPublicMCPRequiresReadyTunnel(t *testing.T) {
 	srv := server.New()
-	if err := srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }}); err != nil {
+	if err := srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: service.NoAuth{}}); err != nil {
 		t.Fatal(err)
 	}
 

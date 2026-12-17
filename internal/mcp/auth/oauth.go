@@ -26,7 +26,6 @@ type Config struct {
 	ClientID            string
 	RedirectURL         string
 	Scopes              []string
-	TokenEnv            string
 	IntrospectionURL    string
 	IdentityFields      []string
 }
@@ -36,7 +35,6 @@ type Manager struct {
 	endpoint       string
 	resourceOrigin string
 	client         *http.Client
-	env            func(string) string
 	output         func(string)
 	browser        func(context.Context, string) error
 }
@@ -91,35 +89,12 @@ func New(config Config) (*Manager, error) {
 			Timeout:       30 * time.Second,
 			CheckRedirect: upstream.RejectRedirect,
 		},
-		env:     os.Getenv,
 		output:  func(message string) { fmt.Fprintln(os.Stderr, message) },
 		browser: upstream.OpenBrowser,
 	}, nil
 }
 
-func (m *Manager) environmentAuth() (func(*http.Request) error, bool, error) {
-	if m.config.TokenEnv == "" {
-		return nil, false, nil
-	}
-
-	value := m.env(m.config.TokenEnv)
-	if value == "" {
-		return nil, false, nil
-	}
-
-	auth, err := upstream.BearerToken(value)
-	if err != nil {
-		return nil, true, fmt.Errorf("%s must contain a printable bearer token without whitespace", m.config.TokenEnv)
-	}
-
-	return auth, true, nil
-}
-
 func (m *Manager) Check(ctx context.Context) error {
-	if _, present, err := m.environmentAuth(); present {
-		return err
-	}
-
 	_, err := m.token(ctx)
 
 	return err
@@ -127,14 +102,6 @@ func (m *Manager) Check(ctx context.Context) error {
 
 // Inspect reads local state only; unlike Check it never renews credentials.
 func (m *Manager) Inspect(ctx context.Context) (string, error) {
-	if _, present, err := m.environmentAuth(); present {
-		if err != nil {
-			return "setup_required", nil
-		}
-
-		return "ready", nil
-	}
-
 	state := "setup_required"
 
 	err := m.config.Store.WithRecord(ctx, func(r credentials.Record) error {
@@ -163,14 +130,6 @@ func (m *Manager) Inspect(ctx context.Context) (string, error) {
 func (m *Manager) Authenticate(r *http.Request) error {
 	if r.URL.String() != m.endpoint {
 		return errors.New("MCP credentials may only be sent to the configured resource")
-	}
-
-	if auth, present, err := m.environmentAuth(); present {
-		if err != nil {
-			return err
-		}
-
-		return auth(r)
 	}
 
 	token, err := m.token(r.Context())

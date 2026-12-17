@@ -1,0 +1,43 @@
+// Package presets describes the fixed upstreams shared by the Go adapters and
+// the versioned server definition validator.
+package presets
+
+import (
+	"maps"
+	"slices"
+)
+
+const (
+	OpenAI      = "openai"
+	Anthropic   = "anthropic"
+	Google      = "google"
+	XAI         = "xai"
+	OpenRouter  = "openrouter"
+	Vercel      = "vercel"
+	OpenCodeZen = "opencode-zen"
+	OpenCodeGo  = "opencode-go"
+	Groq        = "groq"
+	DeepSeek    = "deepseek"
+)
+
+type Preset struct {
+	Endpoint     string
+	APIKeyHeader string
+	SetupURL     string
+}
+
+var builtins = map[string]Preset{
+	OpenAI:    {Endpoint: "https://api.openai.com/v1", APIKeyHeader: "Authorization", SetupURL: "https://platform.openai.com/api-keys"},
+	Anthropic: {Endpoint: "https://api.anthropic.com", APIKeyHeader: "X-Api-Key", SetupURL: "https://console.anthropic.com/settings/keys"},
+	Google: {
+		Endpoint: "https://generativelanguage.googleapis.com", APIKeyHeader: "X-Goog-Api-Key", SetupURL: "https://aistudio.google.com/apikey",
+	},
+}
+
+func Names() []string { return slices.Sorted(maps.Keys(builtins)) }
+
+func Lookup(name string) (Preset, bool) {
+	preset, ok := builtins[name]
+
+	return preset, ok
+}

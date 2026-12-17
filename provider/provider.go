@@ -3,7 +3,6 @@
 package provider
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -20,37 +19,11 @@ type Authenticator func(request *http.Request) error
 // Config registers an operator-approved upstream, not an Alloy model catalog.
 // HTTPS is required except for explicitly configured loopback HTTP services.
 type Config struct {
-	BaseURL string
-	// Authentication is the declarative alternative to legacy callbacks. Do not
-	// combine it with Auth, CheckAuth, or Login. Missing login never blocks Run.
-	Authentication service.Auth
+	service.HTTP
 	// AuthPolicy supplies adapter-supported methods and defaults.
 	AuthPolicy service.Policy
-	// PrepareRequest applies vendor query/header policy before shared auth.
-	// It is trusted adapter code, not part of a serializable declaration.
+	// PrepareRequest supplies trusted preset sanitization before authentication.
 	PrepareRequest func(*http.Request)
-	Auth           Authenticator
-	// CheckAuth validates managed credentials before the server opens a listener.
-	// Nil leaves credential validation to the explicit authenticator.
-	CheckAuth func(context.Context) error
-	// Login performs explicit provider setup. It is never called by normal Run.
-	Login func(context.Context, LoginOptions) error
-	// Timeout bounds an entire upstream request, including streamed output.
-	// Zero selects one minute.
-	Timeout time.Duration
-	// MaxRequestBytes bounds buffered request bodies. Zero selects 1 MiB.
-	MaxRequestBytes int64
-}
-
-// FromHTTP keeps native HTTP behavior while registering provider permissions.
-func FromHTTP(config service.HTTP) Config {
-	return Config{BaseURL: config.BaseURL, Authentication: config.Auth, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes}
-}
-
-// LoginOptions selects an explicit provider login method. Providers document
-// their supported methods; a zero value selects their browser flow.
-type LoginOptions struct {
-	Method string
 }
 
 // HTTPClient supplies a native client with no environment proxy, no redirects,

@@ -117,7 +117,7 @@ func TestInstallInitializesAndReportsWithoutLogin(t *testing.T) {
 	var response struct {
 		Data installationView `json:"data"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &response); err != nil || !response.Data.SupervisorRunning || len(response.Data.Providers) != 4 || len(response.Data.HarnessProfiles) != 2 || len(response.Data.NextSteps) == 0 {
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil || !response.Data.SupervisorRunning || len(response.Data.Providers) != 3 || len(response.Data.HarnessProfiles) != 2 || len(response.Data.NextSteps) == 0 {
 		t.Fatal("invalid structured installation result", out.String(), err)
 	}
 

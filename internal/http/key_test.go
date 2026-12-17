@@ -10,7 +10,6 @@ import (
 
 	"alloy/credentials"
 	auth "alloy/internal/http"
-	"alloy/provider/google"
 )
 
 type memoryStore struct {
@@ -55,7 +54,7 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 		t.Fatal("missing credential accepted")
 	}
 
-	if err := google.LoginAPIKey(ctx, store, "managed-key"); err != nil {
+	if err := key.Login(ctx, "managed-key"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,15 +62,16 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 		t.Fatal("invalid login accepted")
 	}
 
-	provider, err := google.Managed(store)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	r, _ := http.NewRequest("GET", "https://generativelanguage.googleapis.com/v1?key=node-key&access_token=node-token&keep=yes", nil)
 	r.Header.Set("X-Goog-User-Project", "node-billing")
 
-	if err := provider.Auth(r); err != nil {
+	query := r.URL.Query()
+	query.Del("key")
+	query.Del("access_token")
+	r.URL.RawQuery = query.Encode()
+	r.Header.Del("X-Goog-User-Project")
+
+	if err := key.Authenticate(r); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,7 +87,7 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := provider.Auth(r); err == nil {
+	if err := key.Authenticate(r); err == nil {
 		t.Fatal("logout retained cached authority or used environment")
 	}
 }

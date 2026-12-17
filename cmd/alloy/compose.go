@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"alloy/harness"
+	"alloy/internal/provider/presets"
 	"alloy/internal/serverdefinition"
 	"alloy/mcp"
 	"alloy/provider"
 	"alloy/provider/anthropic"
+	"alloy/provider/custom"
 	"alloy/provider/google"
 	"alloy/provider/openai"
 	"alloy/server"
@@ -69,22 +71,27 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 
 		switch r.Kind {
 		case "http":
-			err = srv.AddHTTP(name, service.HTTP{BaseURL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
+			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes}
+
+			err = srv.AddHTTP(name, config)
 		case "mcp":
-			err = srv.AddMCP(name, mcp.Config{URL: r.Endpoint, Authentication: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
+			err = srv.AddMCP(name, mcp.Config{URL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
 		case "provider":
 			var p provider.Config
 
 			switch r.Adapter {
-			case "openai":
+			case presets.OpenAI:
 				p = openai.Provider(openai.WithAuth(auth))
-			case "google":
+			case presets.Google:
 				p = google.Provider(google.WithAuth(auth))
-			case "anthropic":
+			case presets.Anthropic:
 				p = anthropic.Provider(anthropic.WithAuth(auth))
+			default:
+				p = custom.Provider(service.HTTP{BaseURL: r.Endpoint, Auth: auth})
 			}
 
 			p.Timeout, p.MaxRequestBytes = timeout, maxBytes
+
 			err = srv.AddProvider(name, p)
 		}
 
@@ -134,8 +141,6 @@ func declaredAuth(a serverdefinition.Auth) (service.Auth, error) {
 	}
 
 	switch a.Driver {
-	case "openai":
-		return openai.Browser{}, nil
 	case "api_key":
 		key := service.APIKey{Source: source}
 		if a.Apply != nil {

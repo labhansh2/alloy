@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +23,7 @@ import (
 	"alloy/internal/serverdefinition"
 	"alloy/node"
 	"alloy/server"
+	"alloy/service"
 	"github.com/zalando/go-keyring"
 )
 
@@ -437,4 +442,159 @@ func TestManagementResponseErrorsAreSanitized(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "private-secret") {
 		t.Fatal("unsafe management error", err)
 	}
+}
+
+func TestCustomProviderBrowserSetupAndNativeRequests(t *testing.T) {
+	root := testHome(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
+
+	callback, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	redirect := "http://" + callback.Addr().String() + "/callback"
+	_ = callback.Close()
+
+	var exchanges, requests atomic.Int32
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/authorize":
+			q := r.URL.Query()
+			if q.Get("redirect_uri") != redirect || q.Get("code_challenge_method") != "S256" {
+				t.Error("browser setup did not carry the registered redirect or PKCE")
+			}
+
+			http.Redirect(w, r, redirect+"?"+url.Values{"state": {q.Get("state")}, "code": {"local-code"}}.Encode(), http.StatusFound)
+		case "/token":
+			exchanges.Add(1)
+
+			if err := r.ParseForm(); err != nil || r.Form.Get("client_id") != "native-client" || r.Form.Get("code") != "local-code" || r.Form.Get("code_verifier") == "" {
+				t.Error("invalid exchange form", err)
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"access_token":"upstream-only","token_type":"Bearer","expires_in":3600}`)
+		case "/native/v1/chat/completions":
+			requests.Add(1)
+
+			body, _ := io.ReadAll(r.Body)
+			if r.Header.Get("Authorization") != "Bearer upstream-only" || r.Header.Get("X-OpenCode-Session") != "test-session" || string(body) != `{"model":"native-model"}` {
+				t.Error("native request or upstream credential was changed")
+			}
+
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: native stream\n\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	command(t, "create", "--clean", "--name", "native")
+	command(t, "native", "stop")
+	authorCommand(t, "providers", "add", "inference", "--endpoint", upstream.URL+"/native/v1", "--auth", "oauth",
+		"--authorization-url", upstream.URL+"/authorize", "--token-url", upstream.URL+"/token", "--client-id", "native-client",
+		"--redirect-url", redirect, "--timeout", "15s", "--max-request-bytes", "128")
+
+	authored, err := readConfig(root, "native")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := inProcessDaemon(t, root, authored.Definition)
+
+	consumer, err := node.New(node.Config{Name: "consumer", ServerName: "native"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	connection, err := consumer.Provider(t.Context(), "inference")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := func() (int, string) {
+		t.Helper()
+
+		r, _ := http.NewRequestWithContext(t.Context(), "POST", connection.BaseURL()+"chat/completions", strings.NewReader(`{"model":"native-model"}`))
+		r.Header.Set("Authorization", "Bearer "+connection.Token())
+		r.Header.Set("X-OpenCode-Session", "test-session")
+
+		response, err := connection.HTTPClient().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+
+		data, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return response.StatusCode, string(data)
+	}
+
+	if status, _ := request(); status != http.StatusBadGateway || exchanges.Load() != 0 || requests.Load() != 0 {
+		t.Fatal("startup or an unauthenticated inference request contacted upstream", status)
+	}
+
+	assertState := func(want string) {
+		t.Helper()
+
+		states, err := authStates(t.Context(), root, cfg)
+		if err != nil || states["inference"].State != want {
+			t.Fatalf("auth status = %v, %v; want %s", states, err, want)
+		}
+	}
+	assertState("setup_required")
+
+	a := &app{root: root}
+
+	open := func(ctx context.Context, link string) error {
+		r, err := http.NewRequestWithContext(ctx, "GET", link, nil)
+		if err != nil {
+			return err
+		}
+
+		response, err := upstream.Client().Do(r)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+
+		if response.StatusCode != http.StatusOK {
+			return errors.New("authorization callback failed")
+		}
+
+		return nil
+	}
+	if err := a.remoteSetup(t.Context(), cfg, "provider/inference", service.LoginOptions{OpenBrowser: open}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertState("ready")
+
+	if status, body := request(); status != http.StatusOK || body != "data: native stream\n\n" {
+		t.Fatal("provider response failed", status, body)
+	}
+
+	canceled := errors.New("browser canceled")
+
+	err = a.remoteSetup(t.Context(), cfg, "provider/inference", service.LoginOptions{Replace: true, OpenBrowser: func(ctx context.Context, link string) error {
+		if err := open(ctx, link); err != nil {
+			return err
+		}
+
+		return canceled
+	}})
+	if !errors.Is(err, canceled) || exchanges.Load() != 1 {
+		t.Fatal("canceled browser setup triggered an exchange", err)
+	}
+
+	assertState("ready")
 }

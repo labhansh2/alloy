@@ -1,6 +1,7 @@
 package node_test
 
 import (
+	"alloy/service"
 	"context"
 	"fmt"
 	"net/http"
@@ -62,10 +63,10 @@ func TestNativeMCPConnection(t *testing.T) {
 			defer remote.Close()
 
 			srv := server.New()
-			if err := srv.AddMCP("notes", mcp.Config{URL: remote.URL + "/mcp", Auth: func(r *http.Request) error {
-				r.Header.Set("Authorization", "Bearer upstream-secret")
-				return nil
-			}}); err != nil {
+
+			t.Setenv("TEST_MCP_UPSTREAM_KEY", "upstream-secret")
+
+			if err := srv.AddMCP("notes", mcp.Config{URL: remote.URL + "/mcp", Auth: service.APIKey{Header: "Authorization", Source: service.Environment("TEST_MCP_UPSTREAM_KEY")}}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -159,7 +160,7 @@ func TestNativeMCPConnection(t *testing.T) {
 
 func TestMCPAccessDenied(t *testing.T) {
 	srv := server.New()
-	if err := srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }}); err != nil {
+	if err := srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: service.NoAuth{}}); err != nil {
 		t.Fatal(err)
 	}
 
