@@ -2,23 +2,23 @@
 
 Use Sign in with ChatGPT to run one OpenAI Responses request from an ordinary
 Go node. Alloy manages the browser login and keeps the OpenAI tokens on the
-server. The same [server definition](cli-auth-smoke/server.json) includes
-optional MCP and GitHub checks.
+server. The example server also includes optional MCP and GitHub checks.
 
 ## Build the server from scratch
 
 Run from the repository root. Install this checkout with `go install ./cmd/alloy`
-and make sure `alloy` is on your `PATH`. The commands below build the same
-definition as the checked-in [`server.json`](cli-auth-smoke/server.json) using
-only CLI commands. They stop the empty server while adding resources, then start
-it with the complete configuration.
+and make sure `alloy` is on your `PATH`. The path passed to `alloy create` is
+the parent directory: Alloy creates the server and writes its generated
+`server.json` under `examples/cli-auth-smoke/cli-auth-smoke/`. The commands
+stop the empty server while adding resources, then start it with the complete
+configuration.
 
-Use a fresh server named `cli-auth-smoke`, which the smoke nodes expect. If that
-name is already in use, set `ALLOY_HOME` to a fresh directory and keep it set
-when running the CLI and nodes.
+Use a fresh server named `cli-auth-smoke`, which the smoke nodes expect. The
+name must be unregistered in your Alloy home and the target server directory
+must not already exist.
 
 ```sh
-alloy create --clean --name cli-auth-smoke
+alloy create ./examples/cli-auth-smoke --clean --name cli-auth-smoke
 alloy cli-auth-smoke stop
 
 alloy cli-auth-smoke providers add openai \
