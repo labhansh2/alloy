@@ -29,6 +29,10 @@ alloy cli-auth-smoke mcps add notion \
 alloy cli-auth-smoke mcps add agentmail \
   --endpoint https://mcp.agentmail.to/mcp \
   --auth api_key --header X-API-Key --setup-url https://console.agentmail.to
+alloy cli-auth-smoke mcps add drive \
+  --endpoint https://drivemcp.googleapis.com/mcp/v1 \
+  --auth mcp_oauth --issuer https://accounts.google.com \
+  --scope https://www.googleapis.com/auth/drive.readonly
 alloy cli-auth-smoke mcps add browse \
   --endpoint http://127.0.0.1:8765/mcp --auth none
 
@@ -68,9 +72,15 @@ npx -y supergateway@4.5.0 \
 ```
 
 The MCP node calls Notion's `notion-get-self`, lists up to five AgentMail
-inboxes, and discovers the browser MCP tools. Notion uses browser consent,
-AgentMail uses a managed API key, and the loopback bridge needs no upstream
-credential.
+inboxes, lists metadata for up to one recent Drive file, and discovers the
+browser MCP tools. Notion uses browser consent, AgentMail uses a managed API
+key, and the loopback bridge needs no upstream credential.
+
+Drive is bound to Google's OAuth metadata and the read-only Drive scope. Google
+does not expose dynamic client registration and requires a pre-registered OAuth
+client with a client secret and the AI-powered agent setting. The current MCP
+OAuth flow supports public clients and same-origin issuer endpoints, so Drive
+login is not yet supported; the Drive call will fail until that setup exists.
 
 ```sh
 alloy cli-auth-smoke login notion

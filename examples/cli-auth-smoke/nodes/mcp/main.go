@@ -35,6 +35,7 @@ func run() error {
 	}{
 		{resource: "notion", tool: "notion-get-self", args: map[string]any{}},
 		{resource: "agentmail", tool: "list_inboxes", args: map[string]any{"limit": 5}},
+		{resource: "drive", tool: "list_recent_files", args: map[string]any{"pageSize": 1, "excludeContentSnippets": true}},
 	} {
 		connection, err := n.MCP(ctx, check.resource)
 		if err != nil {

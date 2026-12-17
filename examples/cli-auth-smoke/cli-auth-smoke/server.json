@@ -26,6 +26,17 @@
         "mode": "none"
       }
     },
+    "drive": {
+      "kind": "mcp",
+      "endpoint": "https://drivemcp.googleapis.com/mcp/v1",
+      "auth": {
+        "driver": "mcp_oauth",
+        "issuer": "https://accounts.google.com",
+        "scopes": [
+          "https://www.googleapis.com/auth/drive.readonly"
+        ]
+      }
+    },
     "github": {
       "kind": "http",
       "endpoint": "https://api.github.com",
