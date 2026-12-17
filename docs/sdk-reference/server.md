@@ -17,7 +17,7 @@ func (s *Server) Addr() string
 
 `New` and built-in options perform no I/O or background work. `WithName` selects a stable managed-credential namespace, not remote identity. Store/driver options inject Go runtime dependencies separately from declarations. Store IDs are named profile IDs or `http/<name>`, `provider/<name>`, `mcp/<name>` for inline auth; use separate records per selected ID/account.
 
-`Run` performs legacy callback auth checks, reports nonfatal declarative-auth warnings without renewing, binds `127.0.0.1` on an available port, and blocks until cancellation/failure. Declarative capabilities can remain unavailable pending setup; mixed legacy registrations still retain fatal preflight. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
+`Run` reports nonfatal auth warnings without renewing, binds `127.0.0.1` on an available port, and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
 
 `Ready` closes after binding, stays closed after shutdown, and never closes on startup failure. Observe `Run`'s result/context as well. `Addr` is empty before binding and retains its last value after shutdown; neither is a continuing liveness check.
 
@@ -68,21 +68,17 @@ type ConnectedNode struct {
 ## Explicit authentication
 
 ```go
-type LoginOptions = provider.LoginOptions
-func (s *Server) Login(ctx context.Context, options LoginOptions) error
-func (s *Server) CheckAuth(ctx context.Context) error
 func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, selections ...string) error
 func (s *Server) AuthStatus(ctx context.Context, resource string) (service.Status, error)
 func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, error)
+func (s *Server) VerifyAuth(ctx context.Context, resource string) (service.VerificationResult, error)
 ```
 
 `LoginAuth` sets up declarative profiles/resources sequentially and deduplicates shared selections. Select bound profile IDs or `http/name`, `provider/name`, `mcp/name`; no selections means all bound declarations. Valid credentials are reused; `Replace` requests supported replacement. It can run alongside `Run` without restarting capabilities. Unknown/unbound selections fail; setup operations within a server do not overlap. Driver errors are sanitized, preserving [safe setup/unavailability errors](service.md#setup-status-and-errors). Cancellation stops further setup; failures otherwise accumulate.
 
 `AuthStatus` accepts a declarative resource ID or bound profile ID and reads local state only, never refreshing or initiating login. `LogoutAuth` accepts a managed profile/resource, removes its local record through optional store deletion, and returns sorted affected resource IDs. It does not revoke upstream authority or recall in-flight credentials; environment/external-only sources have no managed record to delete.
 
-Call legacy `Login` before `Run`; with an empty method it first calls `LoginAuth`, then provider/MCP callbacks run sequentially, collecting failures. Connections without login callbacks use their checks when present. Nonempty method overrides are rejected when declarations are bound; select declarative methods in configuration instead. Login changes credentials, not client grants.
-
-`CheckAuth` combines nonrenewing declaration inspection with legacy checks, which may refresh, and reports missing/unavailable status. It does not open a listener or initiate browser consent, and does not universally prove remote entitlement. Use `AuthStatus` for nonrenewing inspection of a single declaration. `Run` retains fatal preflight only for legacy callbacks; the CLI's catalog composition is separate application behavior.
+`VerifyAuth` explicitly contacts one HTTP/provider resource's configured safe operation; it does not initiate consent or grant access. It returns structured evidence even on verification failure. `AuthStatus` exposes cached evidence without network I/O. See [verification semantics](service.md#request-policy-and-verification). Callback registration, `Login`, and `CheckAuth` are removed; select one declaration and use this common lifecycle.
 
 ## Event storage and logging
 

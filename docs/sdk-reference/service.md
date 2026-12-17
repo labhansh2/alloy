@@ -8,6 +8,8 @@ Import `alloy/service`. Data-only declarations describe upstream HTTP/authentica
 type HTTP struct {
     BaseURL         string
     Auth            Auth
+    Request         RequestPolicy
+    Verify          *Verification
     Timeout         time.Duration
     MaxRequestBytes int64
 }
@@ -21,6 +23,33 @@ func (c Connection) HTTPClient() *http.Client
 Register through `server.AddHTTP`; grant access through `server.Client.HTTP`; resolve through `node.HTTP`. `BaseURL` requires HTTPS or literal-loopback HTTP, with no userinfo/query/fragment or traversal-style path. Explicit supported auth is required. Zero limits select one minute for the complete exchange and 1 MiB buffered uploads; negative limits are rejected.
 
 `NewConnection` packages settings, not an access check. A resolved base URL ends in `/` and targets Alloy's gateway, never upstream directly. `HTTPClient` injects the existing Alloy token only below that gateway origin/path, rejects ambiguous paths/host overrides/redirects, and disables environment proxies. It has no client-wide timeout; callers own deadlines and stream cleanup. `String`/`GoString` redact authority. Every gateway exchange rechecks grants/expiry/revocation.
+
+## Request policy and verification
+
+```go
+type RequestPolicy struct {
+    SetHeaders map[string]string
+    StripHeaders []string
+    StripQuery []string
+}
+type Verification struct {
+    Method string
+    Path string
+}
+type VerificationResult struct {
+    State string
+    CheckedAt time.Time
+    Method string
+    Path string
+    StatusCode int
+}
+```
+
+Policy runs after common caller-authority stripping and before server credential injection. Static headers must be nonsecret; credential, cookie, forwarding, host, transport, and protocol-control headers cannot be set. The selected credential header is also forbidden. There are no templates, scripts, destination rewrites, or credential-bearing query settings. Preset sanitization cannot be disabled by an overlay.
+
+`Verify` optionally declares a safe relative GET/HEAD operation under `BaseURL`; GET is the default. No universal provider probe is assumed. Explicit setup checks configured operations; candidate managed keys must pass before persistence. A later probe failure never rolls back OAuth refresh authority. `VerifyAuth` initiates an explicit check with the same policy/authentication, a 10-second limit, 64-KiB response bound, and no redirects. Bodies and secrets are not exposed in results.
+
+Evidence is process-local and scoped to the resource/configuration/effective credential. States are `verified` (2xx), `rejected` (401), `forbidden` (403), `unavailable` (other statuses or network failure), `unconfigured`, `unknown`, and `stale`. A successful operation proves only that operation at that time, not all permissions, billing, or future access. Ordinary 401/403 responses record passive evidence without retries or credential deletion. Inspection reads cached evidence only; changed/expired credentials make it stale. Custom-driver evidence is reported stale because Alloy cannot identify an opaque driver's effective authority. There is no periodic polling.
 
 ## Built-in authentication
 
@@ -95,6 +124,7 @@ type Setup struct {
 type Status struct {
     State string
     Setup Setup
+    Verification *VerificationResult
 }
 type LoginOptions struct {
     Replace     bool
@@ -103,11 +133,12 @@ type LoginOptions struct {
 }
 var ErrSetupRequired error
 var ErrUnavailable error
+var ErrVerificationFailed error
 ```
 
-States are `ready`, `renewal_required`, `setup_required`, `unavailable`, `not_required`, and `unknown` (MCP-native before negotiation). Inspection reads local state only: presence does not prove remote entitlement, and renewal is not performed by inspection. `LoginOptions` applies to explicit [server setup](server.md#explicit-authentication), never ordinary requests. Default key input is hidden on terminals and bounded on stdin. Custom input/browser callbacks must honor their context and keep secrets out of errors/logs. `Replace` is supported by managed keys, generic OAuth, and OpenAI browser profiles (without switching verified identity); MCP authorization retains its own documented limits.
+States are `ready`, `renewal_required`, `setup_required`, `unavailable`, `not_required`, and `unknown` (MCP-native before negotiation). Inspection reads local state only: presence does not prove remote entitlement, and renewal is not performed by inspection. `LoginOptions` applies to explicit [server setup](server.md#explicit-authentication), never ordinary requests. Default key input is hidden on terminals and bounded on stdin. Custom input/browser callbacks must honor their context and keep secrets out of errors/logs. `Replace` is supported by managed keys and generic OAuth; MCP authorization retains its own documented limits.
 
-`LoginAuth` preserves `ErrSetupRequired` versus `ErrUnavailable` through sanitized errors; use `errors.Is`. Unavailability does not authorize deleting saved authority, switching sources/accounts, or prompting during traffic. HTTP gateway errors remain sanitized native responses, not these Go error values.
+`LoginAuth` preserves `ErrSetupRequired`, `ErrUnavailable`, and `ErrVerificationFailed` through sanitized errors; use `errors.Is`. Unavailability does not authorize deleting saved authority, switching sources/accounts, or prompting during traffic. HTTP gateway errors remain sanitized native responses, not these Go error values.
 
 ## Trusted driver dependency
 
