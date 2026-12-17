@@ -55,6 +55,7 @@ type authRuntime struct {
 	driver  service.Driver
 	binding string
 	store   credentials.Store
+	header  string
 }
 
 // AddAuth declares optional named sharing. Inline authentication is the default.
@@ -444,7 +445,14 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		driver = nativeMCPDriver{manager}
 	}
 
-	return &authRuntime{driver: driver, binding: binding, store: rawStore}, id, nil
+	header := ""
+	if key, ok := declaration.(service.APIKey); ok {
+		header = key.Header
+	} else if method == "oauth" {
+		header = "Authorization"
+	}
+
+	return &authRuntime{driver: driver, binding: binding, store: rawStore, header: header}, id, nil
 }
 
 func (s *Server) commitAuthLocked(id, resource string, runtime *authRuntime) {

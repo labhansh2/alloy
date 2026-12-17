@@ -65,11 +65,10 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 	r, _ := http.NewRequest("GET", "https://generativelanguage.googleapis.com/v1?key=node-key&access_token=node-token&keep=yes", nil)
 	r.Header.Set("X-Goog-User-Project", "node-billing")
 
-	query := r.URL.Query()
-	query.Del("key")
-	query.Del("access_token")
-	r.URL.RawQuery = query.Encode()
-	r.Header.Del("X-Goog-User-Project")
+	policy := auth.RequestPolicy{StripQuery: []string{"key", "access_token"}, StripHeaders: []string{"X-Goog-User-Project"}}
+	if err := policy.Apply(r); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := key.Authenticate(r); err != nil {
 		t.Fatal(err)

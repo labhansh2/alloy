@@ -3,7 +3,6 @@ package provider
 import (
 	"alloy/internal/provider/presets"
 	"alloy/service"
-	"net/http"
 )
 
 // Option selects authentication for a built-in provider preset.
@@ -32,15 +31,7 @@ func FromPreset(name string, options ...Option) Config {
 
 	config := Config{HTTP: service.HTTP{BaseURL: preset.Endpoint, Auth: auth}}
 	config.AuthPolicy = service.Policy{APIKeyHeader: preset.APIKeyHeader, SetupURL: preset.SetupURL}
-	if name == presets.Google {
-		config.PrepareRequest = func(r *http.Request) {
-			query := r.URL.Query()
-			query.Del("key")
-			query.Del("access_token")
-			r.URL.RawQuery = query.Encode()
-			r.Header.Del("X-Goog-User-Project")
-		}
-	}
+	config.RequiredRequest = preset.Request
 
 	return config
 }

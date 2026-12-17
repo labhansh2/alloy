@@ -22,8 +22,8 @@ type Config struct {
 	service.HTTP
 	// AuthPolicy supplies adapter-supported methods and defaults.
 	AuthPolicy service.Policy
-	// PrepareRequest supplies trusted preset sanitization before authentication.
-	PrepareRequest func(*http.Request)
+	// RequiredRequest is non-disableable preset sanitization, merged with Request.
+	RequiredRequest service.RequestPolicy
 }
 
 // HTTPClient supplies a native client with no environment proxy, no redirects,

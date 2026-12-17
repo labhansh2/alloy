@@ -8,15 +8,21 @@ import (
 	"time"
 
 	"alloy/credentials"
+	upstream "alloy/internal/http"
 )
 
 // HTTP declares one fixed upstream. Registration never grants node access.
 type HTTP struct {
 	BaseURL         string
 	Auth            Auth
+	Request         RequestPolicy
 	Timeout         time.Duration
 	MaxRequestBytes int64
 }
+
+// RequestPolicy bounds nonsecret request configuration. It cannot change the
+// destination or set credentials; upstream authentication runs afterward.
+type RequestPolicy = upstream.RequestPolicy
 
 // Auth is an inline declaration or an explicit reference to a named profile.
 type Auth interface{ AuthMethod() string }

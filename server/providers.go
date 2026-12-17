@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	upstream "alloy/internal/http"
 	"alloy/internal/nodesession"
 	providerproxy "alloy/internal/provider/proxy"
 	"alloy/internal/wire"
@@ -33,14 +34,19 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 		return err
 	}
 
-	authenticate := runtime.driver.Authenticate
-	if prepare := config.PrepareRequest; prepare != nil {
-		authenticate = func(r *http.Request) error { prepare(r); return runtime.driver.Authenticate(r) }
+	config.Request, err = upstream.MergePolicy(config.RequiredRequest, config.Request)
+	if err != nil {
+		return err
+	}
+
+	policy, err := upstream.CompilePolicy(config.Request, runtime.header)
+	if err != nil {
+		return err
 	}
 
 	gateway, err := providerproxy.New(providerproxy.Config{
-		BaseURL: config.BaseURL, Auth: authenticate,
-
+		BaseURL: config.BaseURL, Auth: runtime.driver.Authenticate,
+		Request: policy,
 		Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes,
 	})
 	if err != nil {

@@ -49,6 +49,11 @@ func New(config Config) (*Gateway, error) {
 
 	transport := upstream.Transport(config.Timeout)
 
+	policy, err := upstream.CompilePolicy(config.Request, "")
+	if err != nil {
+		return nil, err
+	}
+
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Path = "/" + r.In.PathValue("path")
@@ -60,7 +65,7 @@ func New(config Config) (*Gateway, error) {
 			// service-specific policy belongs in the registered authenticator.
 			upstream.StripCallerAuthority(r.Out.Header)
 		},
-		Transport:     authenticatedTransport{base: transport, auth: config.Auth},
+		Transport:     authenticatedTransport{base: transport, auth: config.Auth, policy: policy},
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -117,12 +122,16 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type authenticatedTransport struct {
-	base http.RoundTripper
-	auth func(*http.Request) error
+	base   http.RoundTripper
+	auth   func(*http.Request) error
+	policy upstream.RequestPolicy
 }
 
 func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	before := *r.URL
+	if err := t.policy.Apply(r); err != nil {
+		return nil, err
+	}
 
 	if err := t.auth(r); err != nil {
 		return nil, errors.New("upstream authentication unavailable")

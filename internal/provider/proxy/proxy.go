@@ -9,6 +9,7 @@ type Gateway = gateway.Gateway
 func New(config Config) (*Gateway, error) {
 	return gateway.New(gateway.Config{
 		BaseURL: config.BaseURL, Auth: config.Auth,
+		Request: config.Request,
 		Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes,
 	})
 }

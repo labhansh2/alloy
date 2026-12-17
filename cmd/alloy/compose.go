@@ -78,6 +78,9 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 		switch r.Kind {
 		case "http":
 			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes}
+			if r.Request != nil {
+				config.Request = *r.Request
+			}
 
 			err = srv.AddHTTP(name, config)
 		case "mcp":
@@ -111,6 +114,10 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 			}
 
 			p.Timeout, p.MaxRequestBytes = timeout, maxBytes
+
+			if r.Request != nil {
+				p.Request = *r.Request
+			}
 
 			err = srv.AddProvider(name, p)
 		}

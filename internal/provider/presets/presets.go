@@ -5,6 +5,8 @@ package presets
 import (
 	"maps"
 	"slices"
+
+	upstream "alloy/internal/http"
 )
 
 const (
@@ -24,6 +26,7 @@ type Preset struct {
 	Endpoint     string
 	APIKeyHeader string
 	SetupURL     string
+	Request      upstream.RequestPolicy
 }
 
 var builtins = map[string]Preset{
@@ -31,6 +34,7 @@ var builtins = map[string]Preset{
 	Anthropic: {Endpoint: "https://api.anthropic.com", APIKeyHeader: "X-Api-Key", SetupURL: "https://console.anthropic.com/settings/keys"},
 	Google: {
 		Endpoint: "https://generativelanguage.googleapis.com", APIKeyHeader: "X-Goog-Api-Key", SetupURL: "https://aistudio.google.com/apikey",
+		Request: upstream.RequestPolicy{StripHeaders: []string{"X-Goog-User-Project"}, StripQuery: []string{"key", "access_token"}},
 	},
 	XAI:         {Endpoint: "https://api.x.ai/v1", APIKeyHeader: "Authorization", SetupURL: "https://console.x.ai/"},
 	OpenRouter:  {Endpoint: "https://openrouter.ai/api/v1", APIKeyHeader: "Authorization", SetupURL: "https://openrouter.ai/keys"},
@@ -45,6 +49,9 @@ func Names() []string { return slices.Sorted(maps.Keys(builtins)) }
 
 func Lookup(name string) (Preset, bool) {
 	preset, ok := builtins[name]
+	preset.Request.SetHeaders = maps.Clone(preset.Request.SetHeaders)
+	preset.Request.StripHeaders = slices.Clone(preset.Request.StripHeaders)
+	preset.Request.StripQuery = slices.Clone(preset.Request.StripQuery)
 
 	return preset, ok
 }

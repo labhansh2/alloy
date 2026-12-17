@@ -236,6 +236,28 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 		}
 	}
 
+	if r.Kind == "mcp" && r.Request != nil {
+		return invalid(path, "MCP uses its own request and verification policy")
+	}
+
+	credentialHeader := ""
+	if auth.Driver == "api_key" && auth.Apply != nil {
+		credentialHeader = auth.Apply.Name
+	}
+
+	if auth.Driver == "oauth" {
+		credentialHeader = "Authorization"
+	}
+
+	if r.Request != nil {
+		policy, err := upstream.CompilePolicy(*r.Request, credentialHeader)
+		if err != nil {
+			return invalid(path+".request", "invalid or authority-related request policy")
+		}
+
+		r.Request = &policy
+	}
+
 	if profile != "" {
 		binding := *auth
 		binding.Setup = nil // Setup guidance does not confer authority.
