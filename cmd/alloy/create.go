@@ -27,10 +27,9 @@ func newServerDefinition(name string, clean bool) serverdefinition.Definition {
 	}
 
 	d.Resources = map[string]serverdefinition.Resource{
-		"openai":     {Use: "alloy.openai"},
-		"openai-key": {Kind: "provider", Adapter: "openai", Auth: &serverdefinition.Auth{Driver: "api_key"}},
-		"gemini":     {Kind: "provider", Adapter: "google", Auth: &serverdefinition.Auth{Driver: "api_key"}},
-		"anthropic":  {Kind: "provider", Adapter: "anthropic", Auth: &serverdefinition.Auth{Driver: "api_key"}},
+		"openai":    {Use: "alloy.openai"},
+		"gemini":    {Use: "alloy.google"},
+		"anthropic": {Use: "alloy.anthropic"},
 	}
 	d.HarnessProfiles = map[string]serverdefinition.Harness{
 		"codex":    {Provider: "openai", Codex: &serverdefinition.CodexOptions{}},

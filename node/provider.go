@@ -8,9 +8,10 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	"alloy/internal/wire"
 
 	"alloy/internal/nodesession"
-	providerwire "alloy/internal/provider/wire"
+
 	"alloy/provider"
 )
 
@@ -28,7 +29,7 @@ func (n *Node) Provider(ctx context.Context, name string) (provider.Connection, 
 		return provider.Connection{}, errors.New("provider access requires an Alloy client token")
 	}
 
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+providerwire.AccessPath(name), nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+wire.ProviderAccessPath(name), nil)
 	if err != nil {
 		return provider.Connection{}, errors.New("create provider access request")
 	}
@@ -47,5 +48,5 @@ func (n *Node) Provider(ctx context.Context, name string) (provider.Connection, 
 		return provider.Connection{}, fmt.Errorf("provider access rejected (HTTP %d)", response.StatusCode)
 	}
 
-	return provider.NewConnection(n.serverURL+providerwire.GatewayPath(name)+"/", n.token), nil
+	return provider.NewConnection(n.serverURL+wire.ProviderGatewayPath(name)+"/", n.token), nil
 }

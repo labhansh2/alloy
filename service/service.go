@@ -8,14 +8,33 @@ import (
 	"time"
 
 	"alloy/credentials"
+	upstream "alloy/internal/http"
 )
 
 // HTTP declares one fixed upstream. Registration never grants node access.
 type HTTP struct {
 	BaseURL         string
 	Auth            Auth
+	Request         RequestPolicy
+	Verify          *Verification
 	Timeout         time.Duration
 	MaxRequestBytes int64
+}
+
+// RequestPolicy bounds nonsecret request configuration. It cannot change the
+// destination or set credentials; upstream authentication runs afterward.
+type RequestPolicy = upstream.RequestPolicy
+
+// Verification selects a safe read operation beneath the registered base URL.
+// Success proves access only to this operation at the recorded time.
+type Verification = upstream.Verification
+
+type VerificationResult struct {
+	State      string    `json:"state"`
+	CheckedAt  time.Time `json:"checked_at,omitzero"`
+	Method     string    `json:"method,omitempty"`
+	Path       string    `json:"path,omitempty"`
+	StatusCode int       `json:"status_code,omitempty"`
 }
 
 // Auth is an inline declaration or an explicit reference to a named profile.
@@ -40,8 +59,10 @@ type APIKey struct {
 
 func (APIKey) AuthMethod() string { return "api_key" }
 
-// OAuth supports authorization code with S256 PKCE and a registered public
-// client. Supply an approved Issuer for discovery, or both explicit endpoints.
+// OAuth supports authorization code with S256 PKCE and public clients.
+// Supply an approved Issuer for discovery, or both explicit endpoints. A
+// Policy optionally adds server-issued client registration, identity binding,
+// token restrictions, request restrictions, and registration-retaining logout.
 // Device flow, client credentials, and confidential clients are not supported.
 type OAuth struct {
 	Source           Source
@@ -52,7 +73,18 @@ type OAuth struct {
 	RedirectURL      string
 	Scopes           []string
 	Resource         string
+	Policy           *OAuthPolicy
 }
+
+// OAuthPolicy exposes optional shared OAuth engine capabilities without
+// vendor-specific mechanics in the engine.
+type (
+	OAuthPolicy        = upstream.OAuthPolicy
+	OAuthDynamicClient = upstream.OAuthDynamicClient
+	OAuthIdentity      = upstream.OAuthIdentity
+	OAuthTokenPolicy   = upstream.OAuthTokenPolicy
+	OAuthRequest       = upstream.OAuthRequest
+)
 
 func (OAuth) AuthMethod() string { return "oauth" }
 
@@ -101,8 +133,9 @@ type Setup struct {
 }
 
 type Status struct {
-	State string // ready, renewal_required, setup_required, unavailable, not_required, or unknown (MCP-native before negotiation)
-	Setup Setup
+	State        string // ready, renewal_required, setup_required, unavailable, not_required, or unknown (MCP-native before negotiation)
+	Setup        Setup
+	Verification *VerificationResult `json:",omitempty"`
 }
 
 // LoginOptions applies only to explicit setup. Secret is obtained through a

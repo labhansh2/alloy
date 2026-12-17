@@ -43,14 +43,14 @@ Alloy is still taking shape. This map describes the current stage, not a rigid o
 
 - `server/`: capability registration, client grants, request authorization/routing, and shared authentication lifecycle coordination.
 - `node/`: client-side capability resolution, native connection settings, and event operations; nodes do not receive upstream credentials.
-- `provider/`, `service/`, `mcp/`: public connection/auth declarations and protocol adapters. Provider packages supply defaults and native SDK configuration; MCP retains its protocol-specific authorization and session policy.
+- `provider/`, `service/`, `mcp/`: public connection/auth declarations and protocol adapters. Provider packages supply defaults, declarative policy, and native SDK configuration; shared preset metadata and policy values live in `internal/provider/presets/`. MCP retains its protocol-specific authorization and session policy.
 - `internal/wire/`: shared server/node routes, messages, and protocol limits. Older revisions use `internal/*/wire`; consolidate those contracts here rather than add more per-resource wire packages. Wire contracts do not implement forwarding or grant access.
 - `internal/http/`: shared outbound HTTP, credential application, key/OAuth mechanics, and the HTTP/provider forwarding gateway. Keep service-specific policy outside these shared mechanics.
 - `internal/mcp/`: MCP-specific discovery, authorization policy, and forwarding. Reuse shared HTTP/auth mechanics without dropping MCP resource/audience or session checks.
 - `credentials/`, `internal/credentialstore/`: injectable locked-store contracts and shared encrypted persistence; no vendor login policy.
 - `internal/serverdefinition/`, `cmd/alloy/`: declarative validation/composition and CLI authoring, lifecycle management, and explicit interactive setup. Definitions contain configuration, not secrets or executable extensions.
 - `harness/`, `internal/events/`, `sdk/`: native harness-profile configuration, durable event coordination/storage, and cross-language SDKs/protocol fixtures, respectively.
-- `docs/`: architectural intent and implemented contracts. Start with [architecture](docs/architecture.md), [server behavior](docs/server.md), and the [SDK reference](docs/sdk-reference/README.md); distinguish proposals from implemented behavior.
+- `docs/`: architectural intent and implemented contracts. Start with [architecture](docs/architecture.md), [server behavior](docs/server.md), and the [SDK reference](docs/sdk-reference/README.md); distinguish proposals from implemented behavior. The SDK reference documents the current SDK design and implemented surface; it is subject to change and should be updated when a clearer design or architecture is justified rather than preserving obsolete APIs for documentation compatibility.
 
 ### architectural evolution
 

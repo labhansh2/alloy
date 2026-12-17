@@ -9,12 +9,20 @@ import (
 	"time"
 
 	"alloy/harness"
+	"alloy/internal/provider/presets"
 	"alloy/internal/serverdefinition"
 	"alloy/mcp"
 	"alloy/provider"
 	"alloy/provider/anthropic"
+	"alloy/provider/custom"
+	"alloy/provider/deepseek"
 	"alloy/provider/google"
+	"alloy/provider/groq"
 	"alloy/provider/openai"
+	"alloy/provider/opencode"
+	"alloy/provider/openrouter"
+	"alloy/provider/vercel"
+	"alloy/provider/xai"
 	"alloy/server"
 	"alloy/service"
 )
@@ -35,7 +43,9 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 		return nil, errors.New("private server identity is required")
 	}
 
-	options = append([]server.Option{server.WithName(cfg.Account)}, options...)
+	options = append([]server.Option{
+		server.WithName(cfg.Account),
+	}, options...)
 	srv := server.New(options...)
 
 	for _, name := range sortedKeys(d.Auth) {
@@ -69,22 +79,49 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 
 		switch r.Kind {
 		case "http":
-			err = srv.AddHTTP(name, service.HTTP{BaseURL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
+			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Verify: r.Verify, Timeout: timeout, MaxRequestBytes: maxBytes}
+			if r.Request != nil {
+				config.Request = *r.Request
+			}
+
+			err = srv.AddHTTP(name, config)
 		case "mcp":
-			err = srv.AddMCP(name, mcp.Config{URL: r.Endpoint, Authentication: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
+			err = srv.AddMCP(name, mcp.Config{URL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
 		case "provider":
 			var p provider.Config
 
 			switch r.Adapter {
-			case "openai":
+			case presets.OpenAI:
 				p = openai.Provider(openai.WithAuth(auth))
-			case "google":
+			case presets.Google:
 				p = google.Provider(google.WithAuth(auth))
-			case "anthropic":
+			case presets.Anthropic:
 				p = anthropic.Provider(anthropic.WithAuth(auth))
+			case presets.XAI:
+				p = xai.Provider(xai.WithAuth(auth))
+			case presets.OpenRouter:
+				p = openrouter.Provider(openrouter.WithAuth(auth))
+			case presets.Vercel:
+				p = vercel.Provider(vercel.WithAuth(auth))
+			case presets.OpenCodeZen:
+				p = opencode.Provider(opencode.WithAuth(auth))
+			case presets.OpenCodeGo:
+				p = opencode.Go(opencode.WithAuth(auth))
+			case presets.Groq:
+				p = groq.Provider(groq.WithAuth(auth))
+			case presets.DeepSeek:
+				p = deepseek.Provider(deepseek.WithAuth(auth))
+			default:
+				p = custom.Provider(service.HTTP{BaseURL: r.Endpoint, Auth: auth})
 			}
 
 			p.Timeout, p.MaxRequestBytes = timeout, maxBytes
+
+			p.Verify = r.Verify
+			if r.Request != nil {
+				p.Request = *r.Request
+			}
+
 			err = srv.AddProvider(name, p)
 		}
 
@@ -134,8 +171,6 @@ func declaredAuth(a serverdefinition.Auth) (service.Auth, error) {
 	}
 
 	switch a.Driver {
-	case "openai":
-		return openai.Browser{}, nil
 	case "api_key":
 		key := service.APIKey{Source: source}
 		if a.Apply != nil {
@@ -150,6 +185,8 @@ func declaredAuth(a serverdefinition.Auth) (service.Auth, error) {
 	case "oauth":
 		return service.OAuth{Source: source, Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL,
 			ClientID: a.ClientID, RedirectURL: a.RedirectURL, Scopes: a.Scopes, Resource: a.Resource}, nil
+	case openai.SIWCDriver:
+		return openai.SIWCAuth(), nil
 	case "mcp_oauth":
 		return mcp.Authorization{Issuer: a.Issuer, ResourceMetadataURL: a.ResourceMetadataURL, ClientID: a.ClientID,
 			RedirectURL: a.RedirectURL, Scopes: a.Scopes, IntrospectionURL: a.IntrospectionURL, IdentityFields: a.IdentityFields}, nil

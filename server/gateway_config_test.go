@@ -10,6 +10,7 @@ import (
 
 	"alloy/mcp"
 	"alloy/provider"
+	"alloy/service"
 )
 
 // Exercise the public-to-private config mappings through the handlers, rather
@@ -48,16 +49,17 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 		return nil
 	}
 	srv := New()
+	declaration := registerTestDriver(t, srv, callbackDriver{auth: auth})
 	t.Cleanup(srv.closeGateways)
 
 	if err := srv.AddProvider("models", provider.Config{
-		BaseURL: upstream.URL + "/v1", Auth: auth, Timeout: timeout, MaxRequestBytes: 4,
+		HTTP: service.HTTP{BaseURL: upstream.URL + "/v1", Auth: declaration, Timeout: timeout, MaxRequestBytes: 4},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := srv.AddMCP("notes", mcp.Config{
-		URL: upstream.URL + "/mcp", Auth: auth, Timeout: timeout, MaxRequestBytes: 4,
+		URL: upstream.URL + "/mcp", Auth: declaration, Timeout: timeout, MaxRequestBytes: 4,
 		MaxSessions: 1, MaxConcurrentRequests: 1, SessionTTL: time.Hour,
 	}); err != nil {
 		t.Fatal(err)
@@ -108,7 +110,7 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 }
 
 func TestGatewayRegistrationPreservesLimitValidation(t *testing.T) {
-	auth := func(*http.Request) error { return nil }
+	auth := service.NoAuth{}
 
 	for _, test := range []struct {
 		name      string
@@ -144,7 +146,7 @@ func TestGatewayRegistrationPreservesLimitValidation(t *testing.T) {
 			srv := New()
 			t.Cleanup(srv.closeGateways)
 
-			config := provider.Config{BaseURL: "https://example.com/v1", Auth: auth}
+			config := provider.Config{HTTP: service.HTTP{BaseURL: "https://example.com/v1", Auth: auth}}
 			test.configure(&config)
 
 			if err := srv.AddProvider("test", config); err == nil {

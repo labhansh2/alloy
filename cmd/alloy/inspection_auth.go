@@ -57,6 +57,9 @@ func (a *app) annotateAuth(ctx context.Context, cfg config, groups *resourceGrou
 
 			if status, exists := states[entries[i].Name]; err == nil && exists {
 				entries[i].Auth = status.State
+				if entries[i].Details != nil && status.Verification != nil {
+					entries[i].Details["verification"] = status.Verification
+				}
 			}
 		}
 	}

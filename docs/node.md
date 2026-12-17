@@ -92,7 +92,7 @@ return sub.Run(ctx, func(ctx context.Context, event node.Event) error {
 
 Create the subscription before publishing work that must wait while the consumer is offline. New subscriptions do not backfill history. The server durably stores matching deliveries, leases them to consumers, and acknowledges handler success. Delivery is at least once: handlers must tolerate duplicates, and publishing a follow-up and acknowledging its input are separate operations. JSON payload contracts and application validation remain the program's responsibility.
 
-Different subscriptions receive their own copies. Future multi-instance communication needs explicit work sharing/sharding; today's lease-based delivery is not keyed partitioning or an ordering guarantee. See the [messaging direction](architecture.md#proposed-messaging-contract), [delivery reference](sdk-reference/node.md#durable-events), and [runnable event example](../examples/alpha/events.md#run-the-durable-event-demo).
+Different subscriptions receive their own copies. Future multi-instance communication needs explicit work sharing/sharding; today's lease-based delivery is not keyed partitioning or an ordering guarantee. See [Architecture's communication and event-delivery section](architecture.md#communication-and-event-delivery), the [delivery reference](sdk-reference/node.md#durable-events), and the [runnable event example](../examples/alpha/events.md#run-the-durable-event-demo).
 
 ### Event delivery flow
 

@@ -23,6 +23,7 @@ import (
 	"alloy/node"
 	"alloy/provider"
 	"alloy/server"
+	"alloy/service"
 	native "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -67,7 +68,7 @@ func run() error {
 			<-r.Context().Done()
 			streamCanceled.Add(1)
 		case "/provider/rate-limit":
-			http.Error(w, "fixture throttled", 429)
+			http.Error(w, "fixture throttled", http.StatusTooManyRequests)
 		case "/provider/redirect":
 			http.Redirect(w, r, "/provider/responses", http.StatusFound)
 		default:
@@ -90,12 +91,13 @@ func run() error {
 		return err
 	}
 
-	auth, err := provider.BearerToken("fixture-upstream-only")
-	if err != nil {
+	if err := os.Setenv("ALLOY_FIXTURE_UPSTREAM_KEY", "fixture-upstream-only"); err != nil {
 		return err
 	}
 
-	if err := s.AddProvider("fixture", provider.Config{BaseURL: upstream.URL + "/provider", Auth: auth}); err != nil {
+	auth := service.APIKey{Header: "Authorization", Source: service.Environment("ALLOY_FIXTURE_UPSTREAM_KEY")}
+
+	if err := s.AddProvider("fixture", provider.Config{HTTP: service.HTTP{BaseURL: upstream.URL + "/provider", Auth: auth}}); err != nil {
 		return err
 	}
 
@@ -179,7 +181,7 @@ func run() error {
 
 	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+tokens["control"] {
-			http.Error(w, "unauthorized fixture control", 401)
+			http.Error(w, "unauthorized fixture control", http.StatusUnauthorized)
 			return
 		}
 
@@ -243,7 +245,7 @@ func run() error {
 			proxyCredentials.Add(1)
 		}
 
-		http.Error(w, "proxy must not receive Alloy credentials", 502)
+		http.Error(w, "proxy must not receive Alloy credentials", http.StatusBadGateway)
 	}))
 	defer proxy.Close()
 

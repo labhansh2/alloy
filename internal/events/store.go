@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"alloy/internal/events/wire"
+	"alloy/internal/wire"
 
 	"github.com/gofrs/flock"
 	_ "modernc.org/sqlite"

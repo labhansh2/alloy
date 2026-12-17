@@ -1,6 +1,8 @@
 package node
 
 import (
+	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,10 +12,9 @@ import (
 	"time"
 
 	"alloy/harness"
-	"alloy/internal/harness/wire"
+
 	upstream "alloy/internal/http"
-	mcpwire "alloy/internal/mcp/wire"
-	providerwire "alloy/internal/provider/wire"
+
 	"alloy/mcp"
 	"alloy/provider"
 )
@@ -22,7 +23,7 @@ import (
 // The server checks the profile grant and every referenced connection grant.
 // Run is not required; no native SDK, harness process, or session is started.
 func (n *Node) HarnessProfile(ctx context.Context, name string) (harness.Connection, error) {
-	if !wire.ValidName(name) {
+	if !nodesession.ValidResourceName(name) {
 		return harness.Connection{}, errors.New("invalid harness profile name")
 	}
 
@@ -30,7 +31,7 @@ func (n *Node) HarnessProfile(ctx context.Context, name string) (harness.Connect
 		return harness.Connection{}, errors.New("harness profile access requires an Alloy client token")
 	}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+wire.Prefix+name, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+wire.HarnessProfilePrefix+name, nil)
 	if err != nil {
 		return harness.Connection{}, errors.New("cannot create harness profile request")
 	}
@@ -67,12 +68,12 @@ func (n *Node) HarnessProfile(ctx context.Context, name string) (harness.Connect
 
 	connection := harness.Connection{
 		Profile:  profile,
-		Provider: provider.NewConnection(n.serverURL+providerwire.GatewayPath(profile.Provider)+"/", n.token),
+		Provider: provider.NewConnection(n.serverURL+wire.ProviderGatewayPath(profile.Provider)+"/", n.token),
 		MCP:      make(map[string]mcp.Connection, len(profile.MCP)),
 	}
 
 	for _, name := range profile.MCP {
-		connection.MCP[name] = mcp.NewConnection(n.serverURL+mcpwire.GatewayPath(name), n.token)
+		connection.MCP[name] = mcp.NewConnection(n.serverURL+wire.MCPGatewayPath(name), n.token)
 	}
 
 	return connection, nil

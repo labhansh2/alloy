@@ -2,7 +2,6 @@ package node_test
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -11,13 +10,14 @@ import (
 	"alloy/node"
 	"alloy/provider"
 	"alloy/server"
+	"alloy/service"
 )
 
 func TestHarnessProfileRequiresIndependentGrants(t *testing.T) {
 	srv := server.New()
-	auth := func(*http.Request) error { return nil }
+	auth := service.NoAuth{}
 
-	if err := srv.AddProvider("inference", provider.Config{BaseURL: "https://example.com/v1", Auth: auth}); err != nil {
+	if err := srv.AddProvider("inference", provider.Config{HTTP: service.HTTP{BaseURL: "https://example.com/v1", Auth: auth}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,7 +136,7 @@ func TestHarnessProfileRejectsInvalidRegistration(t *testing.T) {
 	}
 
 	if err := srv.AddProvider("inference", provider.Config{
-		BaseURL: "https://example.com", Auth: func(*http.Request) error { return nil },
+		HTTP: service.HTTP{BaseURL: "https://example.com", Auth: service.NoAuth{}},
 	}); err != nil {
 		t.Fatal(err)
 	}

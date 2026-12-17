@@ -6,7 +6,8 @@ import (
 
 	gateway "alloy/internal/http/gateway"
 	"alloy/internal/nodesession"
-	"alloy/internal/service/wire"
+	"alloy/internal/wire"
+
 	"alloy/service"
 )
 
@@ -32,7 +33,12 @@ func (s *Server) AddHTTP(name string, config service.HTTP) error {
 		return err
 	}
 
-	proxy, err := gateway.New(gateway.Config{BaseURL: config.BaseURL, Auth: runtime.driver.Authenticate, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes})
+	connection, err := s.compileHTTP(config, runtime)
+	if err != nil {
+		return err
+	}
+
+	proxy, err := gateway.New(gateway.Config{BaseURL: config.BaseURL, Auth: connection.authenticate, Request: connection.policy, ObserveResponse: connection.observe, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes})
 	if err != nil {
 		return err
 	}
@@ -43,6 +49,7 @@ func (s *Server) AddHTTP(name string, config service.HTTP) error {
 
 	s.httpServices[name] = proxy
 	s.commitAuthLocked(id, "http/"+name, runtime)
+	s.commitHTTP("http/"+name, connection)
 
 	return nil
 }
@@ -71,7 +78,7 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == wire.AccessPath(name) {
+	if r.URL.Path == wire.HTTPAccessPath(name) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 

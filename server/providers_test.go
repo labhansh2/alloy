@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,12 +9,12 @@ import (
 	"time"
 
 	"alloy/provider"
+	"alloy/service"
 )
 
 func TestProviderAndClientRegistration(t *testing.T) {
 	srv := New()
-	auth, _ := provider.BearerToken("server-secret")
-	config := provider.Config{BaseURL: "https://api.example.com/v1", Auth: auth}
+	config := provider.Config{HTTP: service.HTTP{BaseURL: "https://api.example.com/v1", Auth: service.NoAuth{}}}
 
 	for _, name := range []string{"", ".", "..", "bad/name"} {
 		if err := srv.AddProvider(name, config); err == nil {
@@ -85,28 +84,22 @@ func TestProviderAndClientRegistration(t *testing.T) {
 	}
 }
 
-func TestManagedProviderPreflightDoesNotOpenListenerOrLogin(t *testing.T) {
+func TestMissingProviderSetupDoesNotBlockServerOrLogin(t *testing.T) {
 	srv := New()
-	loginCalled := false
 
-	auth, _ := provider.BearerToken("upstream-key")
+	t.Setenv("TEST_MISSING_PROVIDER_KEY", "")
+
 	if err := srv.AddProvider("managed", provider.Config{
-		BaseURL: "https://api.example.com/v1", Auth: auth,
-		CheckAuth: func(context.Context) error { return errors.New("run with --login") },
-		Login:     func(context.Context, provider.LoginOptions) error { loginCalled = true; return nil },
+		HTTP: service.HTTP{BaseURL: "https://api.example.com/v1", Auth: service.APIKey{Header: "Authorization", Source: service.Environment("TEST_MISSING_PROVIDER_KEY")}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	err := srv.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "--login") || srv.Addr() != "" || loginCalled {
-		t.Fatal("failed auth opened a listener, started login, or lost setup guidance")
-	}
+	runEventServer(t, srv)
 
-	select {
-	case <-srv.Ready():
-		t.Fatal("failed preflight reported readiness")
-	default:
+	status, err := srv.AuthStatus(t.Context(), "provider/managed")
+	if err != nil || status.State != "setup_required" {
+		t.Fatal(status, err)
 	}
 }
 
@@ -115,18 +108,20 @@ func TestExplicitLoginDoesNotRaceServerStart(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 
-	auth, _ := provider.BearerToken("upstream-key")
-	if err := srv.AddProvider("managed", provider.Config{
-		BaseURL: "https://api.example.com/v1", Auth: auth,
-		Login: func(ctx context.Context, options provider.LoginOptions) error {
+	auth := registerTestDriver(t, srv, callbackDriver{
+		auth: func(*http.Request) error { return nil },
+		login: func(ctx context.Context, options service.LoginOptions) error {
 			close(entered)
+
 			select {
 			case <-release:
 			case <-ctx.Done():
 			}
+
 			return nil
 		},
-	}); err != nil {
+	})
+	if err := srv.AddProvider("managed", provider.Config{HTTP: service.HTTP{BaseURL: "https://api.example.com/v1", Auth: auth}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -135,7 +130,7 @@ func TestExplicitLoginDoesNotRaceServerStart(t *testing.T) {
 
 	done := make(chan error, 1)
 
-	go func() { done <- srv.Login(ctx, provider.LoginOptions{}) }()
+	go func() { done <- srv.LoginAuth(ctx, service.LoginOptions{}) }()
 
 	select {
 	case <-entered:
@@ -167,66 +162,25 @@ func TestInvalidClientConfiguration(t *testing.T) {
 	}
 }
 
-func TestCancellationDuringPreflightStopsNormally(t *testing.T) {
-	for _, failure := range []struct {
-		name string
-		err  error
-	}{
-		{name: "context error", err: context.Canceled},
-		{name: "provider error", err: errors.New("authentication interrupted")},
-	} {
-		t.Run(failure.name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-
-			srv := New()
-
-			auth, _ := provider.BearerToken("upstream-key")
-			if err := srv.AddProvider("managed", provider.Config{
-				BaseURL: "https://api.example.com", Auth: auth,
-				CheckAuth: func(context.Context) error {
-					cancel()
-					return failure.err
-				},
-			}); err != nil {
-				t.Fatal(err)
-			}
-
-			if err := srv.Run(ctx); err != nil {
-				t.Fatalf("normal startup cancellation returned an error: %v", err)
-			}
-
-			if srv.Addr() != "" {
-				t.Fatal("canceled preflight opened a listener")
-			}
-
-			select {
-			case <-srv.Ready():
-				t.Fatal("canceled preflight reported readiness")
-			default:
-			}
-		})
-	}
-}
-
-func TestProviderCancellationDoesNotHidePreflightFailure(t *testing.T) {
+func TestCanceledServerDoesNotAuthenticateOrLogin(t *testing.T) {
 	srv := New()
 
-	auth, _ := provider.BearerToken("upstream-key")
-	if err := srv.AddProvider("managed", provider.Config{
-		BaseURL: "https://api.example.com", Auth: auth,
-		CheckAuth: func(context.Context) error { return context.DeadlineExceeded },
-	}); err != nil {
+	auth := registerTestDriver(t, srv, callbackDriver{
+		auth:  func(*http.Request) error { t.Error("startup authenticated upstream"); return nil },
+		login: func(context.Context, service.LoginOptions) error { t.Error("startup initiated login"); return nil },
+	})
+	if err := srv.AddProvider("managed", provider.Config{HTTP: service.HTTP{BaseURL: "https://api.example.com", Auth: auth}}); err != nil {
 		t.Fatal(err)
 	}
 
-	// A provider's own timeout is still a startup failure when the caller's
-	// context is active; only cancellation of the server itself is normal stop.
-	if err := srv.Run(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("provider preflight failure was hidden: %v", err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := srv.Run(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	if srv.Addr() != "" {
-		t.Fatal("failed preflight opened a listener")
+		t.Fatal("canceled server opened a listener")
 	}
 }

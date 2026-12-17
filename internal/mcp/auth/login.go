@@ -19,14 +19,6 @@ import (
 )
 
 func (m *Manager) Login(ctx context.Context, method string) error {
-	if _, present, err := m.environmentAuth(); present {
-		if err == nil {
-			m.output("MCP: using the configured bearer token override (remote access not verified).")
-		}
-
-		return err
-	}
-
 	if method != "" && method != "browser" {
 		return errors.New("MCP OAuth supports the browser login method")
 	}

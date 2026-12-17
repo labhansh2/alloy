@@ -15,33 +15,10 @@ import (
 	"alloy/provider"
 	"alloy/provider/anthropic"
 	"alloy/server"
+	"alloy/service"
 
 	native "github.com/anthropics/anthropic-sdk-go/v2"
 )
-
-func TestProviderConfiguration(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "")
-
-	config := anthropic.Provider()
-	if config.BaseURL != "https://api.anthropic.com" || config.Login != nil {
-		t.Fatal("unexpected Anthropic registration")
-	}
-
-	if err := config.CheckAuth(context.Background()); err == nil {
-		t.Fatal("missing key accepted")
-	}
-
-	t.Setenv("ANTHROPIC_API_KEY", "server-anthropic-key")
-
-	if err := config.CheckAuth(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	request := httptest.NewRequest("POST", "/v1/messages", nil)
-	if err := config.Auth(request); err != nil || request.Header.Get("X-Api-Key") != "server-anthropic-key" {
-		t.Fatal("server API key was not applied")
-	}
-}
 
 func TestNativeClientThroughAlloy(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "server-anthropic-key")
@@ -149,7 +126,7 @@ func TestClientUsesOnlyAlloyCredentials(t *testing.T) {
 func startAnthropicServer(t *testing.T, upstream string) provider.Connection {
 	t.Helper()
 
-	config := anthropic.Provider()
+	config := anthropic.Provider(anthropic.WithAuth(service.APIKey{Source: service.Environment("ANTHROPIC_API_KEY")}))
 	config.BaseURL = upstream
 
 	srv := server.New()

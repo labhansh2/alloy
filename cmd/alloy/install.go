@@ -45,7 +45,7 @@ func readInstallation(root string) (installation, error) {
 	if info, err := os.Lstat(root); err != nil {
 		return installed, err
 	} else if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return installed, errors.New("Alloy root must be private and not a symlink")
+		return installed, errors.New("alloy root must be private and not a symlink")
 	}
 
 	if err := readPrivateJSON(filepath.Join(root, "installation.json"), &installed); err != nil {
@@ -59,16 +59,27 @@ func readInstallation(root string) (installation, error) {
 	return installed, nil
 }
 
-func parseInstallArgs(args []string) (string, error) {
-	if len(args) == 0 {
-		return "", nil
+type installOptions struct {
+	Server string
+	Fresh  bool
+}
+
+func parseInstallArgs(args []string) (installOptions, error) {
+	var options installOptions
+
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--fresh" && !options.Fresh:
+			options.Fresh = true
+		case args[i] == "--server" && options.Server == "" && i+1 < len(args) && localstate.ValidateName(args[i+1]) == nil:
+			i++
+			options.Server = args[i]
+		default:
+			return installOptions{}, cliFailure("invalid_arguments", "usage: alloy install [--fresh] [--server <existing-server>] [--json]")
+		}
 	}
 
-	if len(args) == 2 && args[0] == "--server" && localstate.ValidateName(args[1]) == nil {
-		return args[1], nil
-	}
-
-	return "", cliFailure("invalid_arguments", "usage: alloy install [--server <existing-server>] [--json]")
+	return options, nil
 }
 
 func (a *app) installDefault(ctx context.Context, selected string) (config, error) {
@@ -114,7 +125,7 @@ func (a *app) installDefault(ctx context.Context, selected string) (config, erro
 	return readConfig(a.root, "default")
 }
 
-func (a *app) install(ctx context.Context, selected string) error {
+func (a *app) install(ctx context.Context, options installOptions) error {
 	if os.Geteuid() == 0 {
 		return errors.New("install Alloy as your normal user, not with sudo")
 	}
@@ -147,7 +158,7 @@ func (a *app) install(ctx context.Context, selected string) error {
 		fmt.Fprintln(a.out, "Configuring Alloy's default local server...")
 	}
 
-	cfg, err := a.installDefault(ctx, selected)
+	cfg, err := a.installDefault(ctx, options.Server)
 	if err != nil {
 		return err
 	}
@@ -170,16 +181,16 @@ func (a *app) install(ctx context.Context, selected string) error {
 		return err
 	}
 
-	if err := manager.checkFile(expectedDigest); err != nil {
-		return err
-	}
-
-	installed := installation{Version: 1, Server: cfg.Name, Account: cfg.Account, Executable: executable, Generation: rand.Text(), ServiceFile: manager.spec.Path, ServiceDigest: serviceDigest(manager.spec.Contents)}
-
 	previousFile, previousErr := credentialstore.ReadPrivateFile(manager.spec.Path)
 	if previousErr != nil && !errors.Is(previousErr, os.ErrNotExist) {
 		return previousErr
 	}
+
+	if previousErr == nil && !options.Fresh && serviceDigest(previousFile) != expectedDigest {
+		return errors.New("startup service file already exists or was edited; preserve/move it or use alloy install --fresh to replace it")
+	}
+
+	installed := installation{Version: 1, Server: cfg.Name, Account: cfg.Account, Executable: executable, Generation: rand.Text(), ServiceFile: manager.spec.Path, ServiceDigest: serviceDigest(manager.spec.Contents)}
 
 	if err := manager.write(); err != nil {
 		return err

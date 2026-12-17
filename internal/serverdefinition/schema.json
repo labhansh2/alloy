@@ -104,16 +104,6 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["driver"],
-          "properties": {
-            "driver": { "const": "openai" },
-            "method": { "const": "browser" },
-            "source": { "$ref": "#/$defs/managed" }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
           "required": ["driver", "client_id", "redirect_url"],
           "anyOf": [
             { "required": ["issuer"] },
@@ -160,6 +150,15 @@
               "items": { "$ref": "#/$defs/name" }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["driver"],
+          "properties": {
+            "driver": { "const": "openai_siwc" },
+            "source": { "$ref": "#/$defs/managed" }
+          }
         }
       ]
     },
@@ -203,19 +202,135 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "use": { "const": "alloy.openai" },
+        "use": {
+          "enum": [
+            "alloy.openai",
+            "alloy.google",
+            "alloy.anthropic",
+            "alloy.xai",
+            "alloy.openrouter",
+            "alloy.vercel",
+            "alloy.opencode-zen",
+            "alloy.opencode-go",
+            "alloy.groq",
+            "alloy.deepseek"
+          ]
+        },
         "kind": { "enum": ["http", "provider", "mcp"] },
-        "adapter": { "enum": ["openai", "google", "anthropic"] },
+        "adapter": {
+          "enum": [
+            "openai",
+            "google",
+            "anthropic",
+            "xai",
+            "openrouter",
+            "vercel",
+            "opencode-zen",
+            "opencode-go",
+            "groq",
+            "deepseek"
+          ]
+        },
         "endpoint": { "$ref": "#/$defs/endpoint" },
         "auth": { "$ref": "#/$defs/auth" },
-        "limits": { "$ref": "#/$defs/limits" }
+        "limits": { "$ref": "#/$defs/limits" },
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "set_headers": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "strip_headers": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "strip_query": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "verify": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "method": { "enum": ["GET", "HEAD"] },
+            "path": { "type": "string", "minLength": 1 }
+          }
+        }
       },
       "oneOf": [
         {
           "required": ["use"],
-          "properties": {
-            "kind": { "const": "provider" },
-            "adapter": { "const": "openai" }
+          "properties": { "kind": { "const": "provider" } },
+          "dependentSchemas": {
+            "adapter": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "use": { "const": "alloy.openai" },
+                    "adapter": { "const": "openai" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.google" },
+                    "adapter": { "const": "google" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.anthropic" },
+                    "adapter": { "const": "anthropic" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.xai" },
+                    "adapter": { "const": "xai" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.openrouter" },
+                    "adapter": { "const": "openrouter" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.vercel" },
+                    "adapter": { "const": "vercel" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.opencode-zen" },
+                    "adapter": { "const": "opencode-zen" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.opencode-go" },
+                    "adapter": { "const": "opencode-go" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.groq" },
+                    "adapter": { "const": "groq" }
+                  }
+                },
+                {
+                  "properties": {
+                    "use": { "const": "alloy.deepseek" },
+                    "adapter": { "const": "deepseek" }
+                  }
+                }
+              ]
+            }
           }
         },
         {
@@ -228,7 +343,7 @@
           "not": {
             "anyOf": [{ "required": ["use"] }, { "required": ["adapter"] }]
           },
-          "properties": { "kind": { "const": "http" } }
+          "properties": { "kind": { "enum": ["http", "provider"] } }
         },
         {
           "required": ["kind", "endpoint"],

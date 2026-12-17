@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -116,17 +117,49 @@ func (p *KeyProfile) Inspect(ctx context.Context) (string, error) {
 
 func (p *KeyProfile) Check(ctx context.Context) error { _, err := p.value(ctx); return err }
 
+// CurrentCredential reads local authority without renewal or upstream I/O.
+func (p *KeyProfile) CurrentCredential(ctx context.Context) (string, error) {
+	value, err := p.value(ctx)
+	if err == nil && p.header == "Authorization" {
+		value = "Bearer " + value
+	}
+
+	return value, err
+}
+
 func (p *KeyProfile) Login(ctx context.Context, replace bool, read func(context.Context) (string, error)) error {
 	if p.env != "" {
 		return p.Check(ctx)
 	}
 
-	state, err := p.Inspect(ctx)
+	var (
+		original []byte
+		existed  bool
+	)
+
+	err := p.store.WithRecord(ctx, func(record credentials.Record) error {
+		data, err := record.Load()
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if err := ValidateToken(string(data)); err != nil {
+			return ErrUnavailable
+		}
+
+		original, existed = bytes.Clone(data), true
+
+		return nil
+	})
 	if err != nil {
 		return err
 	}
 
-	if !replace && state == "ready" {
+	if !replace && existed {
 		return nil
 	}
 
@@ -136,7 +169,7 @@ func (p *KeyProfile) Login(ctx context.Context, replace bool, read func(context.
 
 	value, err := read(ctx)
 	if err != nil {
-		return errors.New("could not read protected API key input")
+		return err
 	}
 
 	if err := ValidateToken(value); err != nil {
@@ -148,12 +181,16 @@ func (p *KeyProfile) Login(ctx context.Context, replace bool, read func(context.
 			return err
 		}
 
-		if !replace {
-			if data, err := record.Load(); err == nil && ValidateToken(string(data)) == nil {
-				return nil
-			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+		data, err := record.Load()
+
+		present := err == nil
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		// Input and verification run without a store lock. Never overwrite a
+		// concurrent login or resurrect a credential deleted during setup.
+		if present != existed || !bytes.Equal(data, original) {
+			return ErrUnavailable
 		}
 
 		return record.Save([]byte(value))

@@ -3,7 +3,10 @@
 // objects are created while loading a definition.
 package serverdefinition
 
-import "encoding/json"
+import (
+	upstream "alloy/internal/http"
+	"encoding/json"
+)
 
 const Version = 1
 
@@ -25,12 +28,14 @@ type Access struct {
 }
 
 type Resource struct {
-	Use      string  `json:"use,omitempty"`
-	Kind     string  `json:"kind,omitempty"`
-	Adapter  string  `json:"adapter,omitempty"`
-	Endpoint string  `json:"endpoint,omitempty"`
-	Auth     *Auth   `json:"auth,omitempty"`
-	Limits   *Limits `json:"limits,omitempty"`
+	Use      string                  `json:"use,omitempty"`
+	Kind     string                  `json:"kind,omitempty"`
+	Adapter  string                  `json:"adapter,omitempty"`
+	Endpoint string                  `json:"endpoint,omitempty"`
+	Auth     *Auth                   `json:"auth,omitempty"`
+	Limits   *Limits                 `json:"limits,omitempty"`
+	Request  *upstream.RequestPolicy `json:"request,omitempty"`
+	Verify   *upstream.Verification  `json:"verify,omitempty"`
 }
 
 type Limits struct {
@@ -44,7 +49,6 @@ type Auth struct {
 	Profile             string       `json:"profile,omitempty"`
 	Mode                string       `json:"mode,omitempty"`
 	Driver              string       `json:"driver,omitempty"`
-	Method              string       `json:"method,omitempty"`
 	Source              *Source      `json:"source,omitempty"`
 	Apply               *Application `json:"apply,omitempty"`
 	Setup               *Setup       `json:"setup,omitempty"`

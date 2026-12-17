@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"alloy/internal/events/wire"
 	upstream "alloy/internal/http"
+	"alloy/internal/wire"
 )
 
 // Event is a message accepted by Alloy. ID stays stable across delivery
@@ -51,7 +51,7 @@ type eventOrigin struct {
 // ID confirms durable acceptance, even if nobody subscribed. Publish does not
 // require Node.Run. The encoded JSON payload may be at most 512 KiB.
 func (n *Node) Publish(ctx context.Context, subject string, payload any) (string, error) {
-	if !wire.ValidName(subject) {
+	if !wire.ValidEventName(subject) {
 		return "", errors.New("invalid event subject")
 	}
 
@@ -77,7 +77,7 @@ func (n *Node) Publish(ctx context.Context, subject string, payload any) (string
 		return "", err
 	}
 
-	if !wire.ValidName(result.ID) {
+	if !wire.ValidEventName(result.ID) {
 		return "", errors.New("invalid event receipt")
 	}
 
@@ -89,7 +89,7 @@ func (n *Node) Publish(ctx context.Context, subject string, payload any) (string
 // while the subscriber is offline. Names are scoped to the authenticated client and
 // cannot be reused for a different subject. Node.Run is not required.
 func (n *Node) Subscribe(ctx context.Context, name, subject string) (*Subscription, error) {
-	if !wire.ValidName(name) || !wire.ValidName(subject) {
+	if !wire.ValidEventName(name) || !wire.ValidEventName(subject) {
 		return nil, errors.New("invalid event subscription name or subject")
 	}
 
@@ -132,8 +132,8 @@ func (s *Subscription) Run(ctx context.Context, handler EventHandler) error {
 			continue
 		}
 
-		if !wire.ValidName(delivery.Lease) || delivery.Event.Subject != s.contract.Subject ||
-			!wire.ValidName(delivery.Event.ID) || delivery.ExpiresAt.IsZero() {
+		if !wire.ValidEventName(delivery.Lease) || delivery.Event.Subject != s.contract.Subject ||
+			!wire.ValidEventName(delivery.Event.ID) || delivery.ExpiresAt.IsZero() {
 			return errors.New("invalid event delivery")
 		}
 
@@ -219,7 +219,7 @@ func (n *Node) eventRequest(ctx context.Context, path string, value any, want in
 			return 0, ctx.Err()
 		}
 
-		return 0, errors.New("Alloy event request failed")
+		return 0, errors.New("alloy event request failed")
 	}
 	defer response.Body.Close()
 
@@ -229,13 +229,13 @@ func (n *Node) eventRequest(ctx context.Context, path string, value any, want in
 
 	if response.StatusCode != want {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1024))
-		return response.StatusCode, fmt.Errorf("Alloy event request rejected (HTTP %d)", response.StatusCode)
+		return response.StatusCode, fmt.Errorf("alloy event request rejected (HTTP %d)", response.StatusCode)
 	}
 
 	if target != nil {
 		decoder := json.NewDecoder(io.LimitReader(response.Body, wire.MaxPayload+2048))
 		if err := decoder.Decode(target); err != nil {
-			return response.StatusCode, errors.New("invalid Alloy event response")
+			return response.StatusCode, errors.New("invalid alloy event response")
 		}
 	}
 

@@ -17,7 +17,7 @@ type Session interface {
 
 `target` is a server-owned HTTP loopback origin. An opener must honor context during startup/lifetime and leave no running tunnel on failure. A successful session must support concurrent `Wait`/`Close`; `Close` is idempotent, stops/unblocks/joins owned processes, and intentional close/cancellation are normal stops. Unexpected exit should return an error.
 
-`URL` is an HTTPS origin without path, userinfo, query, or fragment. The server starts the opener during `Run` after preflight; configure with `EnableTunnel` and use the [server readiness APIs](server.md#public-mcp-exposure).
+`URL` is an HTTPS origin without path, userinfo, query, or fragment. The server starts the opener during `Run`; configure with `EnableTunnel` and use the [server readiness APIs](server.md#public-mcp-exposure).
 
 ## Installed ngrok integration
 

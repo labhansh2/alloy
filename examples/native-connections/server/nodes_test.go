@@ -129,15 +129,15 @@ func TestOverlappingNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddMCP("agentmail", mcp.Config{URL: upstream.URL + "/agentmail", Authentication: service.APIKey{Header: "X-API-Key", Source: service.Environment("EXAMPLE_UPSTREAM_KEY")}}); err != nil {
+	if err := srv.AddMCP("agentmail", mcp.Config{URL: upstream.URL + "/agentmail", Auth: service.APIKey{Header: "X-API-Key", Source: service.Environment("EXAMPLE_UPSTREAM_KEY")}}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddMCP("notion", mcp.Config{URL: upstream.URL + "/notion", Authentication: key}); err != nil {
+	if err := srv.AddMCP("notion", mcp.Config{URL: upstream.URL + "/notion", Auth: key}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddMCP("local", mcp.Config{URL: upstream.URL + "/local", Authentication: service.NoAuth{}}); err != nil {
+	if err := srv.AddMCP("local", mcp.Config{URL: upstream.URL + "/local", Auth: service.NoAuth{}}); err != nil {
 		t.Fatal(err)
 	}
 

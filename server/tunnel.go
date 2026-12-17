@@ -11,7 +11,7 @@ import (
 	"sort"
 	"time"
 
-	mcpwire "alloy/internal/mcp/wire"
+	"alloy/internal/wire"
 	"alloy/tunnel"
 )
 
@@ -69,7 +69,7 @@ func (s *Server) PublicMCPURL(name string) (string, error) {
 		return "", errors.New("MCP tunnel is not ready")
 	}
 
-	return s.tunnelURL + mcpwire.GatewayPath(name), nil
+	return s.tunnelURL + wire.MCPGatewayPath(name), nil
 }
 
 // TunnelReady closes after the opener returns a valid HTTPS origin. It remains
@@ -126,8 +126,8 @@ func (s *Server) serveTunnel(ctx context.Context, open tunnel.Opener) (result er
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+mcpwire.Prefix+"{mcp}", s.mcpHandler)
-	mux.HandleFunc(mcpwire.Prefix+"{mcp}/http", s.mcpHandler)
+	mux.HandleFunc("GET "+wire.MCPAccessPath("{mcp}"), s.mcpHandler)
+	mux.HandleFunc(wire.MCPGatewayPath("{mcp}"), s.mcpHandler)
 	server := &http.Server{
 		Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
 		WriteTimeout: 30 * time.Second,
@@ -196,7 +196,7 @@ func (s *Server) serveTunnel(ctx context.Context, open tunnel.Opener) (result er
 	sort.Strings(names)
 
 	for _, name := range names {
-		log.Printf("Alloy public MCP %q: %s%s (Alloy bearer token required)", name, public.String(), mcpwire.GatewayPath(name))
+		log.Printf("Alloy public MCP %q: %s%s (Alloy bearer token required)", name, public.String(), wire.MCPGatewayPath(name))
 	}
 
 	waited = make(chan error, 1)

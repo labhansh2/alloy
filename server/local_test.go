@@ -13,6 +13,7 @@ import (
 	"alloy/mcp"
 	"alloy/node"
 	"alloy/provider"
+	"alloy/service"
 	"alloy/tunnel"
 )
 
@@ -30,11 +31,11 @@ func TestLocalAccessIsExplicitAndFull(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddProvider("test", provider.Config{BaseURL: "https://example.com", Auth: func(*http.Request) error { return nil }}); err != nil {
+	if err := srv.AddProvider("test", provider.Config{HTTP: service.HTTP{BaseURL: "https://example.com", Auth: service.NoAuth{}}}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddMCP("test", mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }}); err != nil {
+	if err := srv.AddMCP("test", mcp.Config{URL: "https://example.com/mcp", Auth: service.NoAuth{}}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"alloy/node"
 	"alloy/provider"
 	"alloy/provider/anthropic"
+	"alloy/provider/custom"
 	"alloy/provider/google"
 	"alloy/provider/openai"
 	"alloy/server"
@@ -236,11 +238,11 @@ func TestHTTPNamedSharingAndProtocolGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddProvider("api", provider.FromHTTP(config)); err != nil {
+	if err := srv.AddProvider("api", custom.Provider(config)); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddMCP("api", mcp.Config{URL: upstream.URL, Authentication: service.Use("work", service.Bearer())}); err != nil {
+	if err := srv.AddMCP("api", mcp.Config{URL: upstream.URL, Auth: service.Use("work", service.Bearer())}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -425,14 +427,14 @@ func TestKnownProviderAuthPolicy(t *testing.T) {
 			t.Fatalf("%s defaults missing", name)
 		}
 
-		config.Authentication = service.OAuth{}
+		config.Auth = service.OAuth{}
 		if err := server.New().AddProvider(name, config); err == nil {
 			t.Fatalf("%s accepted arbitrary OAuth", name)
 		}
 	}
 }
 
-func TestGenericOAuthHTTPWithoutCustomDriver(t *testing.T) {
+func TestGenericOAuthAcrossHTTPAndProvider(t *testing.T) {
 	callback, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -441,38 +443,99 @@ func TestGenericOAuthHTTPWithoutCustomDriver(t *testing.T) {
 	redirect := "http://" + callback.Addr().String() + "/callback"
 	_ = callback.Close()
 
+	var (
+		exchanges   atomic.Int32
+		rejectProbe atomic.Bool
+	)
+
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {
+			exchanges.Add(1)
+
 			_ = r.ParseForm()
 			if r.Form.Get("client_id") != "deployment-client" || r.Form.Get("resource") != "https://deployments.example.com" {
 				t.Error("OAuth configuration mapping lost")
 			}
 
 			w.Header().Set("Content-Type", "application/json")
+
+			if r.Form.Get("grant_type") == "refresh_token" {
+				_, _ = io.WriteString(w, `{"access_token":"rotated-deployment-key","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}`)
+				return
+			}
+
 			_, _ = io.WriteString(w, `{"access_token":"oauth-deployment-key","refresh_token":"refresh","token_type":"Bearer","expires_in":3600}`)
 
 			return
 		}
 
-		if r.URL.Path != "/v1/rollouts" || r.Header.Get("Authorization") != "Bearer oauth-deployment-key" {
-			t.Error("OAuth authority was not applied to the HTTP API")
+		if r.URL.Path != "/v1/rollouts" || (r.Header.Get("Authorization") != "Bearer oauth-deployment-key" && r.Header.Get("Authorization") != "Bearer rotated-deployment-key") {
+			t.Error("OAuth authority was not applied to the upstream")
+		}
+
+		if rejectProbe.Load() {
+			w.WriteHeader(http.StatusForbidden)
 		}
 	}))
 	defer upstream.Close()
 
-	srv := server.New(server.WithCredentialStore("http/deployments", &authMemoryStore{}))
-	if err := srv.AddHTTP("deployments", service.HTTP{BaseURL: upstream.URL + "/v1", Auth: service.OAuth{
+	store := &authMemoryStore{}
+
+	srv := server.New(server.WithCredentialStore("deployments", store))
+	if err := srv.AddAuth("deployments", service.OAuth{
 		AuthorizationURL: upstream.URL + "/authorize", TokenURL: upstream.URL + "/token", ClientID: "deployment-client", RedirectURL: redirect, Resource: "https://deployments.example.com",
-	}}); err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	token := strings.Repeat("d", 32)
+	config := service.HTTP{BaseURL: upstream.URL + "/v1", Auth: service.Use("deployments"), Verify: &service.Verification{Path: "rollouts"}}
+	if err := srv.AddHTTP("deployments", config); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.AddProvider("deployments", custom.Provider(config)); err != nil {
+		t.Fatal(err)
+	}
+
+	retargeted := config
+
+	retargeted.BaseURL += "/other"
+	if err := srv.AddProvider("different", custom.Provider(retargeted)); err == nil {
+		t.Fatal("named OAuth profile rebound to a different endpoint")
+	}
+
+	retargeted = config
+
+	retargeted.Auth = service.Use("deployments", service.Header("X-API-Key"))
+	if err := srv.AddProvider("different", custom.Provider(retargeted)); err == nil {
+		t.Fatal("named bearer OAuth profile rebound to an incompatible application")
+	}
+
+	token, nativeToken := strings.Repeat("d", 32), strings.Repeat("p", 32)
 	if err := srv.AddClient("monitor", server.Client{Token: token, HTTP: []string{"deployments"}}); err != nil {
 		t.Fatal(err)
 	}
 
+	if err := srv.AddClient("native", server.Client{Token: nativeToken, Providers: []string{"deployments"}}); err != nil {
+		t.Fatal(err)
+	}
+
 	address := runHTTPServer(t, srv)
+	node := httpNode(t, address, token)
+	native := httpNode(t, address, nativeToken)
+
+	if _, err := node.Provider(t.Context(), "deployments"); err == nil {
+		t.Fatal("HTTP grant implied provider access")
+	}
+
+	if _, err := native.HTTP(t.Context(), "deployments"); err == nil {
+		t.Fatal("provider grant implied HTTP access")
+	}
+
+	if exchanges.Load() != 0 {
+		t.Fatal("startup or connection discovery exchanged a token")
+	}
+
 	if err := srv.LoginAuth(t.Context(), service.LoginOptions{OpenBrowser: func(ctx context.Context, link string) error {
 		u, _ := url.Parse(link)
 		r, _ := http.NewRequestWithContext(ctx, "GET", u.Query().Get("redirect_uri")+"?code=approved&state="+url.QueryEscape(u.Query().Get("state")), nil)
@@ -481,25 +544,193 @@ func TestGenericOAuthHTTPWithoutCustomDriver(t *testing.T) {
 			return err
 		}
 		return resp.Body.Close()
-	}}); err != nil {
+	}}, "http/deployments", "provider/deployments"); err != nil {
 		t.Fatal(err)
 	}
 
-	conn, err := httpNode(t, address, token).HTTP(t.Context(), "deployments")
+	conn, err := node.HTTP(t.Context(), "deployments")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	req, _ := http.NewRequestWithContext(t.Context(), "GET", conn.BaseURL()+"rollouts", nil)
-
-	resp, err := conn.HTTPClient().Do(req)
+	nativeConn, err := native.Provider(t.Context(), "deployments")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_ = resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatal("OAuth HTTP request failed")
+	for _, c := range []struct {
+		url, token string
+		client     *http.Client
+	}{
+		{conn.BaseURL(), "", conn.HTTPClient()},
+		{nativeConn.BaseURL(), nativeConn.Token(), nativeConn.HTTPClient()},
+	} {
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", c.url+"rollouts", nil)
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+
+		resp, err := c.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatal("OAuth request failed", resp.Status)
+		}
+	}
+
+	if exchanges.Load() != 1 {
+		t.Fatal("shared profile logged in more than once")
+	}
+
+	for _, resource := range []string{"http/deployments", "provider/deployments"} {
+		status, err := srv.AuthStatus(t.Context(), resource)
+		if err != nil || status.Verification.State != "verified" {
+			t.Fatal(status, err)
+		}
+	}
+	// Expire only the access token. Inspection must not refresh; explicit verify
+	// may rotate authority, and a later resource rejection must not roll it back.
+	if err := store.WithRecord(t.Context(), func(record credentials.Record) error {
+		data, err := record.Load()
+		if err != nil {
+			return err
+		}
+		var envelope struct {
+			Version int    `json:"version"`
+			Binding string `json:"binding"`
+			Data    []byte `json:"data"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			return err
+		}
+		var saved map[string]json.RawMessage
+		if err := json.Unmarshal(envelope.Data, &saved); err != nil {
+			return err
+		}
+		var token map[string]json.RawMessage
+		if err := json.Unmarshal(saved["token"], &token); err != nil {
+			return err
+		}
+		token["expiry"], _ = json.Marshal(time.Now().Add(-time.Hour))
+		saved["token"], _ = json.Marshal(token)
+		envelope.Data, _ = json.Marshal(saved)
+		data, err = json.Marshal(envelope)
+		if err != nil {
+			return err
+		}
+		return record.Save(data)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := srv.AuthStatus(t.Context(), "http/deployments")
+	if err != nil || status.State != "renewal_required" || status.Verification.State != "stale" || exchanges.Load() != 1 {
+		t.Fatal("inspection renewed expired authority", status, err)
+	}
+
+	rejectProbe.Store(true)
+
+	result, err := srv.VerifyAuth(t.Context(), "http/deployments")
+	if !errors.Is(err, service.ErrVerificationFailed) || result.State != "forbidden" || exchanges.Load() != 2 {
+		t.Fatal(result, err)
+	}
+
+	status, err = srv.AuthStatus(t.Context(), "provider/deployments")
+	if err != nil || status.State != "ready" || status.Verification.State != "stale" {
+		t.Fatal("probe restored consumed authority or shared resource evidence", status, err)
+	}
+
+	rejectProbe.Store(false)
+
+	if result, err := srv.VerifyAuth(t.Context(), "http/deployments"); err != nil || result.State != "verified" || exchanges.Load() != 2 {
+		t.Fatal("rotated authority was not preserved", result, err)
+	}
+}
+
+func TestOAuthPolicyLogoutRetention(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		retain bool
+		method string
+	}{
+		{"retained-registration", true, "custom_oauth_policy"},
+		{"generic-delete", false, "oauth"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			callback, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			redirect := "http://" + callback.Addr().String() + "/callback"
+			_ = callback.Close()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/token" {
+					return
+				}
+
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"access_token":"policy-access","refresh_token":"policy-refresh","token_type":"Bearer","expires_in":3600,"scope":"deployments.read"}`)
+			}))
+			defer upstream.Close()
+
+			store := &authMemoryStore{}
+			srv := server.New(server.WithCredentialStore("deployments", store))
+
+			auth := service.OAuth{
+				AuthorizationURL: upstream.URL + "/authorize", TokenURL: upstream.URL + "/token",
+				ClientID: "policy-client", RedirectURL: redirect, Resource: "https://deployments.example.com", Scopes: []string{"deployments.read"},
+			}
+			if tc.retain {
+				auth.Policy = &service.OAuthPolicy{Method: tc.method, RetainRegistration: true}
+			}
+
+			if err := srv.AddAuth("deployments", auth); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := srv.AddHTTP("deployments", service.HTTP{BaseURL: upstream.URL, Auth: service.Use("deployments")}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := srv.LoginAuth(t.Context(), service.LoginOptions{OpenBrowser: func(ctx context.Context, link string) error {
+				u, _ := url.Parse(link)
+				r, _ := http.NewRequestWithContext(ctx, "GET", u.Query().Get("redirect_uri")+"?code=approved&state="+url.QueryEscape(u.Query().Get("state")), nil)
+				resp, err := http.DefaultClient.Do(r)
+				if err != nil {
+					return err
+				}
+				return resp.Body.Close()
+			}}, "http/deployments"); err != nil {
+				t.Fatal(err)
+			}
+
+			status, err := srv.AuthStatus(t.Context(), "http/deployments")
+			if err != nil || status.State != "ready" || status.Setup.Method != tc.method {
+				t.Fatal(status, err)
+			}
+
+			if _, err := srv.LogoutAuth(t.Context(), "http/deployments"); err != nil {
+				t.Fatal(err)
+			}
+
+			store.mu.Lock()
+			retained := store.data != nil
+			store.mu.Unlock()
+
+			if retained != tc.retain {
+				t.Fatalf("retained=%t after logout", retained)
+			}
+
+			status, err = srv.AuthStatus(t.Context(), "http/deployments")
+			if err != nil || status.State != "setup_required" {
+				t.Fatal(status, err)
+			}
+		})
 	}
 }
 

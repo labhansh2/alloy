@@ -1,21 +1,16 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
 
 	mcpproxy "alloy/internal/mcp/proxy"
-	mcpwire "alloy/internal/mcp/wire"
+	"alloy/internal/wire"
+
 	"alloy/internal/nodesession"
 	"alloy/mcp"
 	"alloy/service"
 )
-
-type mcpSetup struct {
-	check func(context.Context) error
-	login func(context.Context, mcp.LoginOptions) error
-}
 
 // AddMCP registers one native Streamable HTTP upstream before Run. This does
 // not grant access or inspect its catalog. No processes or login flows start.
@@ -35,24 +30,9 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 		return errors.New("MCP connection already registered")
 	}
 
-	var (
-		runtime *authRuntime
-		authID  string
-	)
-
-	if config.Authentication != nil {
-		if config.Auth != nil || config.CheckAuth != nil || config.Login != nil {
-			return errors.New("declarative authentication cannot be combined with legacy callbacks")
-		}
-
-		var err error
-
-		runtime, authID, err = s.compileAuthLocked("mcp/"+name, config.URL, config.Authentication, service.Policy{Methods: []string{"api_key", "mcp_oauth", "mcp_native", "none", "custom"}})
-		if err != nil {
-			return err
-		}
-
-		config.Auth = runtime.driver.Authenticate
+	runtime, authID, err := s.compileAuthLocked("mcp/"+name, config.URL, config.Auth, service.Policy{Methods: []string{"api_key", "mcp_oauth", "mcp_native", "none", "custom"}})
+	if err != nil {
+		return err
 	}
 
 	var observe func(*http.Response) error
@@ -65,7 +45,7 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 
 	gateway, err := mcpproxy.New(mcpproxy.Config{
 		URL:                   config.URL,
-		Auth:                  config.Auth,
+		Auth:                  runtime.driver.Authenticate,
 		ObserveResponse:       observe,
 		Timeout:               config.Timeout,
 		MaxRequestBytes:       config.MaxRequestBytes,
@@ -79,15 +59,10 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 
 	if s.mcps == nil {
 		s.mcps = make(map[string]*mcpproxy.Gateway)
-		s.mcpSetups = make(map[string]mcpSetup)
 	}
 
 	s.mcps[name] = gateway
-	if runtime != nil {
-		s.commitAuthLocked(authID, "mcp/"+name, runtime)
-	}
-
-	s.mcpSetups[name] = mcpSetup{check: config.CheckAuth, login: config.Login}
+	s.commitAuthLocked(authID, "mcp/"+name, runtime)
 
 	return nil
 }
@@ -116,7 +91,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == mcpwire.AccessPath(name) {
+	if r.URL.Path == wire.MCPAccessPath(name) {
 		w.Header().Set("Cache-Control", "no-store")
 
 		if r.URL.Query().Get("public") == "true" {
@@ -126,7 +101,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			w.Header().Set(mcpwire.EndpointHeader, endpoint)
+			w.Header().Set(wire.MCPEndpointHeader, endpoint)
 		}
 
 		w.WriteHeader(http.StatusNoContent)

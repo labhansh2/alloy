@@ -53,7 +53,9 @@ Event payloads and history persist in SQLite, including events with no subscribe
 
 ## Vault and key lifecycle
 
-Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth, managed OpenAI, and MCP OAuth coordinate refresh rotation and persistence. New declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores; legacy OpenAI login retains user-profile/account-scoped storage, so naming a server does not isolate those old logins. Local logout is not upstream revocation.
+Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. Declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores.
+
+Upgrading from before the shared OAuth policy change invalidates existing generic HTTP/provider OAuth records even when the declaration is unchanged. For affected CLI profiles, use `alloy <server> logout <resource>` and then log in again. Old OpenAI SIWC records are also incompatible; if logout cannot clear one, use a fresh credential namespace for setup. Local logout does not revoke upstream authority.
 
 Keep real credentials outside definitions, `.env.example`, inspection output, and ordinary logs. Environment references are explicit credential sources, not isolation from the process/user that can read them. A custom secret backend must define renewal ownership, concurrency, and failure behavior, not only storage calls.
 
@@ -61,7 +63,7 @@ Headless unlock, external backends, backup/recovery, and credential namespace mi
 
 ## Proposed service authentication and remote provisioning
 
-Local JSON composition and Go declarations implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection; legacy Go callback APIs retain their existing behavior. Daemon management uses a local credential distinct from the resource-use token; CLI-mediated setup sessions expire and never log consent URLs or secret replies. Remote administration remains future work. The requirements for extending this model are:
+Local JSON composition and Go declarations implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection. Embedded Go applications may supply [trusted auth drivers](sdk-reference/service.md#trusted-driver-dependency) and [explicit setup hooks](sdk-reference/service.md#setup-status-and-errors) as application code. Daemon management uses a local credential distinct from the resource-use token; CLI-mediated setup sessions expire and never log consent URLs or secret replies. Remote administration remains future work. The requirements for extending this model are:
 
 - **Definitions are not executable authority:** JSON validation/inspection must not execute extensions, install dependencies, log in, refresh secrets, or change grants. Secret values remain outside the portable definition.
 - **Missing configured credentials are not anonymous fallback:** a valid server may expose an unavailable capability pending setup; its calls fail closed. Explicit no-auth still requires Alloy-side access checks. MCP-native mode permits only an initial initialize exchange before recording public access or an OAuth setup requirement; OAuth/backend failure never permits anonymous retry. This is protocol negotiation, not a public Alloy endpoint.

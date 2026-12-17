@@ -78,7 +78,7 @@ func TestAuthorStoppedCRUDAndDependencies(t *testing.T) {
 	}
 
 	resolved, err := cfg.Definition.Resolve()
-	if err != nil || resolved.Resources["personal"].Auth.Driver != "openai" || resolved.Resources["notion"].Auth.Mode != "mcp_native" || cfg.Definition.HarnessProfiles["research"].Codex.Model != "test-model" {
+	if err != nil || resolved.Resources["personal"].Auth.Driver != "api_key" || resolved.Resources["notion"].Auth.Mode != "mcp_native" || cfg.Definition.HarnessProfiles["research"].Codex.Model != "test-model" {
 		t.Fatal("defaults or omitted settings lost", cfg.Definition, err)
 	}
 
@@ -92,7 +92,7 @@ func TestAuthorStoppedCRUDAndDependencies(t *testing.T) {
 		{"http", "update", "public", "--endpoint", "http://external.example.com"},
 		{"providers", "update", "personal", "--kind", "http"},
 		{"http", "remove", "personal"},
-		{"providers", "add", "openai", "--name", "personal", "--auth", "api_key"},
+		{"providers", "add", "openai", "--name", "personal", "--auth", "api_key", "--env", "TEST_KEY"},
 		{"harness-profiles", "update", "research", "--api", "openai-responses"},
 		{"auth-profiles", "update", "shared", "--endpoint", "https://example.com"},
 	} {
@@ -109,10 +109,10 @@ func TestAuthorStoppedCRUDAndDependencies(t *testing.T) {
 	authorCommand(t, "providers", "remove", "gemini")
 	authorCommand(t, "auth-profiles", "remove", "shared")
 	authorCommand(t, "resources", "update", "personal", "--auth", "api_key", "--env", "OPENAI_API_KEY")
-	authorCommand(t, "resources", "update", "personal", "--auth", "browser")
+	authorCommand(t, "resources", "update", "personal", "--auth", "api_key")
 
 	cfg, err = readConfig(root, "work")
-	if err != nil || cfg.Definition.Resources["personal"].Auth.Source != nil || cfg.Definition.Resources["personal"].Auth.Driver != "openai" {
+	if err != nil || cfg.Definition.Resources["personal"].Auth.Source != nil || cfg.Definition.Resources["personal"].Auth.Driver != "api_key" {
 		t.Fatal("auth variant was merged rather than replaced", cfg, err)
 	}
 
@@ -145,7 +145,7 @@ func TestAuthorPresetUpdatesPreserveSettings(t *testing.T) {
 	}
 
 	r := cfg.Definition.Resources["personal"]
-	if r.Use != "alloy.openai" || r.Limits.TimeoutSeconds != 30 || r.Limits.MaxRequestBytes != 1024 || r.Auth.Driver != "openai" || r.Auth.Method != "browser" {
+	if r.Use != "alloy.openai" || r.Limits.TimeoutSeconds != 30 || r.Limits.MaxRequestBytes != 1024 || r.Auth.Driver != "api_key" {
 		t.Fatal("preset update lost omitted settings", r)
 	}
 }
@@ -287,8 +287,20 @@ func TestAuthorGlobalSelectionAndCatalog(t *testing.T) {
 	}
 
 	var groups resourceGroups
-	if err := json.Unmarshal([]byte(command(t, "two", "resources", "--json")), &groups); err != nil || len(groups.Providers) != 1 || groups.Supported[0].Configured == nil || !*groups.Supported[0].Configured {
+	if err := json.Unmarshal([]byte(command(t, "two", "resources", "--json")), &groups); err != nil || len(groups.Providers) != 1 {
 		t.Fatal("configured capabilities not distinguished", groups, err)
+	}
+
+	found := false
+
+	for _, entry := range groups.Supported {
+		if entry.ID == "alloy.openai" {
+			found = entry.Configured != nil && *entry.Configured
+		}
+	}
+
+	if !found {
+		t.Fatal("configured provider missing from catalog", groups.Supported)
 	}
 
 	if text := command(t, "two", "--details"); !strings.Contains(text, "setup_required") || !strings.Contains(text, "not configured") {
@@ -310,4 +322,43 @@ func TestAuthorArgumentConflicts(t *testing.T) {
 			t.Fatalf("accepted %v", args)
 		}
 	}
+}
+
+func TestAuthorProviderGatewayPreset(t *testing.T) {
+	root := testHome(t)
+	t.Setenv("ALLOY_TEST_ROUTER_KEY", "")
+
+	command(t, "create", "--clean", "--name", "work")
+	command(t, "work", "stop")
+	authorCommand(t, "providers", "add", "openrouter", "--name", "router", "--env", "ALLOY_TEST_ROUTER_KEY")
+
+	cfg, err := readConfig(root, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := compose(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := srv.AuthStatus(t.Context(), "provider/router")
+	if err != nil || state.State != "setup_required" || state.Setup.Method != "api_key" ||
+		state.Setup.URL != "https://openrouter.ai/keys" || state.Setup.Environment != "ALLOY_TEST_ROUTER_KEY" {
+		t.Fatal(state, err)
+	}
+
+	found := false
+
+	for _, entry := range supportedCapabilities(&cfg) {
+		if entry.ID == "alloy.openrouter" && reflect.DeepEqual(entry.Instances, []string{"router"}) {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Fatal("configured provider preset was absent from the catalog")
+	}
+
+	rejectAuthorCommand(t, "providers", "update", "router", "--endpoint", "https://example.com")
 }

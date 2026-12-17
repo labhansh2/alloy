@@ -15,49 +15,10 @@ import (
 	"alloy/provider"
 	"alloy/provider/google"
 	"alloy/server"
+	"alloy/service"
 
 	"google.golang.org/genai"
 )
-
-func TestProviderConfiguration(t *testing.T) {
-	t.Setenv("GOOGLE_API_KEY", "")
-	t.Setenv("GEMINI_API_KEY", "")
-
-	config := google.Provider()
-	if config.BaseURL != "https://generativelanguage.googleapis.com" || config.Login != nil {
-		t.Fatal("unexpected Google registration")
-	}
-
-	if err := config.CheckAuth(context.Background()); err == nil {
-		t.Fatal("missing key accepted")
-	}
-
-	t.Setenv("GEMINI_API_KEY", "gemini-secret")
-
-	if err := config.CheckAuth(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	request := httptest.NewRequest("POST", "/v1beta/models/test:generateContent?key=caller&access_token=caller&alt=sse", nil)
-	request.Header.Set("X-Goog-User-Project", "caller-project")
-
-	if err := config.Auth(request); err != nil {
-		t.Fatal(err)
-	}
-
-	if request.Header.Get("X-Goog-Api-Key") != "gemini-secret" ||
-		request.Header.Get("X-Goog-User-Project") != "" ||
-		request.URL.Query().Has("key") || request.URL.Query().Has("access_token") ||
-		request.URL.Query().Get("alt") != "sse" {
-		t.Fatal("Google authentication did not own upstream authority")
-	}
-
-	t.Setenv("GOOGLE_API_KEY", "google-secret")
-
-	if err := config.Auth(request); err != nil || request.Header.Get("X-Goog-Api-Key") != "google-secret" {
-		t.Fatal("GOOGLE_API_KEY did not take precedence")
-	}
-}
 
 func TestNativeClientThroughAlloy(t *testing.T) {
 	t.Setenv("GOOGLE_API_KEY", "server-google-key")
@@ -175,7 +136,7 @@ func TestClientUsesOnlyAlloyCredentials(t *testing.T) {
 func startGoogleServer(t *testing.T, upstream string) provider.Connection {
 	t.Helper()
 
-	config := google.Provider()
+	config := google.Provider(google.WithAuth(service.APIKey{Source: service.Environment("GOOGLE_API_KEY")}))
 	config.BaseURL = upstream
 
 	srv := server.New()

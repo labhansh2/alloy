@@ -7,23 +7,17 @@ Import `alloy/mcp`. Describes native Streamable HTTP connections and upstream OA
 ```go
 type Config struct {
     URL                   string
-    Authentication        service.Auth
-    Auth                  func(*http.Request) error
-    CheckAuth             func(context.Context) error
-    Login                 func(context.Context, LoginOptions) error
+    Auth                  service.Auth
     Timeout               time.Duration
     MaxRequestBytes       int64
     MaxConcurrentRequests int
     MaxSessions           int
     SessionTTL            time.Duration
 }
-type LoginOptions struct { Method string }
 ```
 
 - `URL`: fixed HTTPS or literal-loopback HTTP endpoint, without userinfo/query/fragment. Registration does not host its process or grant access.
-- `Authentication`: shared API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration. Mutually exclusive with legacy `Auth`, `CheckAuth`, and `Login`; generic `service.OAuth` is not MCP authorization.
-- `Auth`: required concurrent-safe callback on the legacy path; an explicit no-op is appropriate only for an intentionally unauthenticated upstream.
-- `CheckAuth`/`Login`: optional startup check and explicit setup callback. `Method` is integration-specific.
+- `Auth`: required API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration; generic `service.OAuth` is not MCP authorization. Use `service.NoAuth{}` for explicitly unauthenticated endpoints.
 - `Timeout`: entire exchange including SSE; zero selects five minutes.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB.
 - `MaxConcurrentRequests`: includes streams; zero selects 64, excess receives 503.
@@ -60,36 +54,20 @@ type Authorization struct {
 }
 ```
 
-Use `Authorization` as inline `Config.Authentication` or a named auth declaration. `AuthMethod` returns `mcp_oauth`. The server supplies the endpoint and configuration-bound managed store; the fields retain the discovery/client/scope meanings below. Named sharing requires the same exact resource/configuration, never an inferred REST/MCP token exchange. New registrations can start pending login, and `AuthStatus` never refreshes. Explicit setup rejects `service.LoginOptions.Replace` (use logout/setup), but supports a caller-owned browser callback without logging the consent URL. Browser consent retains the existing record-lock lifecycle.
+Use `Authorization` as inline `Config.Auth` or a named auth declaration. `AuthMethod` returns `mcp_oauth`. The server supplies the endpoint and configuration-bound managed store; the fields retain the discovery/client/scope meanings below. Named sharing requires the same exact resource/configuration, never an inferred REST/MCP token exchange. Registrations can start pending login, and `AuthStatus` never refreshes. Explicit setup rejects `service.LoginOptions.Replace` (use logout/setup), but supports a caller-owned browser callback without logging the consent URL. Browser consent retains the existing record-lock lifecycle.
 
-`NativeAuthorization{}` (`AuthMethod: mcp_native`) opts into URL-first negotiation; it does not change zero-value `Config.Authentication`. Status begins `unknown`, and only one unambiguous initialize object may be sent without credentials. A matching native JSON/SSE initialize result records public access; 401 records an OAuth setup requirement. Subsequent traffic never retries anonymously after OAuth setup/backend failure or automatically opens a browser. Explicit setup uses the same MCP discovery/issuer policy. Public-to-401 transitions require setup; inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
+`NativeAuthorization{}` (`AuthMethod: mcp_native`) opts into URL-first negotiation; omitted `Config.Auth` remains invalid. Status begins `unknown`, and only one unambiguous initialize object may be sent without credentials. A matching native JSON/SSE initialize result records public access; 401 records an OAuth setup requirement. Subsequent traffic never retries anonymously after OAuth setup/backend failure or automatically opens a browser. Explicit setup uses the same MCP discovery/issuer policy. Public-to-401 transitions require setup; inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
 
 Explicit setup may return `*SetupRequirement` through `errors.As`; `Code()` reports `issuer_approval_required` or `client_registration_required` with static field-level guidance, and `errors.Is(err, service.ErrSetupRequired)` remains true. These errors contain no unapproved issuer URLs, authorization links, response bodies, or secret values. Other upstream/backend failures remain sanitized unavailable errors.
 
 ## Upstream OAuth
 
-```go
-func OAuth(config OAuthConfig) (Config, error)
-type OAuthConfig struct {
-    URL                 string
-    Store               credentials.Store
-    Issuer              string
-    ResourceMetadataURL string
-    ClientID            string
-    RedirectURL         string
-    Scopes              []string
-    TokenEnv            string
-    IntrospectionURL    string
-    IdentityFields      []string
-}
-```
+Configure `Authorization` on `Config.Auth` and inject storage through the server. The standalone `OAuth`/`OAuthConfig` APIs and implicit token-environment override are removed. Use an explicit `service.APIKey` environment declaration when selecting a fixed bearer credential instead of MCP OAuth.
 
-- `URL` and `Store` are required. Use a separate locked record per resource/account; OAuth chooses no backend.
 - `Issuer` explicitly approves an advertised authorization server. Without it, exactly one same-origin issuer is accepted.
 - `ResourceMetadataURL` overrides protected-resource discovery on the resource origin.
 - `ClientID`/`RedirectURL` must be supplied together for a pre-registered public client. Redirect is fixed `http://127.0.0.1:PORT/oauth/callback`; otherwise dynamic registration retains its allocated callback URL.
 - `Scopes` are copied at construction, nonempty and whitespace-free when supplied. Saved incompatible settings fail closed.
-- `TokenEnv` is an optional first-choice server-only bearer override; invalid input fails rather than falling back. Explicit setup does not remotely verify this override.
 - `IntrospectionURL` is an optional approved-issuer-origin public-client endpoint checked during explicit login. Network/protocol failures preserve saved credentials; inactive status allows explicit reauthorization.
 - `IdentityFields` are optional token-response string assertions pinned on consent, not verified OIDC subjects.
 

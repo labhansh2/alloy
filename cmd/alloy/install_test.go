@@ -90,7 +90,7 @@ func TestInstallInitializesAndReportsWithoutLogin(t *testing.T) {
 	var out bytes.Buffer
 
 	a := &app{root: root, out: &out, managerRun: manager.run}
-	if err := a.install(t.Context(), ""); err != nil {
+	if err := a.install(t.Context(), installOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -110,14 +110,14 @@ func TestInstallInitializesAndReportsWithoutLogin(t *testing.T) {
 	out.Reset()
 
 	a.json = true
-	if err := a.install(t.Context(), ""); err != nil {
+	if err := a.install(t.Context(), installOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
 	var response struct {
 		Data installationView `json:"data"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &response); err != nil || !response.Data.SupervisorRunning || len(response.Data.Providers) != 4 || len(response.Data.HarnessProfiles) != 2 || len(response.Data.NextSteps) == 0 {
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil || !response.Data.SupervisorRunning || len(response.Data.Providers) != 3 || len(response.Data.HarnessProfiles) != 2 || len(response.Data.NextSteps) == 0 {
 		t.Fatal("invalid structured installation result", out.String(), err)
 	}
 
@@ -132,7 +132,7 @@ func TestInstallInitializesAndReportsWithoutLogin(t *testing.T) {
 
 	out.Reset()
 
-	if err := a.install(t.Context(), ""); err != nil {
+	if err := a.install(t.Context(), installOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,11 +170,11 @@ func TestInstallSelectsExplicitlyAndPreservesDefinitions(t *testing.T) {
 	command(t, "create", "--clean", "--name", "two")
 
 	a := &app{root: root, out: &bytes.Buffer{}, managerRun: (&fakeUserManager{root: root}).run}
-	if err := a.install(t.Context(), ""); err == nil {
+	if err := a.install(t.Context(), installOptions{}); err == nil {
 		t.Fatal("silently selected one of several servers")
 	}
 
-	if err := a.install(t.Context(), "two"); err != nil {
+	if err := a.install(t.Context(), installOptions{Server: "two"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -183,7 +183,7 @@ func TestInstallSelectsExplicitlyAndPreservesDefinitions(t *testing.T) {
 		t.Fatal("installation seeded an existing clean server")
 	}
 
-	if err := a.install(t.Context(), "one"); err == nil {
+	if err := a.install(t.Context(), installOptions{Server: "one"}); err == nil {
 		t.Fatal("silently replaced installed default server")
 	}
 
@@ -200,7 +200,7 @@ func TestInstallFailureDoesNotPretendStartupIsConfigured(t *testing.T) {
 	root := testHome(t)
 
 	a := &app{root: root, out: &bytes.Buffer{}, managerRun: func(context.Context, string, ...string) error { return errors.New("no user manager") }}
-	if err := a.install(t.Context(), ""); err == nil {
+	if err := a.install(t.Context(), installOptions{}); err == nil {
 		t.Fatal("claimed successful installation without a user manager")
 	}
 
@@ -208,10 +208,79 @@ func TestInstallFailureDoesNotPretendStartupIsConfigured(t *testing.T) {
 		t.Fatal("failed preflight created server state", err)
 	}
 
-	for _, args := range [][]string{{"--bad"}, {"--server"}, {"--server", "../escape"}, {"--server", "one", "--server", "two"}} {
+	for _, args := range [][]string{{"--bad"}, {"--server"}, {"--server", "../escape"}, {"--server", "one", "--server", "two"}, {"--fresh", "--fresh"}} {
 		if _, err := parseInstallArgs(args); err == nil {
 			t.Fatal("invalid install arguments accepted", args)
 		}
+	}
+}
+
+func TestFreshInstallReplacesStaleStartupService(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("per-user service installation refuses root")
+	}
+
+	root := testHome(t)
+	command(t, "create", "--clean", "--name", "work")
+	command(t, "work", "stop")
+
+	before, err := readConfig(root, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manager := &fakeUserManager{root: root}
+
+	service, err := newServiceManager(root, executable, "old", manager.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.write(); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &app{root: root, out: &bytes.Buffer{}, managerRun: manager.run}
+	if err := a.install(t.Context(), installOptions{Server: "work"}); err == nil {
+		t.Fatal("ordinary install replaced a service without installation metadata")
+	}
+
+	options, err := parseInstallArgs([]string{"--server", "work", "--fresh"})
+	if err != nil || options != (installOptions{Server: "work", Fresh: true}) {
+		t.Fatal(options, err)
+	}
+
+	if err := a.install(t.Context(), options); err != nil {
+		t.Fatal(err)
+	}
+
+	installed, err := readInstallation(root)
+	if err != nil || installed.Server != "work" || installed.Account != before.Account || installed.ServiceFile != service.spec.Path {
+		t.Fatal("fresh install did not preserve the server identity", err)
+	}
+
+	after, err := readConfig(root, "work")
+	if err != nil || definitionRevision(after.Definition) != definitionRevision(before.Definition) {
+		t.Fatal("fresh install changed the server definition", err)
+	}
+
+	stopped, err := explicitlyStopped(root, "work")
+	if err != nil || !stopped {
+		t.Fatal("fresh install lost the explicit stop", err)
+	}
+
+	payload, err := os.ReadFile(installed.ServiceFile)
+	if err != nil || serviceDigest(payload) != installed.ServiceDigest || bytes.Equal(payload, service.spec.Contents) {
+		t.Fatal("stale service was not replaced", err)
+	}
+
+	if err := a.service(t.Context(), "remove"); err != nil {
+		t.Fatal(err)
 	}
 }
 

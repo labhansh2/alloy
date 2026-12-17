@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"alloy/internal/provider/presets"
 )
 
 // authFields also checks explicitly supplied empty fields during decoding.
@@ -22,10 +24,10 @@ func authFields(auth Auth) []string {
 	switch auth.Driver {
 	case "api_key":
 		return []string{"driver", "source", "apply", "setup"}
-	case "openai":
-		return []string{"driver", "method", "source"}
 	case "oauth":
 		return []string{"driver", "source", "issuer", "authorization_url", "token_url", "client_id", "redirect_url", "scopes", "resource"}
+	case presets.OpenAISIWCDriver:
+		return []string{"driver", "source"}
 	case "mcp_oauth":
 		return []string{"driver", "source", "issuer", "resource_metadata_url", "client_id", "redirect_url", "scopes", "introspection_url", "identity_fields"}
 	default:
@@ -34,6 +36,10 @@ func authFields(auth Auth) []string {
 }
 
 func checkAuthFields(auth Auth, fields map[string]any, path string) error {
+	if auth.Driver == "openai" {
+		return invalid(path, "select api_key or openai_siwc for the OpenAI preset")
+	}
+
 	allowed := authFields(auth)
 	if allowed == nil {
 		return invalid(path, "select a supported driver, profile, or mode")
@@ -98,16 +104,6 @@ func normalizeAuth(a *Auth, path string) error {
 		return invalid(path+".setup.url", "invalid setup URL")
 	}
 
-	if a.Driver == "openai" {
-		if a.Method == "" {
-			a.Method = "browser"
-		}
-
-		if a.Method != "browser" {
-			return invalid(path+".method", "OpenAI account authentication supports browser login only; select api_key explicitly for API keys")
-		}
-	}
-
 	for _, scope := range a.Scopes {
 		if scope == "" || strings.ContainsAny(scope, " \t\r\n") {
 			return invalid(path+".scopes", "scopes must be nonempty without whitespace")
@@ -159,4 +155,15 @@ func validMCPRedirect(value string) bool {
 	port, _ := strconv.Atoi(u.Port())
 
 	return u.Host == "127.0.0.1:"+strconv.Itoa(port) && u.Path == "/oauth/callback"
+}
+
+// PresetAuth supplies the implicit auth declaration used by a resource preset
+// and by CLI authoring when an operator overrides only its source or guidance.
+func PresetAuth(use string) *Auth {
+	adapter, ok := strings.CutPrefix(use, "alloy.")
+	if _, known := presets.Lookup(adapter); ok && known {
+		return &Auth{Driver: "api_key"}
+	}
+
+	return nil
 }

@@ -82,6 +82,15 @@ func URL(value string) (*url.URL, error) {
 
 func Origin(u *url.URL) string { return u.Scheme + "://" + u.Host }
 
+// SameDestination checks the fixed destination after trusted authentication.
+// Drivers may add query credentials/signatures, but cannot redirect authority
+// to another origin or path. MCP retains its stricter exact-resource check.
+func SameDestination(r *http.Request, before url.URL) bool {
+	return r != nil && r.URL != nil && r.URL.Scheme == before.Scheme && r.URL.Host == before.Host &&
+		r.URL.Path == before.Path && r.URL.RawPath == before.RawPath && r.URL.Opaque == "" && r.URL.User == nil &&
+		(r.Host == "" || r.Host == r.URL.Host)
+}
+
 // Origins prevents transport to unapproved destinations, including URLs supplied
 // by discovery. The allowlist is copied; userinfo and overridden Host are rejected.
 func Origins(base http.RoundTripper, origins ...string) http.RoundTripper {

@@ -93,10 +93,6 @@ func resourceCatalog(cfg config, details bool) resourceGroups {
 					limits["max_request_bytes"] = resource.Limits.MaxRequestBytes
 				}
 			}
-
-			if resource.Adapter == "openai" {
-				v.Details["compatibility"] = "API-key and ChatGPT browser accounts have different entitlements. Browser-plan Responses calls require message-list input, streaming, and store:false; the gateway does not rewrite requests."
-			}
 		}
 
 		if category == "mcps" {

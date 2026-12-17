@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	upstream "alloy/internal/http"
 	"alloy/internal/nodesession"
 	"alloy/internal/serverdefinition"
 )
@@ -39,7 +40,7 @@ func parseAuthorArgs(group string, args []string) (authorArgs, error) {
 		return op, cliFailure("invalid_arguments", "remove accepts only a name; dependent references must be updated explicitly")
 	}
 
-	allowed := "use kind adapter name endpoint timeout max-request-bytes auth auth-profile source env header setup-url issuer authorization-url token-url client-id redirect-url scope resource resource-metadata-url introspection-url identity-field clear-scopes"
+	allowed := "use kind adapter name endpoint timeout max-request-bytes auth auth-profile source env header setup-url issuer authorization-url token-url client-id redirect-url scope resource resource-metadata-url introspection-url identity-field clear-scopes set-header strip-header strip-query clear-set-headers clear-strip-headers clear-strip-query verify-path verify-method clear-verify"
 	if group == "auth-profiles" {
 		allowed = "auth source env header setup-url issuer authorization-url token-url client-id redirect-url scope resource resource-metadata-url introspection-url identity-field clear-scopes"
 	}
@@ -54,9 +55,9 @@ func parseAuthorArgs(group string, args []string) (authorArgs, error) {
 			return op, cliFailure("invalid_arguments", "unknown authoring option; secret values are never accepted as options")
 		}
 
-		boolean := flag == "disable-shell" || flag == "enable-shell" || flag == "clear-mcp" || flag == "clear-scopes"
+		boolean := flag == "disable-shell" || flag == "enable-shell" || strings.HasPrefix(flag, "clear-")
 
-		repeat := flag == "mcp" || flag == "scope" || flag == "identity-field"
+		repeat := flag == "mcp" || flag == "scope" || flag == "identity-field" || flag == "set-header" || flag == "strip-header" || flag == "strip-query"
 		if _, exists := op.flags[flag]; exists && !repeat {
 			return op, cliFailure("invalid_arguments", "option may be supplied only once")
 		}
@@ -93,6 +94,12 @@ func parseAuthorArgs(group string, args []string) (authorArgs, error) {
 
 	if op.has("disable-shell") && op.has("enable-shell") || op.has("clear-mcp") && op.has("mcp") || op.has("clear-scopes") && op.has("scope") {
 		return op, cliFailure("invalid_arguments", "conflicting authoring options")
+	}
+
+	for clear, value := range map[string]string{"clear-set-headers": "set-header", "clear-strip-headers": "strip-header", "clear-strip-query": "strip-query", "clear-verify": "verify-path"} {
+		if op.has(clear) && (op.has(value) || clear == "clear-verify" && op.has("verify-method")) {
+			return op, cliFailure("invalid_arguments", "conflicting clear and replacement options")
+		}
 	}
 
 	return op, nil
@@ -144,8 +151,6 @@ func (op authorArgs) authentication(previous *serverdefinition.Auth) (*serverdef
 			a = serverdefinition.Auth{Mode: "none"}
 		case "native":
 			a = serverdefinition.Auth{Mode: "mcp_native"}
-		case "browser":
-			a = serverdefinition.Auth{Driver: "openai", Method: "browser"}
 		}
 	}
 
@@ -204,13 +209,9 @@ func (op authorArgs) resource(previous serverdefinition.Resource) (string, serve
 	r := previous
 
 	if op.verb == "add" && op.group == "providers" && !op.has("use") && !op.has("adapter") {
-		switch op.name {
-		case "openai":
-			r = serverdefinition.Resource{Use: "alloy.openai"}
-		case "google", "anthropic":
-			r = serverdefinition.Resource{Kind: "provider", Adapter: op.name, Auth: &serverdefinition.Auth{Driver: "api_key"}}
-		default:
-			return name, r, errors.New("select a supported provider or specify --adapter; see alloy catalog")
+		use := "alloy." + op.name
+		if serverdefinition.PresetAuth(use) != nil {
+			r = serverdefinition.Resource{Use: use}
 		}
 	}
 
@@ -279,12 +280,85 @@ func (op authorArgs) resource(previous serverdefinition.Resource) (string, serve
 	}
 
 	baseAuth := r.Auth
-	if baseAuth == nil && r.Use == "alloy.openai" && op.changesAuthentication() {
-		baseAuth = &serverdefinition.Auth{Driver: "openai", Method: "browser"}
+	if baseAuth == nil && op.changesAuthentication() {
+		baseAuth = serverdefinition.PresetAuth(r.Use)
 	}
 
 	auth, err := op.authentication(baseAuth)
+
 	r.Auth = auth
+	if err != nil {
+		return name, r, err
+	}
+
+	policy := upstream.RequestPolicy{}
+	if r.Request != nil {
+		policy = *r.Request
+	}
+
+	if op.has("set-header") {
+		policy.SetHeaders = make(map[string]string)
+
+		for _, entry := range op.flags["set-header"] {
+			key, value, ok := strings.Cut(entry, "=")
+			if !ok {
+				return name, r, errors.New("--set-header requires a nonsecret NAME=VALUE")
+			}
+
+			for existing := range policy.SetHeaders {
+				if strings.EqualFold(existing, key) {
+					return name, r, errors.New("duplicate static header")
+				}
+			}
+
+			policy.SetHeaders[key] = value
+		}
+	}
+
+	if op.has("clear-set-headers") {
+		policy.SetHeaders = nil
+	}
+
+	if op.has("strip-header") {
+		policy.StripHeaders = append([]string(nil), op.flags["strip-header"]...)
+	}
+
+	if op.has("clear-strip-headers") {
+		policy.StripHeaders = nil
+	}
+
+	if op.has("strip-query") {
+		policy.StripQuery = append([]string(nil), op.flags["strip-query"]...)
+	}
+
+	if op.has("clear-strip-query") {
+		policy.StripQuery = nil
+	}
+
+	if op.has("set-header") || op.has("strip-header") || op.has("strip-query") || op.has("clear-set-headers") || op.has("clear-strip-headers") || op.has("clear-strip-query") {
+		r.Request = &policy
+	}
+
+	if op.has("verify-path") || op.has("verify-method") {
+		verify := upstream.Verification{}
+		if r.Verify != nil {
+			verify = *r.Verify
+		}
+
+		if op.has("verify-path") {
+			verify.Path = op.one("verify-path")
+		}
+
+		if op.has("verify-method") {
+			verify.Method = op.one("verify-method")
+		}
+
+		r.Verify = &verify
+	}
+
+	if op.has("clear-verify") {
+		r.Verify = nil
+	}
 
 	return name, r, err
 }
@@ -348,7 +422,7 @@ func (op authorArgs) harness(previous serverdefinition.Harness) (serverdefinitio
 	} else if h.OpenCode != nil {
 		for _, flag := range []string{"sandbox-mode", "approval-policy", "web-search-mode", "disable-shell", "enable-shell"} {
 			if op.has(flag) {
-				return h, errors.New("Codex options cannot be applied to OpenCode")
+				return h, errors.New("codex options cannot be applied to opencode")
 			}
 		}
 

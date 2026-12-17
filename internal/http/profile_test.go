@@ -53,6 +53,60 @@ func TestBoundProfilePreventsRebinding(t *testing.T) {
 	}
 }
 
+func TestKeySetupDoesNotOverwriteConcurrentAuthority(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		for _, change := range []string{"login", "logout"} {
+			t.Run(fmt.Sprintf("replace=%t/%s", replace, change), func(t *testing.T) {
+				store := &memoryStore{}
+
+				profile, err := auth.NewKeyProfile(store, "Authorization", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if replace {
+					if err := profile.Login(t.Context(), false, func(context.Context) (string, error) { return "original", nil }); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				err = profile.Login(t.Context(), replace, func(context.Context) (string, error) {
+					if change == "login" {
+						if err := profile.Login(t.Context(), true, func(context.Context) (string, error) { return "newer", nil }); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						if err := credentials.Delete(t.Context(), store); err != nil {
+							t.Fatal(err)
+						}
+					}
+
+					return "older-candidate", nil
+				})
+				// Deleting an already absent record changes no effective authority.
+				if !replace && change == "logout" {
+					return
+				}
+
+				if !errors.Is(err, auth.ErrUnavailable) {
+					t.Fatal("concurrent change was overwritten", err)
+				}
+
+				r := httptest.NewRequest("GET", "https://example.com", nil)
+
+				err = profile.Authenticate(r)
+				if change == "login" && (err != nil || r.Header.Get("Authorization") != "Bearer newer") {
+					t.Fatal("newer credential lost", err)
+				}
+
+				if change == "logout" && !errors.Is(err, auth.ErrLoginRequired) {
+					t.Fatal("logout authority resurrected", err)
+				}
+			})
+		}
+	}
+}
+
 func TestGatewayClientAuthorityBoundary(t *testing.T) {
 	var calls atomic.Int32
 

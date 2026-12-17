@@ -1,13 +1,14 @@
 package server
 
 import (
+	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 
 	"alloy/harness"
-	"alloy/internal/harness/wire"
 )
 
 type harnessProfile struct {
@@ -20,7 +21,7 @@ type harnessProfile struct {
 // Referenced provider and MCP connections must already exist. A profile grants
 // no access, runs no harness, and does not provision a workspace or session.
 func (s *Server) AddHarnessProfile(name string, profile harness.Profile) error {
-	if !wire.ValidName(name) {
+	if !nodesession.ValidResourceName(name) {
 		return errors.New("invalid harness profile name")
 	}
 

@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "name": "cli-auth-smoke",
+  "access": {
+    "mode": "same_user"
+  },
+  "resources": {
+    "agentmail": {
+      "kind": "mcp",
+      "endpoint": "https://mcp.agentmail.to/mcp",
+      "auth": {
+        "driver": "api_key",
+        "apply": {
+          "type": "header",
+          "name": "X-API-Key"
+        },
+        "setup": {
+          "url": "https://console.agentmail.to"
+        }
+      }
+    },
+    "browse": {
+      "kind": "mcp",
+      "endpoint": "http://127.0.0.1:8765/mcp",
+      "auth": {
+        "mode": "none"
+      }
+    },
+    "drive": {
+      "kind": "mcp",
+      "endpoint": "https://drivemcp.googleapis.com/mcp/v1",
+      "auth": {
+        "driver": "mcp_oauth",
+        "issuer": "https://accounts.google.com",
+        "scopes": [
+          "https://www.googleapis.com/auth/drive.readonly"
+        ]
+      }
+    },
+    "github": {
+      "kind": "http",
+      "endpoint": "https://api.github.com",
+      "auth": {
+        "driver": "api_key",
+        "apply": {
+          "type": "header",
+          "name": "Authorization"
+        },
+        "setup": {
+          "url": "https://github.com/settings/personal-access-tokens"
+        }
+      }
+    },
+    "notion": {
+      "kind": "mcp",
+      "endpoint": "https://mcp.notion.com/mcp"
+    },
+    "openai-oauth": {
+      "use": "alloy.openai",
+      "auth": {
+        "driver": "openai_siwc"
+      },
+      "verify": {
+        "method": "GET",
+        "path": "models"
+      }
+    }
+  }
+}

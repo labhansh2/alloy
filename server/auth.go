@@ -18,10 +18,8 @@ import (
 	upstream "alloy/internal/http"
 	mcpauth "alloy/internal/mcp/auth"
 	"alloy/internal/nodesession"
-	providerengine "alloy/internal/provider"
 	serviceidentity "alloy/internal/service"
 	"alloy/mcp"
-	"alloy/provider/openai"
 	"alloy/service"
 )
 
@@ -54,9 +52,11 @@ func WithAuthDriver(name string, factory service.DriverFactory) Option {
 }
 
 type authRuntime struct {
-	driver  service.Driver
-	binding string
-	store   credentials.Store
+	driver            service.Driver
+	binding           string
+	store             credentials.Store
+	header            string
+	currentCredential func(context.Context) (string, error)
 }
 
 // AddAuth declares optional named sharing. Inline authentication is the default.
@@ -129,11 +129,10 @@ func cloneAuth(auth service.Auth) (service.Auth, error) {
 		}
 
 		a.Scopes = slices.Clone(a.Scopes)
+		a.Policy = upstream.CloneOAuthPolicy(a.Policy)
 
 		return a, nil
 	case service.NoAuth:
-		return a, nil
-	case openai.Browser:
 		return a, nil
 	case mcp.NativeAuthorization:
 		return a, nil
@@ -232,10 +231,6 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	// Validate the consuming protocol on every binding, including a reference
 	// to a profile whose runtime has already been constructed by another kind.
 	switch method {
-	case "openai":
-		if !strings.HasPrefix(originalID, "provider/") || endpoint != "https://api.openai.com/v1" {
-			return nil, "", errors.New("OpenAI browser authentication requires the fixed OpenAI provider endpoint")
-		}
 	case "mcp_oauth", "mcp_native":
 		if !strings.HasPrefix(originalID, "mcp/") {
 			return nil, "", errors.New("MCP authorization may only authenticate an MCP resource")
@@ -297,7 +292,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	// New marker-only declarations would otherwise encode like NoAuth ({}).
 	// Preserve existing non-marker binding encodings for Go SDK consumers.
 	bindingMethod := ""
-	if method == "openai" || method == "mcp_native" {
+	if method == "mcp_native" {
 		bindingMethod = method
 	}
 
@@ -334,7 +329,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 	switch a := declaration.(type) {
 	case service.APIKey:
 		needsStore = a.Source.Type == "managed"
-	case service.OAuth, mcp.Authorization, mcp.NativeAuthorization, openai.Browser:
+	case service.OAuth, mcp.Authorization, mcp.NativeAuthorization:
 		needsStore = true
 	case service.Custom:
 		_, injected := s.authStores[id]
@@ -370,7 +365,10 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		store = upstream.BoundStore(store, binding)
 	}
 
-	var driver service.Driver
+	var (
+		driver            service.Driver
+		currentCredential func(context.Context) (string, error)
+	)
 
 	switch a := declaration.(type) {
 	case service.APIKey:
@@ -380,6 +378,7 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		}
 
 		setup := service.Setup{Method: method, URL: a.SetupURL, Environment: a.Source.Env}
+		currentCredential = manager.CurrentCredential
 		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: setup,
 			login: func(ctx context.Context, options service.LoginOptions) error {
 				read := options.ReadSecret
@@ -397,35 +396,62 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 					}
 				}
 
-				return manager.Login(ctx, options.Replace, read)
+				return manager.Login(ctx, options.Replace, func(ctx context.Context) (string, error) {
+					value, err := read(ctx)
+					if err != nil {
+						return "", err
+					}
+
+					if err := upstream.ValidateToken(value); err != nil {
+						return "", err
+					}
+
+					if err := s.validateKey(ctx, id, a.Header, value); err != nil {
+						return "", err
+					}
+
+					return value, nil
+				})
 			}}
 	case service.OAuth:
-		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL, ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes}, store)
+		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL,
+			ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes, Policy: a.Policy}, store)
 		if err != nil {
 			return nil, "", err
 		}
 
-		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method},
+		currentCredential = manager.CurrentCredential
+
+		setupMethod := method
+		if a.Policy != nil && a.Policy.Method != "" {
+			setupMethod = a.Policy.Method
+		}
+
+		base := builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: setupMethod},
 			login: func(ctx context.Context, options service.LoginOptions) error {
 				open := options.OpenBrowser
 				if open == nil {
 					open = upstream.OpenBrowser
 				}
 
-				return manager.Login(ctx, options.Replace, open)
-			}}
-	case service.NoAuth:
-		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
-	case openai.Browser:
-		manager, err := providerengine.NewBrowserProfile(store)
-		if err != nil {
-			return nil, "", err
-		}
+				if err := manager.Login(ctx, options.Replace, open); err != nil {
+					if errors.Is(err, upstream.ErrLoginRequired) {
+						return service.ErrSetupRequired
+					}
 
-		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method},
-			login: func(ctx context.Context, options service.LoginOptions) error {
-				return manager.Login(ctx, options.Replace, options.OpenBrowser)
+					return err
+				}
+
+				return nil
 			}}
+		driver = base
+
+		if manager.RetainsRegistration() {
+			driver = logoutDriver{Driver: base, logout: manager.Logout}
+		}
+	case service.NoAuth:
+		currentCredential = func(context.Context) (string, error) { return "", nil }
+		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
 	case service.Custom:
 		factory := s.authDrivers[a.Driver]
 		if factory == nil {
@@ -458,7 +484,18 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 		driver = nativeMCPDriver{manager}
 	}
 
-	return &authRuntime{driver: driver, binding: binding, store: rawStore}, id, nil
+	header := ""
+	if key, ok := declaration.(service.APIKey); ok {
+		header = key.Header
+	} else if method == "oauth" {
+		header = "Authorization"
+	} else if bearer, ok := driver.(interface {
+		CurrentBearerCredential(context.Context) (string, error)
+	}); ok {
+		header, currentCredential = "Authorization", bearer.CurrentBearerCredential
+	}
+
+	return &authRuntime{driver: driver, binding: binding, store: rawStore, header: header, currentCredential: currentCredential}, id, nil
 }
 
 func (s *Server) commitAuthLocked(id, resource string, runtime *authRuntime) {
@@ -477,6 +514,14 @@ type builtinDriver struct {
 	authenticate func(*http.Request) error
 	setup        service.Setup
 }
+
+// logoutDriver adds registration-retaining local logout to an OAuth declaration.
+type logoutDriver struct {
+	service.Driver
+	logout func(context.Context) error
+}
+
+func (d logoutDriver) Logout(ctx context.Context) error { return d.logout(ctx) }
 
 type nativeMCPDriver struct{ manager *mcpauth.Native }
 
@@ -529,6 +574,14 @@ func (s *Server) AuthStatus(ctx context.Context, resource string) (service.Statu
 
 	if err != nil {
 		return service.Status{State: "unavailable"}, service.ErrUnavailable
+	}
+
+	s.mu.Lock()
+	c := s.httpConnections[resource]
+	s.mu.Unlock()
+
+	if c != nil {
+		status.Verification = c.cached(ctx)
 	}
 
 	return status, nil
@@ -608,7 +661,29 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 			return errors.Join(append(failures, err)...)
 		}
 
-		if err := selected[id].driver.Login(ctx, options); err != nil {
+		err := selected[id].driver.Login(ctx, options)
+		if err == nil {
+			s.mu.Lock()
+
+			var resources []string
+
+			for resource, connection := range s.httpConnections {
+				if s.resourceAuth[resource] == id && connection.config.Verify != nil {
+					resources = append(resources, resource)
+				}
+			}
+
+			s.mu.Unlock()
+			slices.Sort(resources)
+
+			for _, resource := range resources {
+				if _, verifyErr := s.VerifyAuth(ctx, resource); verifyErr != nil {
+					err = errors.Join(err, verifyErr)
+				}
+			}
+		}
+
+		if err != nil {
 			if ctx.Err() != nil {
 				return errors.Join(append(failures, ctx.Err())...)
 			}
@@ -619,6 +694,10 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 
 			if errors.Is(err, service.ErrSetupRequired) {
 				cause = service.ErrSetupRequired
+			}
+
+			if errors.Is(err, service.ErrVerificationFailed) {
+				cause = service.ErrVerificationFailed
 			}
 
 			if errors.As(err, &requirement) {
@@ -632,8 +711,9 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 	return errors.Join(failures...)
 }
 
-// LogoutAuth removes one managed profile's local record and reports all affected
-// resources. It is not upstream revocation and cannot recall in-flight authority.
+// LogoutAuth clears one managed profile's local authority and reports all affected
+// resources. A driver may retain registration metadata. This is not upstream
+// revocation and cannot recall in-flight authority.
 func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, error) {
 	s.mu.Lock()
 
@@ -667,7 +747,12 @@ func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, er
 
 	defer func() { s.mu.Lock(); s.loggingIn = false; s.mu.Unlock() }()
 
-	if err := credentials.Delete(ctx, runtime.store); err != nil {
+	remove := func(ctx context.Context) error { return credentials.Delete(ctx, runtime.store) }
+	if driver, ok := runtime.driver.(interface{ Logout(context.Context) error }); ok {
+		remove = driver.Logout
+	}
+
+	if err := remove(ctx); err != nil {
 		return nil, errors.New("could not remove managed credential record")
 	}
 

@@ -15,6 +15,7 @@ import (
 
 	upstream "alloy/internal/http"
 	"alloy/internal/localstate"
+	"alloy/internal/provider/presets"
 )
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
@@ -103,41 +104,35 @@ func (d Definition) Resolve() (Definition, error) {
 
 func expand(r *Resource, path string) error {
 	if r.Use != "" {
-		if r.Use != "alloy.openai" {
+		auth := PresetAuth(r.Use)
+		if auth == nil {
 			return invalid(path+".use", "unknown built-in preset")
 		}
 
-		if (r.Kind != "" && r.Kind != "provider") || (r.Adapter != "" && r.Adapter != "openai") {
+		adapter := strings.TrimPrefix(r.Use, "alloy.")
+		if (r.Kind != "" && r.Kind != "provider") || (r.Adapter != "" && r.Adapter != adapter) {
 			return invalid(path, "preset kind and adapter cannot be changed")
 		}
 
-		r.Kind, r.Adapter = "provider", "openai"
+		r.Kind, r.Adapter = "provider", adapter
 		if r.Auth == nil {
-			r.Auth = &Auth{Driver: "openai", Method: "browser"}
+			r.Auth = auth
 		}
 
 		r.Use = ""
 	}
 
-	if r.Kind == "provider" {
-		endpoint := ""
-
-		switch r.Adapter {
-		case "openai":
-			endpoint = "https://api.openai.com/v1"
-		case "google":
-			endpoint = "https://generativelanguage.googleapis.com"
-		case "anthropic":
-			endpoint = "https://api.anthropic.com"
-		default:
+	if r.Kind == "provider" && r.Adapter != "" {
+		preset, known := presets.Lookup(r.Adapter)
+		if !known {
 			return invalid(path+".adapter", "unsupported provider adapter")
 		}
 
-		if r.Endpoint != "" && r.Endpoint != endpoint {
+		if r.Endpoint != "" && r.Endpoint != preset.Endpoint {
 			return invalid(path+".endpoint", "built-in provider endpoint cannot be changed")
 		}
 
-		r.Endpoint = endpoint
+		r.Endpoint = preset.Endpoint
 	}
 
 	if r.Kind == "mcp" && r.Auth == nil {
@@ -201,28 +196,19 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 		return invalid(path+".auth", "MCP OAuth requires an MCP resource")
 	}
 
+	if auth.Driver == presets.OpenAISIWCDriver && (r.Kind != "provider" || r.Adapter != presets.OpenAI || r.Endpoint != presets.OpenAIEndpoint) {
+		return invalid(path+".auth", "Sign in with ChatGPT requires the OpenAI preset")
+	}
+
 	if r.Kind == "mcp" && auth.Driver != "" && auth.Driver != "api_key" && auth.Driver != "mcp_oauth" {
 		return invalid(path+".auth", "unsupported MCP authentication driver")
-	}
-
-	if auth.Driver == "openai" && (r.Kind != "provider" || r.Adapter != "openai") {
-		return invalid(path+".auth", "OpenAI browser authentication requires the OpenAI provider")
-	}
-
-	if r.Kind == "provider" && auth.Driver != "api_key" && !(r.Adapter == "openai" && auth.Driver == "openai") {
-		return invalid(path+".auth", "authentication is not supported by this provider adapter")
 	}
 
 	if auth.Driver == "api_key" {
 		header := ""
 
-		switch r.Adapter {
-		case "openai":
-			header = "Authorization"
-		case "google":
-			header = "X-Goog-Api-Key"
-		case "anthropic":
-			header = "X-Api-Key"
+		if preset, known := presets.Lookup(r.Adapter); known {
+			header = preset.APIKeyHeader
 		}
 
 		if auth.Apply == nil {
@@ -253,6 +239,35 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 			return invalid(path+".auth.introspection_url", "introspection must use the approved issuer origin")
 		}
 	}
+
+	if r.Kind == "mcp" && (r.Request != nil || r.Verify != nil) {
+		return invalid(path, "MCP uses its own request and verification policy")
+	}
+
+	credentialHeader := ""
+	if auth.Driver == "api_key" && auth.Apply != nil {
+		credentialHeader = auth.Apply.Name
+	}
+
+	if auth.Driver == "oauth" || auth.Driver == presets.OpenAISIWCDriver {
+		credentialHeader = "Authorization"
+	}
+
+	if r.Request != nil {
+		policy, err := upstream.CompilePolicy(*r.Request, credentialHeader)
+		if err != nil {
+			return invalid(path+".request", "invalid or authority-related request policy")
+		}
+
+		r.Request = &policy
+	}
+
+	verification, err := upstream.CompileVerification(r.Verify)
+	if err != nil {
+		return invalid(path+".verify", "invalid verification operation")
+	}
+
+	r.Verify = verification
 
 	if profile != "" {
 		binding := *auth

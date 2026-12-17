@@ -16,6 +16,7 @@ import (
 	"alloy/mcp"
 	"alloy/node"
 	"alloy/provider"
+	"alloy/service"
 	"alloy/tunnel"
 
 	native "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -85,12 +86,14 @@ func testTunnelNativeMCP(t *testing.T, jsonResponse bool) {
 
 	srv := New()
 
-	auth, _ := provider.BearerToken("upstream-secret")
+	t.Setenv("TEST_TUNNEL_UPSTREAM_KEY", "upstream-secret")
+
+	auth := service.APIKey{Header: "Authorization", Source: service.Environment("TEST_TUNNEL_UPSTREAM_KEY")}
 	if err := srv.AddMCP("notes", mcp.Config{URL: remote.URL, Auth: auth}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddProvider("models", provider.Config{BaseURL: remote.URL, Auth: auth}); err != nil {
+	if err := srv.AddProvider("models", provider.Config{HTTP: service.HTTP{BaseURL: remote.URL, Auth: auth}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -263,7 +266,7 @@ func testTunnelNativeMCP(t *testing.T, jsonResponse bool) {
 
 func TestTunnelFailureStopsLocalServer(t *testing.T) {
 	srv := New()
-	if err := srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }}); err != nil {
+	if err := srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: service.NoAuth{}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -305,7 +308,7 @@ func TestTunnelStartupFailureAndCancellation(t *testing.T) {
 	for _, mode := range []string{"failure", "insecure", "nil-session", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			srv := New()
-			_ = srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }})
+			_ = srv.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: service.NoAuth{}})
 			fake := &fakeTunnel{url: "http://insecure.example", done: make(chan struct{})}
 			opened := make(chan struct{})
 			_ = srv.EnableTunnel(func(ctx context.Context, _ string) (tunnel.Session, error) {
@@ -398,15 +401,18 @@ func TestTunnelConfigurationAndPreflight(t *testing.T) {
 	}
 
 	blocked := New()
-	_ = blocked.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: func(*http.Request) error { return nil }, CheckAuth: func(context.Context) error { return fmt.Errorf("credentials required") }})
+	_ = blocked.AddMCP("notes", mcp.Config{URL: "https://example.com/mcp", Auth: service.NoAuth{}})
 
 	_ = blocked.EnableTunnel(open)
-	if err := blocked.Run(context.Background()); err == nil {
-		t.Fatal("preflight failure ignored")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := blocked.Run(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	if called {
-		t.Fatal("preflight failure opened a tunnel")
+		t.Fatal("canceled startup opened a tunnel")
 	}
 
 	select {
@@ -431,7 +437,7 @@ func TestTunnelShutdownCancelsActiveStream(t *testing.T) {
 	defer remote.Close()
 
 	srv := New()
-	_ = srv.AddMCP("notes", mcp.Config{URL: remote.URL, Auth: func(*http.Request) error { return nil }})
+	_ = srv.AddMCP("notes", mcp.Config{URL: remote.URL, Auth: service.NoAuth{}})
 
 	const token = "streaming-tunnel-client-token-0123456789abcdef"
 

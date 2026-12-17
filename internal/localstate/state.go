@@ -111,7 +111,7 @@ func Read(root, name string) (Binding, error) {
 		}
 
 		if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return Binding{}, errors.New("Alloy directories must be private (0700) and not symlinks")
+			return Binding{}, errors.New("alloy directories must be private (0700) and not symlinks")
 		}
 	}
 

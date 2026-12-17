@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"alloy/internal/wire"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
@@ -81,28 +83,28 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 
-	conn.SetReadLimit(MaxBytes)
+	conn.SetReadLimit(wire.MaxNodeSessionBytes)
 
 	handshakeCtx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
 	defer cancel()
 
-	var hello Message
+	var hello wire.NodeSessionMessage
 	if err := wsjson.Read(handshakeCtx, conn, &hello); err != nil {
 		return
 	}
 
-	if hello.Type != "hello" || hello.Version != Version || ValidateName(hello.Name) != nil {
+	if hello.Type != "hello" || hello.Version != wire.NodeSessionVersion || ValidateName(hello.Name) != nil {
 		_ = conn.Close(websocket.StatusPolicyViolation, "invalid node handshake")
 		return
 	}
 
 	log.Printf("Alloy server handshake: received hello (name=%q version=%d client=%q)", hello.Name, hello.Version, client)
 
-	if err := wsjson.Write(handshakeCtx, conn, Message{Type: "welcome", Version: Version, Client: client}); err != nil {
+	if err := wsjson.Write(handshakeCtx, conn, wire.NodeSessionMessage{Type: "welcome", Version: wire.NodeSessionVersion, Client: client}); err != nil {
 		return
 	}
 
-	log.Printf("Alloy server handshake: sent welcome (name=%q version=%d)", hello.Name, Version)
+	log.Printf("Alloy server handshake: sent welcome (name=%q version=%d)", hello.Name, wire.NodeSessionVersion)
 
 	if h.OnConnect != nil {
 		defer h.OnConnect(hello.Name)()

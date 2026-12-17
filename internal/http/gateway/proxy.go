@@ -49,6 +49,11 @@ func New(config Config) (*Gateway, error) {
 
 	transport := upstream.Transport(config.Timeout)
 
+	policy, err := upstream.CompilePolicy(config.Request, "")
+	if err != nil {
+		return nil, err
+	}
+
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Path = "/" + r.In.PathValue("path")
@@ -60,7 +65,7 @@ func New(config Config) (*Gateway, error) {
 			// service-specific policy belongs in the registered authenticator.
 			upstream.StripCallerAuthority(r.Out.Header)
 		},
-		Transport:     authenticatedTransport{base: transport, auth: config.Auth},
+		Transport:     authenticatedTransport{base: transport, auth: config.Auth, policy: policy},
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -68,6 +73,10 @@ func New(config Config) (*Gateway, error) {
 			http.Error(w, "upstream HTTP request failed", http.StatusBadGateway)
 		},
 		ModifyResponse: func(response *http.Response) error {
+			if config.ObserveResponse != nil {
+				config.ObserveResponse(response)
+			}
+
 			switch response.StatusCode {
 			case http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusFound,
 				http.StatusSeeOther, http.StatusUseProxy,
@@ -117,17 +126,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type authenticatedTransport struct {
-	base http.RoundTripper
-	auth func(*http.Request) error
+	base   http.RoundTripper
+	auth   func(*http.Request) error
+	policy upstream.RequestPolicy
 }
 
 func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	before := *r.URL
+	if err := t.policy.Apply(r); err != nil {
+		return nil, err
+	}
+
 	if err := t.auth(r); err != nil {
 		return nil, errors.New("upstream authentication unavailable")
 	}
 
-	if r.URL == nil || r.URL.Scheme != before.Scheme || r.URL.Host != before.Host || r.URL.Path != before.Path || r.URL.RawPath != before.RawPath || r.URL.Opaque != "" || r.URL.User != nil || (r.Host != "" && r.Host != r.URL.Host) {
+	if !upstream.SameDestination(r, before) {
 		return nil, errors.New("authentication changed upstream destination")
 	}
 

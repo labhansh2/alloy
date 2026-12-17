@@ -10,7 +10,7 @@ For signatures, fields, defaults, and exact behavior, use the [SDK API reference
 - **Go node SDK:** resolve native HTTP, provider, and MCP connections, publish/handle events, and optionally establish a handshake session.
 - **Experimental TypeScript node SDK:** consume the same Go server through provider/MCP connections, profiles, and events. It is unpublished and requires a trusted fetch transport; see [local setup](../sdk/typescript/README.md). General HTTP resolution is currently Go-only.
 
-Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. Future JSON server definitions, richer YAML, callable agents, and remote execution are designs in [Servers](server.md), [Nodes](node.md), and [Architecture](architecture.md), not current SDK APIs.
+Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. The CLI's JSON server definitions compile into these Go registrations. Richer YAML, callable agents, and remote execution remain designs in [Servers](server.md), [Nodes](node.md), and [Architecture](architecture.md), not current SDK APIs.
 
 ## Embed a server
 
@@ -18,7 +18,7 @@ An application owns the server's startup and shutdown:
 
 ```go
 // Imports: "alloy/server", "alloy/provider/openai".
-srv := server.New()
+srv := server.New(server.WithName("example"))
 if err := srv.AddProvider("openai", openai.Provider()); err != nil {
     return err
 }
@@ -31,7 +31,7 @@ if err := srv.AddClient("worker", server.Client{
 return srv.Run(ctx)
 ```
 
-Register capabilities and clients before `Run`; registering a connection does not grant access. New declarative connections can start before upstream login; legacy callback registrations, including the example above, retain their auth preflight. Startup never opens a browser. `Run` blocks until cancellation/failure and each server instance runs once. See [server reference](sdk-reference/server.md) and [current embedding](server.md#current-go-embedding-and-integrations).
+Register capabilities and clients before `Run`; registering a connection does not grant access. Connections can start before upstream login; unavailable credentials do not block unrelated capabilities. Startup never opens a browser. `Run` blocks until cancellation/failure and each server instance runs once. See [server reference](sdk-reference/server.md) and [current embedding](server.md#current-go-embedding-and-integrations).
 
 For a normal CLI-managed personal server, use the CLI rather than write a custom application just to own the daemon. Go embedding remains a separate application-owned mode, not code silently merged with a CLI definition.
 
@@ -118,7 +118,7 @@ Likewise, node YAML is optional project metadata, not permission or a mandatory 
 
 New Go registrations use shared `service` declarations: inline auth by default, optional named profiles for deliberate sharing, explicit setup, and protected managed/environment sources. Known provider wrappers supply supported defaults; `mcp.Authorization` retains MCP discovery and resource-bound OAuth policy. Generic HTTP OAuth supports registered public clients and authorization code with PKCE. See the [HTTP/auth guide](../service/README.md) and [service reference](sdk-reference/service.md).
 
-Existing OpenAI account/API-key helpers, Google/Anthropic environment or managed constructors, `mcp.OAuth`, and provider/MCP callbacks remain supported with their existing credential formats and preflight behavior. Check each integration's eligibility and protocol limits rather than treating vendor credentials as interchangeable.
+Provider and MCP registration use one declarative auth choice and the shared `LoginAuth`/`AuthStatus`/`LogoutAuth` lifecycle. Callback registrations, vendor standalone managed-key helpers, and `mcp.OAuth` are removed. Existing credential files remain untouched and are not automatically imported. Check each integration's eligibility and protocol limits rather than treating vendor credentials as interchangeable.
 
 Trusted Go integrations may inject a `credentials.Store` or a lifecycle-aware authentication driver separately from declarations. The store supplies locking/persistence, not a universal token schema or grant. See [provider helpers](sdk-reference/providers.md), [OAuth settings](sdk-reference/mcp.md#upstream-oauth), and [credential reference](sdk-reference/credentials.md). CLI-owned [JSON server definitions](server.md#json-first-server-definition) compile supported built-ins; executable extensions remain future work and are not accepted as JSON commands.
 

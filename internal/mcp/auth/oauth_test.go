@@ -179,14 +179,13 @@ func newTestManager(t *testing.T) (*Manager, *memoryStore, *oauthMock) {
 
 	m, err := New(Config{
 		URL: origin + "/mcp", Store: store, Scopes: []string{"default"},
-		TokenEnv: "EXAMPLE_MCP_TOKEN", IntrospectionURL: origin + "/introspect",
-		IdentityFields: []string{"user_id", "workspace_id"},
+		IntrospectionURL: origin + "/introspect",
+		IdentityFields:   []string{"user_id", "workspace_id"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	m.env = func(string) string { return "" }
 	m.output = func(string) {}
 	m.browser = func(ctx context.Context, link string) error {
 		u, err := url.Parse(link)
@@ -379,24 +378,19 @@ func TestRejectsIssuerAndMissingPKCE(t *testing.T) {
 	}
 }
 
-func TestEnvironmentTokenAndStorageFailures(t *testing.T) {
-	m, err := New(Config{URL: "https://resource.example/mcp", Store: &memoryStore{},
-		TokenEnv: "EXAMPLE_MCP_TOKEN",
-	})
+func TestAmbientTokenDoesNotOverrideMCPAuthorization(t *testing.T) {
+	t.Setenv("EXAMPLE_MCP_TOKEN", "dedicated-mcp-token")
+
+	m, err := New(Config{URL: "https://resource.example/mcp", Store: &memoryStore{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	m.output = func(string) {}
 
-	m.env = func(string) string { return "dedicated-mcp-token" }
-	if err := m.Login(context.Background(), ""); err != nil {
-		t.Fatal(err)
-	}
-
 	r, _ := http.NewRequest("POST", m.endpoint, nil)
-	if err := m.Authenticate(r); err != nil || r.Header.Get("Authorization") != "Bearer dedicated-mcp-token" {
-		t.Fatal("environment token not applied")
+	if err := m.Authenticate(r); err == nil || r.Header.Get("Authorization") != "" {
+		t.Fatal("ambient environment substituted for selected OAuth")
 	}
 
 	r, _ = http.NewRequest("POST", "https://attacker.example/mcp", nil)
@@ -404,11 +398,12 @@ func TestEnvironmentTokenAndStorageFailures(t *testing.T) {
 		t.Fatal("credentials sent outside endpoint")
 	}
 
-	m.env = func(string) string { return "bad token" }
 	if err := m.Check(context.Background()); err == nil {
-		t.Fatal("invalid environment token accepted")
+		t.Fatal("missing OAuth authority accepted")
 	}
+}
 
+func TestOAuthStorageFailures(t *testing.T) {
 	m, store, mock := newTestManager(t)
 	store.failSave = true
 

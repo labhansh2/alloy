@@ -16,7 +16,7 @@ if err := srv.EnableTunnel(ngrok.Open); err != nil {
 return srv.Run(ctx)
 ```
 
-For a custom executable location or startup deadline, use `(ngrok.Config{Executable: path, StartupTimeout: duration}).Open`. Zero values select `ngrok` and 30 seconds. Configuration is side-effect free; the process starts only during `Run`, after credential preflight. A tunnel requires at least one registered MCP connection. Explicit login never starts a tunnel.
+For a custom executable location or startup deadline, use `(ngrok.Config{Executable: path, StartupTimeout: duration}).Open`. Zero values select `ngrok` and 30 seconds. Configuration is side-effect free; the process starts only during `Run`. A tunnel requires at least one registered MCP connection. Explicit login never starts a tunnel.
 
 The alpha server supports:
 
@@ -45,7 +45,7 @@ tool := responses.ToolUnionParam{OfMcp: &responses.ToolMcpParam{
 }}
 ```
 
-This is request configuration, not a new Alloy execution interface. The hosted consumer receives the Alloy credential and contacts the tunnel; Alloy still supplies the upstream credential. Hosted MCP support, approvals, and model/account eligibility depend on the inference backend. A live request on 2026-11-30 confirmed that the alpha ChatGPT-plan route rejects native MCP with HTTP 400, `Unsupported tool type: mcp`. The alpha [`mcp-call-codex-node` example](../examples/alpha/inference.md#run-codex-with-notion-mcp) instead uses OpenAI's Codex SDK to manage local MCP tool execution with the node's Alloy settings. That local runner does not need a tunnel and can retain ChatGPT-plan inference. The separate [`mcp-call-api-node`](../examples/alpha/inference.md#run-openai-api-with-hosted-notion-mcp) uses `node.PublicMCP` and API-key inference to test OpenAI-managed MCP through the tunnel. This does not add server-enforced tool scoping.
+This is request configuration, not a new Alloy execution interface. The hosted consumer receives the Alloy credential and contacts the tunnel; Alloy still supplies the upstream credential. Hosted MCP support, approvals, and model/account eligibility depend on the inference backend. The alpha [`mcp-call-codex-node` example](../examples/alpha/inference.md#run-codex-with-notion-mcp) uses OpenAI's Codex SDK to manage local MCP tool execution with the node's Alloy settings and needs no tunnel. The separate [`mcp-call-api-node`](../examples/alpha/inference.md#run-openai-api-with-hosted-notion-mcp) uses `node.PublicMCP` to test OpenAI-managed MCP through the tunnel. Both current examples use the server's OpenAI API key. Earlier plan-backed failures are recorded as historical observations in the [alpha validation notes](../examples/alpha/inference.md#run-codex-with-notion-mcp), not as current API-key behavior. This does not add server-enforced tool scoping.
 
 `node.New` remains a local binding and `node.MCP` still returns its local endpoint. `node.PublicMCP` discovers public settings from that local server for a hosted consumer; it does not add a remote Alloy node lifecycle. Sharing its token with the inference backend shares every grant on that credential, including any provider grants; issue narrower clients separately when needed.
 

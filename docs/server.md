@@ -67,7 +67,7 @@ JSON is the canonical backing format and an advanced/agent-editable escape hatch
 
 Here, `deployment-control` represents an organization's deployment API: nodes could inspect rollout health, correlate failures with code changes, or request a rollback using its native API and approved access. It is an illustrative HTTP service, not a built-in Alloy deployment adapter.
 
-`alloy.openai` expands to the built-in OpenAI provider with managed ChatGPT browser authentication. Resource names are aliases: multiple names may use the preset, each with independent credentials and host registration identity. Explicit `auth` replaces the preset's whole authentication variant; an API-key override does not inherit browser fields. The built-in provider endpoint/kind/adapter cannot be retargeted. Presets do not log in or grant access, and their behavior is fixed by the schema version. OpenAI account replacement still pins the verified subject; use a separate resource/profile or explicit logout to select another account.
+`alloy.openai` expands to the fixed OpenAI API endpoint with a managed API key. Separate resource aliases have independent credential bindings unless they explicitly share an auth profile. See [provider declarations](sdk-reference/providers.md#custom-upstreams-and-gateway-presets) for other gateway presets and custom providers.
 
 ### Definition ownership
 
@@ -119,7 +119,7 @@ Current resolved credentials retain the client's existing Alloy grants; they are
 
 ## Common service and setup lifecycle
 
-`alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. Executable/custom Go driver bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
+`alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. JSON may select built-in policies such as the [OpenAI SIWC policy](sdk-reference/providers.md#openai); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
 
 1. **Acquisition:** API-key entry, supported browser/OAuth flows, or another supported way to obtain authority.
 2. **Source:** managed storage, an explicit environment reference, or a future external source/backend.
@@ -130,27 +130,25 @@ Known-service adapters supply presets and policy over this foundation. They must
 
 ### Unknown services and generic OAuth
 
-A previously unknown HTTP API can use `service.OAuth` in Go or the JSON `oauth` driver **without custom auth callbacks**, with an approved issuer for discovery or explicit authorization/token endpoints, a registered public client, fixed loopback redirect, scopes, and optional resource. Built-in provider adapters accept only their supported methods.
+A custom HTTP or provider endpoint can use `service.OAuth` in Go or the JSON `oauth` driver **without custom auth callbacks**, with an approved issuer for discovery or explicit authorization/token endpoints, a registered public client, fixed loopback redirect, scopes, and optional resource. Built-in provider adapters accept only their supported methods.
 
-Generic OAuth currently supports authorization code with S256 PKCE and public-client token requests. Confidential clients, device/client-credentials flows, dynamic registration, and OIDC-discovery fallback are not implemented for this generic path. Discovered endpoints stay on the approved issuer origin. Discovery does not approve arbitrary destinations or automatically register an OAuth client. Vendor-specific presets are conveniences; proprietary exchanges/signing outside supported configuration may use a trusted Go driver.
+Generic OAuth supports authorization code with S256 PKCE and public-client token requests. Go declarations may attach an `OAuthPolicy` for server-issued dynamic public-client registration over an ephemeral loopback callback, host-bound OIDC identity verification via issuer JWKS, required granted scopes, bounded/rotating token policies, exact method/path request restrictions, and logout that retains registration metadata. These are shared engine capabilities configured by policy; vendor-specific policy values live with provider presets rather than the HTTP engine or MCP. The [OpenAI SIWC option](sdk-reference/providers.md#openai) is one such declarative policy. The JSON `oauth` driver remains a static registered client; built-in `openai_siwc` maps to its preset policy.
+
+Confidential clients, device/client-credentials flows, discovery fallback for OIDC, and arbitrary dynamic registration endpoints are not implemented. Discovered endpoints stay on the approved issuer origin. Discovery does not approve arbitrary destinations or automatically register an OAuth client; policy-driven dynamic clients still use the configured issuer origin and exact callback path. Proprietary exchanges or signing outside supported configuration may use a trusted Go driver.
 
 MCP retains its own authorization policy: discover/approve the protecting authorization server and obtain authority bound to that MCP resource. A REST token or another MCP audience is not a substitute. Client registration, account continuity, and entitlements remain integration-specific.
 
 ### CLI-owned setup
 
-`alloy teralith login` opens an interactive selector with unavailable resources preselected; `login all` covers configured resources. Resources resolve to profiles, compatible shared setup is deduplicated, valid credentials are reused, and partial results are reported. `login <resource> --replace` requests supported replacement; MCP replacement requires explicit logout/setup. Failure never silently switches accounts or methods. `auth/<name>` explicitly selects a named profile.
-
-For managed API keys, the setup URL guides the user to create a key and Alloy accepts protected input. Opening a URL does not create a key unless an explicitly supported mechanism exists. Environment-source profiles explain their required references rather than claim to save managed credentials.
-
-Login updates credentials/status, not the definition or grants. Normal requests never open browsers or prompt. A separately authorized local management channel coordinates running-daemon setup while the CLI owns browser interaction and protected input. Bounded ephemeral sessions keep consent URLs and secrets out of daemon logs and normal inspection. Routine login/logout does not restart unrelated capabilities. See [CLI setup](cli.md#resource-login-status-and-logout).
+For a running daemon, explicit setup uses separately authorized, five-minute local management sessions. The daemon owns credential changes and coordinated renewal; the CLI handles browser interaction and protected input. The management session keeps consent URLs and secrets out of daemon logs and ordinary inspection. Ordinary requests never open browsers or prompt. See the [CLI login, status, and logout workflow](cli.md#resource-login-status-and-logout).
 
 ### Alloy-owned renewal and availability
 
-Managed OAuth declarations renew supported credentials under the store's coordinated load/refresh/save lock, validate replacements, and persist rotations before use. Generic OAuth browser consent releases the record lock and checks for changed credentials before saving; legacy OpenAI and MCP browser flows retain their existing lock behavior. External sources/backends must make renewal ownership explicit.
+Managed OAuth declarations renew supported credentials under the store's coordinated load/refresh/save lock, validate replacements, and persist rotations before use. During browser login, the shared HTTP/provider OAuth engine (including Sign in with ChatGPT) releases the credential-record lock before consent and reacquires it before saving. If the record changed during consent, login refuses to overwrite it. MCP OAuth holds the credential-record lock through browser consent. External sources/backends must make renewal ownership explicit.
 
 Transient network/upstream failures preserve saved authority and remain distinguishable from a real re-login requirement. Revoked consent, expired/revoked refresh authority, changed required permissions, or an upstream with no renewal mechanism can still require explicit setup. Background renewal policy remains to be designed; inspection stays side-effect-free.
 
-Go declarations and CLI JSON servers start even when some services lack credentials, reporting setup warnings and leaving affected capabilities unavailable while others remain usable. Calls with configured authentication fail before unauthenticated forwarding; native MCP's initial negotiation is the explicit exception described above. Legacy Go callback registrations retain fatal preflight, including when mixed with declarations. Invalid configuration and essential daemon failures still fail startup. Credentials being present do not prove upstream connectivity or entitlement.
+Go declarations and CLI JSON servers start even when some services lack credentials, reporting setup warnings and leaving affected capabilities unavailable while others remain usable. Calls with configured authentication fail before unauthenticated forwarding; native MCP's initial negotiation is the explicit exception described above. Invalid configuration and essential daemon failures still fail startup. Credentials being present do not prove upstream connectivity or entitlement.
 
 ## Harness options compose approved capabilities
 
@@ -158,7 +156,7 @@ Harness profiles are lightweight composition today: registered provider/MCP depe
 
 Detailed per-harness optimization is deferred. Preserve useful native controls—OpenCode configuration versus Codex SDK options—rather than flatten them into a universal configuration object. Apply progressive disclosure to CLI/options/YAML composition: defaults and references first, advanced native settings when needed.
 
-Future format adapters should generate Claude-compatible MCP declarations, Pi provider settings, and other native formats from resolved Alloy connections. The same translations should serve exports, local profiles, and remote harnesses, while keeping MCP/provider dialects separate. Remote settings need host-reachable endpoints and explicit credential provisioning; generation alone grants no authority or execution. These import/export adapters are not implemented here.
+Future native-format import/export belongs to the [CLI authoring direction](cli.md#future-composition-and-import), not a second server configuration model. Remote settings need host-reachable endpoints and explicit credential provisioning; generating configuration alone grants no authority or execution. These adapters are not implemented.
 
 Future YAML agent-call nodes can reference a profile; an omitted model uses the profile's model default. See [agent-call declarations](node.md#proposed-yaml-agent-call-nodes).
 
@@ -222,7 +220,7 @@ sequenceDiagram
     S-->>N: Native response / stream
 ```
 
-The auth adapter owns account/issuer/entitlement policy; it may use an environment key, managed record, or trusted custom callback. An auth failure does not trigger browser login or automatically replay the upstream operation. Model execution remains upstream; node application code and tools remain on the node.
+The auth adapter owns account/issuer/entitlement policy; it may use an explicitly selected environment key, managed record, or trusted custom driver. An auth failure does not trigger browser login or automatically replay the upstream operation. Model execution remains upstream; node application code and tools remain on the node.
 
 ### Native HTTP gateway behavior
 
@@ -259,9 +257,9 @@ Per-tool grants, content filtering, output-size caps, fairness/rate/spending quo
 
 ### Upstream MCP OAuth
 
-`mcp.OAuth` builds callbacks for explicit login, credential checks, and request-time auth. Construction performs no I/O. Login discovers resource metadata and an approved issuer; a separate-origin issuer must be explicitly selected. Metadata overrides stay on the resource origin, authorization/token/registration endpoints on the issuer origin, and redirects/environment proxies are rejected. Issuer discovery tries path-inserted OAuth metadata, path-inserted OpenID configuration, then issuer-path-appended OpenID configuration when preceding documents are absent.
+`mcp.Authorization` declares explicit login and request-time authentication under `mcp.Config.Auth`. Construction performs no I/O. Login discovers resource metadata and an approved issuer; a separate-origin issuer must be explicitly selected. Metadata overrides stay on the resource origin, authorization/token/registration endpoints on the issuer origin, and redirects/environment proxies are rejected. Issuer discovery tries path-inserted OAuth metadata, path-inserted OpenID configuration, then issuer-path-appended OpenID configuration when preceding documents are absent.
 
-Explicit login uses a public client, dynamic registration or configured client ID, S256 PKCE, random state, and a one-use host-checked loopback callback with a five-minute login deadline. The server prints the consent URL and attempts browser opening. Registration and its exact callback are persisted before consent for reuse. Upstream identity fields are assertions, not verified OIDC identities.
+Explicit login uses a public client, dynamic registration or configured client ID, S256 PKCE, random state, and a one-use host-checked loopback callback with a five-minute login deadline. The setup caller owns browser opening; consent URLs are not daemon log or inspection fields. Registration and its exact callback are persisted before consent for reuse. Upstream identity fields are assertions, not verified OIDC identities.
 
 Records bind the resource/account to issuer/client/scope settings; incompatible settings fail rather than overwrite authority. Startup/requests load or refresh under the store lock and save rotations before use. A terminal invalid grant clears dead token authority while retaining registration for explicit login; transient/malformed upstream failures preserve saved tokens. There is no request-driven browser or automatic operation replay. Optional introspection is an explicit-login check. See [OAuth fields](sdk-reference/mcp.md#upstream-oauth) for supported configuration and lifetime constraints.
 
@@ -311,7 +309,7 @@ The server leases deliveries and records acknowledgments/failures; unfinished le
 
 Public packages expose configuration and native connection values; internal engines receive smaller explicit settings, not SDK facades. General HTTP and provider forwarding share `internal/http/gateway`; `internal/provider/proxy` retains its compatibility boundary. MCP forwarding stays separate under `internal/mcp/proxy` because its protocol rules differ. Their `wire` packages describe private node/server routes and independent grants, not a public extension protocol.
 
-`internal/http` shares outbound transports, header/credential helpers, managed-key and OAuth/OIDC mechanics without owning vendor policy or grants. `internal/provider` retains OpenAI account policy; `internal/mcp/auth` owns MCP discovery and OAuth policy. `internal/credentialstore` handles encrypted persistence/locking, `internal/events` handles delivery storage, and `internal/nodesession` handles the optional handshake. The public `credentials` contract remains the injection boundary; no public OAuth framework or dependency on removed prototype packages is introduced. `internal/architecture` tests guard these dependency boundaries.
+`internal/http` shares outbound transports, header/credential helpers, managed-key and OAuth/OIDC mechanics, including optional policy capabilities for dynamic public-client registration, host/identity binding, token/request restrictions, and registration-retaining logout, without owning vendor policy or grants. Shared built-in preset metadata and OpenAI SIWC policy values live in `internal/provider/presets`; provider adapters only declare policy. `internal/provider` retains native OpenAI-compatible SDK setup, and `internal/mcp/auth` owns MCP discovery and OAuth policy. `internal/credentialstore` handles encrypted persistence/locking, `internal/events` handles delivery storage, and `internal/nodesession` handles the optional handshake. The public `credentials` contract remains the injection boundary; no public OAuth framework or dependency on removed prototype packages is introduced. `internal/architecture` tests guard these dependency boundaries.
 
 ## Current Go embedding and integrations
 
@@ -324,11 +322,11 @@ srv := server.New() // import "alloy/server"
 return srv.Run(ctx)
 ```
 
-`New` has no external side effects. `Run` performs legacy callback authentication preflight, reports warnings for unavailable declarative auth, opens a local listener, and blocks until cancellation/failure; it never starts browser login implicitly. Declarative capabilities may remain unavailable pending setup without blocking unrelated capabilities. Each instance runs once. `Ready()` and `Addr()` expose startup completion/address. An empty server needs no upstream account. Detailed listener and lifecycle contracts live in the [server reference](sdk-reference/server.md).
+`New` has no external side effects. `Run` reports warnings for unavailable auth, opens a local listener, and blocks until cancellation/failure; it never starts browser login implicitly. Capabilities may remain unavailable pending setup without blocking unrelated capabilities. Each instance runs once. `Ready()` and `Addr()` expose startup completion/address. An empty server needs no upstream account. Detailed listener and lifecycle contracts live in the [server reference](sdk-reference/server.md).
 
 ### Implemented HTTP and auth declarations
 
-New embedding code can register native APIs with `srv.AddHTTP(name, service.HTTP{...})`, or inference connections with `provider.FromHTTP` and known-provider `WithAuth` options. Inline auth is the default; `AddAuth`/`service.Use` opt into sharing. `LoginAuth`, `AuthStatus`, and `LogoutAuth` coordinate explicit setup, nonrenewing inspection, and local removal. See [HTTP/auth examples](../service/README.md) and the [server API](sdk-reference/server.md#explicit-authentication).
+Embedding code registers native APIs with `srv.AddHTTP(name, service.HTTP{...})`, or inference connections with `custom.Provider(service.HTTP{...})` and known-provider `WithAuth` options. Inline auth is the default; `AddAuth`/`service.Use` opt into sharing. `LoginAuth`, `AuthStatus`, `LogoutAuth`, and explicit-network `VerifyAuth` coordinate setup, nonrenewing inspection, local removal, and configured upstream checks. See [HTTP/auth examples](../service/README.md) and the [server API](sdk-reference/server.md#explicit-authentication).
 
 ### Implemented provider connections
 
@@ -350,7 +348,7 @@ Imports are `alloy/provider/openai`, `alloy/server`, and `os`. Use a protected r
 
 ### Implemented MCP connections
 
-`srv.AddMCP(name, mcp.Config{...})` registers a fixed Streamable HTTP upstream; `server.Client.MCP` grants connection-wide access. Registration does not launch or host that upstream. Generic `mcp.OAuth` supports explicit browser setup and managed refresh; login/check callbacks remain current Go extension points. See [MCP usage](../mcp/README.md), [API reference](sdk-reference/mcp.md), and [upstream OAuth](#upstream-mcp-oauth).
+`srv.AddMCP(name, mcp.Config{...})` registers a fixed Streamable HTTP upstream; `server.Client.MCP` grants connection-wide access. Registration does not launch or host that upstream. `mcp.Authorization` supports explicit browser setup and managed refresh through the common lifecycle; trusted `service.Driver` dependencies handle genuinely custom authentication. See [MCP usage](../mcp/README.md), [API reference](sdk-reference/mcp.md), and [upstream OAuth](#upstream-mcp-oauth).
 
 ### OpenAI login and the minimal example
 
@@ -363,9 +361,7 @@ go run ./examples/alpha/server
 go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
 ```
 
-Use the examples' `.env.example` templates to supply the same protected `ALLOY_CLIENT_TOKEN` on both sides. The sample selects browser login; the OpenAI integration also supports hidden API-key entry. Eligible ChatGPT-plan authorization is not a general OpenAI API credential, and API-key usage has separate billing/entitlements. Native callers must follow their selected authentication mode's request constraints; the gateway does not rewrite requests to make them eligible.
-
-Saved OpenAI credentials are encrypted using an OS-credential-store key, with atomic persistence and serialized refresh rotation; there is no plaintext fallback. Saved credentials take precedence over the server's `OPENAI_API_KEY` fallback. Legacy account storage is user-profile/account scoped, not automatically isolated per server. Local logout is not upstream revocation. See [credential storage](../credentials/README.md), [alpha setup](../examples/alpha/README.md), and [validated inference paths and constraints](../examples/alpha/inference.md) for the authoritative detail and tested scope.
+Use the examples' `.env.example` templates to set the same protected `ALLOY_CLIENT_TOKEN` on both sides. OpenAI uses an API key; setup prompts for it unless the sample is configured with `OPENAI_API_KEY` in the server environment. Notion authorization remains a browser flow. [Managed API keys](../credentials/README.md) are encrypted in the server's credential store. See the [alpha setup](../examples/alpha/README.md) for details.
 
 ### Explicit public MCP tunnel
 

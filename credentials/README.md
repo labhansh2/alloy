@@ -35,7 +35,7 @@ return store.WithRecord(ctx, func(record credentials.Record) error {
 })
 ```
 
-Imports are `alloy/credentials`, `errors`, and `os`. The illustrative `refreshOrAcquire` function belongs to the integration; no common token format is imposed. Custom implementations can satisfy the `Store` and `Record` interfaces without importing Alloy internals. Google and Anthropic accept injected stores through `Managed(store)`; OpenAI retains its legacy store adapter.
+Imports are `alloy/credentials`, `errors`, and `os`. The illustrative `refreshOrAcquire` function belongs to the integration; no common token format is imposed. Custom implementations can satisfy the `Store` and `Record` interfaces without importing Alloy internals. Inject stores through `server.WithCredentialStore` for any supported declaration.
 
 ### Lock and record semantics
 
@@ -64,18 +64,11 @@ The backend uses:
 
 Credential reads reject symlinks, nonregular files, and permissive modes. Lock files and final credential directories must also be regular/private as appropriate; saves replace the destination atomically without following a destination symlink. This is not a hostile-code sandbox, a remotely accessible vault, or protection against same-user/administrator compromise or filesystem races by such an attacker. Plaintext returned to callers remains their responsibility; secure memory erasure is not promised.
 
-## OpenAI compatibility
+## Provider credentials
 
-OpenAI uses the same internal storage engine through its typed adapter in `internal/provider`, but **does not migrate existing login data into the new namespace layout**. Its public SDK package does not implement storage. It retains:
+All built-in provider presets use the server's shared managed API-key lifecycle and namespace by default. Explicit environment sources are also supported. OpenAI's old account and browser-login implementation has been removed. Its existing encrypted account files and keyring entries are left untouched, but are not read, migrated, or imported. Set up an API key through the server login flow.
 
-- `alloy/providers/openai/<account>.enc` and the existing `credentials.lock`.
-- Keyring service `alloy.openai` and the existing directory-derived key identifier.
-- The existing nonce-plus-AES-GCM-ciphertext file format and `alloy.openai.v1:<account>` associated data.
-- Its existing credential JSON schema and `host-id` file.
-
-The legacy OpenAI namespace remains user-profile/account-scoped rather than automatically isolated per server. Explicit per-server wiring and migration need a separate design; extracting the engine must not silently invalidate or move existing credentials.
-
-Google and Anthropic optionally use explicit managed stores; their existing environment constructors remain available. CLI-managed keys retain their raw-key records and existing namespaces. Shared HTTP authentication mechanics live in one `internal/http` package and do not change encrypted storage formats. Future node CLI utility authentication and credential handoff remain separate design work.
+Google and Anthropic also retain helpers for explicitly injected managed stores. CLI-managed keys retain their raw-key records and existing namespaces. Shared HTTP authentication mechanics live in `internal/http` and do not change encrypted storage formats. Future node CLI utility authentication and credential handoff remain separate design work.
 
 Encryption-key rotation, backup/import tooling, and alternate headless unlock sources are not implemented by this store. Local deletion/logout is supported as described above; remote revocation remains integration-specific.
 
@@ -93,6 +86,6 @@ Profile reuse is explicit and must verify account, issuer, audience/resource, sc
 
 For managed profiles, Alloy—not the user—should perform supported renewal/reacquisition, coordinate concurrent consumers, validate replacement credentials, and save rotating token sets before releasing the renewal lock. Authorization should usually be a one-time setup rather than periodic manual token copying. The upstream controls whether renewal is possible; expired/revoked refresh credentials, withdrawn consent, or changed permissions can still require explicit re-login. Treat transient transport/service failures separately, preserve existing valid records, and never fall back silently to another account or launch interactive setup during requests. Generic standard OAuth profiles should use the same lifecycle as known-service presets without custom code; external sources/backends must declare which component owns renewal.
 
-Generic Go OAuth already releases the credential-record lock during consent and checks whether saved authority changed before writing. Legacy OpenAI and MCP browser flows still hold their existing record lock. Broader cross-process pending-login coordination remains future work; renewal retains a bounded coordinated load/refresh/save cycle. The public `WithRecord` contract is unchanged.
+See [server renewal and availability](../docs/server.md#alloy-owned-renewal-and-availability) for how OAuth login and renewal use the record lock. Broader cross-process coordination of pending logins remains future work.
 
 For distributed capability hosts, credentials generally remain where consumed. An authorized user should eventually provision a selected host/profile from any approved machine without replicating secrets to every host. Verify destination identity and provisioning authority, protect secret transport, and report failures without plaintext fallback. Prefer a direct protected delivery path if the coordinator must not see plaintext; the transport/encryption/callback protocol is not selected yet. See [remote-provisioning requirements](../docs/security.md#proposed-service-authentication-and-remote-provisioning).

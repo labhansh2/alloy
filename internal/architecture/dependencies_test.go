@@ -58,7 +58,7 @@ func TestInternalPackagesDoNotImportSDKFacades(t *testing.T) {
 			}
 			// OAuth deliberately consumes the public, injectable locked-store
 			// contract. It must not construct or select a concrete store.
-			if (owner == "mcp/auth" || owner == "http" || owner == "provider") && importPath == "alloy/credentials" {
+			if (owner == "mcp/auth" || owner == "http") && importPath == "alloy/credentials" {
 				name := "credentials"
 				if spec.Name != nil {
 					name = spec.Name.Name
@@ -132,30 +132,52 @@ func TestFoundationsDoNotDependOnIntegrations(t *testing.T) {
 }
 
 func TestPublicProviderAdaptersDoNotOwnCredentialEngines(t *testing.T) {
-	for _, directory := range []string{"../../provider/openai", "../../provider/google", "../../provider/anthropic"} {
-		entries, err := filepath.Glob(filepath.Join(directory, "*.go"))
+	entries, err := filepath.Glob("../../provider/*/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range entries {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		for _, path := range entries {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-
-			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			for _, spec := range file.Imports {
-				value, _ := strconv.Unquote(spec.Path.Value)
-				for _, forbidden := range []string{"os", "crypto", "encoding", "bufio", "sync", "golang.org/x/oauth2", "github.com/coreos/go-oidc"} {
-					if value == forbidden || strings.HasPrefix(value, forbidden+"/") {
-						t.Errorf("%s: public adapter owns implementation dependency %s", path, value)
-					}
+		for _, spec := range file.Imports {
+			value, _ := strconv.Unquote(spec.Path.Value)
+			for _, forbidden := range []string{"os", "crypto", "encoding", "bufio", "sync", "golang.org/x/oauth2", "github.com/coreos/go-oidc"} {
+				if value == forbidden || strings.HasPrefix(value, forbidden+"/") {
+					t.Errorf("%s: public adapter owns implementation dependency %s", path, value)
 				}
 			}
 		}
+	}
+}
+
+func TestProviderImplementationHasOneInternalHome(t *testing.T) {
+	entries, err := filepath.Glob("../../provider/internal/*/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) != 0 {
+		t.Errorf("provider implementation belongs in internal/provider, not provider/internal: %v", entries)
+	}
+}
+
+// Vendor-specific policy and legacy formats belong to their adapter's private
+// packages, while the public adapter and generic engines keep separate guards.
+func TestOpenAIAuthLivesWithAdapter(t *testing.T) {
+	files, err := filepath.Glob("../provider/*openai*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(files) > 0 {
+		t.Fatalf("OpenAI-specific implementation belongs under provider/openai: %v", files)
 	}
 }

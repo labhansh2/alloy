@@ -15,6 +15,7 @@ import (
 	"alloy/mcp"
 	"alloy/provider"
 	"alloy/server"
+	"alloy/service"
 
 	native "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -31,12 +32,13 @@ func main() {
 func run(ctx context.Context) error {
 	srv := server.New()
 
-	auth, err := provider.BearerToken("smoke-upstream")
-	if err != nil {
+	if err := os.Setenv("ALLOY_SMOKE_UPSTREAM_KEY", "smoke-upstream"); err != nil {
 		return err
 	}
 
-	if err := srv.AddProvider("openai", provider.Config{BaseURL: os.Getenv("SMOKE_UPSTREAM") + "/v1", Auth: auth}); err != nil {
+	auth := service.APIKey{Header: "Authorization", Source: service.Environment("ALLOY_SMOKE_UPSTREAM_KEY")}
+
+	if err := srv.AddProvider("openai", provider.Config{HTTP: service.HTTP{BaseURL: os.Getenv("SMOKE_UPSTREAM") + "/v1", Auth: auth}}); err != nil {
 		return err
 	}
 

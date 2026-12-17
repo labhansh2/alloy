@@ -21,12 +21,12 @@ The two examples use different MCP execution paths:
 
 ```mermaid
 flowchart LR
-    subgraph local[ChatGPT plan with Codex]
+    subgraph local[Local MCP with Codex]
         C[Codex SDK on node] -->|local MCP via Alloy token| G[Alloy MCP gateway]
         C -->|inference via Alloy token| P[Alloy provider gateway]
     end
     G --> N[Notion hosted MCP]
-    P --> O[OpenAI ChatGPT-plan inference]
+    P --> O[OpenAI API inference]
 
     subgraph hosted[API key with hosted MCP]
         A[OpenAI API on node] -->|hosted MCP over HTTPS + Alloy token| T[Alloy MCP tunnel]
@@ -50,11 +50,11 @@ go run . -server http://127.0.0.1:PORT
 
 Run from this directory so the launcher can find `run.mjs` and the ignored client `.env`. Only the usual `ALLOY_SERVER_URL` and `ALLOY_CLIENT_TOKEN` are needed. No copied OpenAI login, API key, MCP URL, or separate MCP token is required. **A tunnel is unnecessary for this local Codex runner**; use normal server startup or leave an existing tunnel enabled for other consumers.
 
-Inference still goes through Alloy using the server's saved ChatGPT-plan credentials. MCP requests go through Alloy's local gateway using the node's existing Alloy token. The token stays in local runner/CLI processes and is not included in the model prompt. Notion credentials remain server-side.
+Inference still goes through Alloy using the server's OpenAI API key. MCP requests go through Alloy's local gateway using the node's existing Alloy token. The token stays in local runner/CLI processes and is not included in the model prompt. Notion credentials remain server-side.
 
 The runner uses a fresh temporary HOME, CODEX_HOME, and working directory, without ambient Codex auth/config. It disables shell tools and web search, uses a read-only filesystem sandbox, asks only to read General Notes, and removes its temporary session data on exit. This does not enforce read-only Notion access: the Alloy grant remains connection-wide, and Codex can see the registered Notion tools. Inference receives retrieved Notion content. The deadline is five minutes. The runner prints a completed-MCP-call count alongside the final answer.
 
-The earlier direct Responses request with `type: "mcp"` was rejected with HTTP 400, `Unsupported tool type: mcp`. [OpenAI's plan-OAuth limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) explicitly exclude hosted MCP/connectors while permitting Codex-managed local MCP tools. The Codex example therefore uses local MCP execution. The separate API-key example below exercises the direct hosted-MCP path instead; neither silently falls back to the other.
+In earlier testing with the former browser-login implementation, a direct Responses request with `type: "mcp"` was rejected with HTTP 400, `Unsupported tool type: mcp`. [OpenAI's plan-OAuth limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) explicitly exclude hosted MCP/connectors while permitting Codex-managed local MCP tools. The Codex example therefore uses local MCP execution. The separate API-key example below exercises the direct hosted-MCP path instead; neither silently falls back to the other.
 
 ### Run OpenAI API with hosted Notion MCP
 
@@ -67,13 +67,13 @@ go run . -server http://127.0.0.1:PORT
 
 This node obtains `n.Provider(ctx, "openai-api")` and `n.PublicMCP(ctx, "notion")`, sends one native OpenAI Responses request containing the discovered HTTPS endpoint and Alloy token, and prints the response and hosted-MCP-call count. There is no Codex process, local MCP client, schema translation, or tool loop. The node needs only its usual Alloy binding; it never reads the OpenAI API key or a manually copied tunnel URL.
 
-The prompt asks to find General Notes and read its metadata without modifying anything. `require_approval: "never"` allows OpenAI to execute tools without an approval round trip; this is not an enforced read-only grant. OpenAI receives the API node's Alloy credential, including its existing grants, and retrieved Notion content. Upstream Notion credentials remain server-side. A missing/unready tunnel fails before inference; a response without hosted MCP calls is not treated as tunnel validation. The request has a one-minute deadline and uses no automatic SDK retries. API usage is billed separately from the ChatGPT plan.
+The prompt asks to find General Notes and read its metadata without modifying anything. `require_approval: "never"` allows OpenAI to execute tools without an approval round trip; this is not an enforced read-only grant. OpenAI receives the API node's Alloy credential, including its existing grants, and retrieved Notion content. Upstream Notion credentials remain server-side. A missing/unready tunnel fails before inference; a response without hosted MCP calls is not treated as tunnel validation. The request has a one-minute deadline and uses no automatic SDK retries. Both current workflows use the OpenAI API.
 
 ## Other remote or already-running MCP servers
 
-The same `AddMCP(name, mcp.Config{URL, Auth, ...})` registration accepts an existing Streamable HTTP endpoint on Vercel, another HTTPS host, or a server-local loopback HTTP service. Alloy forwards to that endpoint; it does not deploy it or assume ownership of its process. Register it before the login branch if it has an explicit `Login` callback, then add its name to the client's `MCP` grants. Static bearer authentication can use `provider.BearerToken`; public upstreams require an intentional no-op callback. See [remote registration and native client examples](../../mcp/README.md).
+The same `AddMCP(name, mcp.Config{...})` registration accepts an existing Streamable HTTP endpoint on Vercel, another HTTPS host, or a server-local loopback HTTP service. Alloy forwards to that endpoint; it does not deploy it or assume ownership of its process. Select `Auth` explicitly, register the connection before `LoginAuth`/`Run`, and grant its name through the client's `MCP` list. Fixed bearer credentials use `service.APIKey{Header: "Authorization", Source: service.Environment("MCP_TOKEN")}`; public upstreams use `service.NoAuth{}`. See [remote registration and native client examples](../../mcp/README.md).
 
-This does not add stdio subprocess support or automatically implement every remote service's OAuth flow. Other compatible services can use `mcp.OAuth` with their configuration, or provide `Auth`, `CheckAuth`, and `Login` callbacks for unsupported authentication mechanisms. The Alloy listener itself remains loopback-only even when the upstream is remote.
+This does not add stdio subprocess support or automatically implement every remote service's OAuth flow. Other compatible services can use `mcp.Authorization` on `mcp.Config.Auth`, or inject a trusted `service.Driver` for unsupported authentication mechanisms. The Alloy listener itself remains loopback-only even when the upstream is remote.
 
 SDK tests use mock OAuth/MCP servers and cover gateway behavior and Notion authentication; the alpha node test verifies tool discovery without invoking a tool.
 
@@ -93,7 +93,7 @@ The final client response identified **General Notes** as a database, listed a s
 
 ### Codex SDK validation: 2026-11-30
 
-After server login in Rex, the Codex SDK runner completed using Alloy-provided inference and MCP settings, with a fresh temporary Codex home and no copied upstream credentials. A follow-up read-only run recorded **three completed native MCP calls**. No API key or hosted Responses MCP tool was used; Codex managed the local tool loop. The responses identified General Notes as a database; one listed discovered entries and another asked which entry to read, so these runs do not establish a complete enumeration. The prompts requested no changes, and the final responses reported none. No workspace content is included in the checked-in validation notes.
+This historical run used the former ChatGPT browser-login implementation. After server login in Rex, the Codex SDK runner completed using Alloy-provided inference and MCP settings, with a fresh temporary Codex home and no copied upstream credentials. A follow-up read-only run recorded **three completed native MCP calls**. No API key or hosted Responses MCP tool was used; Codex managed the local tool loop. The responses identified General Notes as a database; one listed discovered entries and another asked which entry to read, so these runs do not establish a complete enumeration. The prompts requested no changes, and the final responses reported none. No workspace content is included in the checked-in validation notes. This is not live validation of the current API-key-backed path.
 
 ### API-key hosted MCP validation: 2026-11-30
 

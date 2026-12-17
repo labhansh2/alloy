@@ -15,13 +15,27 @@ import (
 	"sync"
 	"time"
 
+	upstream "alloy/internal/http"
 	"alloy/internal/localstate"
 	"alloy/mcp"
+	"alloy/provider/openai"
 	"alloy/server"
 	"alloy/service"
 
 	"github.com/gofrs/flock"
 )
+
+const verifyManagementPath = "/auth/verify"
+
+// Verification performs bounded upstream I/O; ordinary management exchanges
+// remain short. Leave time beyond the probe limit to encode/deliver its result.
+func managementTimeout(method, path string) time.Duration {
+	if method == http.MethodPost && path == verifyManagementPath {
+		return upstream.VerificationTimeout + 5*time.Second
+	}
+
+	return time.Second
+}
 
 type setupSelection struct {
 	Selection string `json:"selection"`
@@ -78,6 +92,11 @@ func (s *setupSession) event() setupEvent {
 				code = "setup_required"
 			}
 
+			if errors.Is(s.err, service.ErrVerificationFailed) {
+				code = "verification_failed"
+				message = "configured upstream verification failed; inspect auth status and use alloy verify to retry the check"
+			}
+
 			var requirement *mcp.SetupRequirement
 			if errors.As(s.err, &requirement) {
 				code, message = requirement.Code(), requirement.Error()
@@ -118,6 +137,29 @@ func setupManagement(ctx context.Context, mux *http.ServeMux, srv *server.Server
 
 	mux.HandleFunc("GET /auth/status", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(localAuthStates(r.Context(), srv, cfg))
+	})
+	mux.HandleFunc("POST "+verifyManagementPath, func(w http.ResponseWriter, r *http.Request) {
+		var request setupSelection
+		if !readManagementJSON(w, r, &request) {
+			return
+		}
+
+		if request.Revision != definitionRevision(cfg.Definition) {
+			http.Error(w, "definition differs from running revision; apply it first", http.StatusConflict)
+			return
+		}
+
+		// Override the management server's shorter default only for this
+		// explicitly networked operation. Client cancellation still propagates.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(managementTimeout(r.Method, r.URL.Path)))
+
+		result, err := srv.VerifyAuth(r.Context(), request.Selection)
+		if err != nil && result.State == "" {
+			http.Error(w, "select an HTTP/provider resource", http.StatusBadRequest)
+			return
+		}
+
+		_ = json.NewEncoder(w).Encode(result)
 	})
 	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		var request setupSelection
@@ -389,7 +431,7 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		}
 	}
 
-	if !a.interactive() && (auth.Driver == "openai" || auth.Driver == "oauth" || auth.Driver == "mcp_oauth" || auth.Mode == "mcp_native") {
+	if !a.interactive() && (auth.Driver == "oauth" || auth.Driver == openai.SIWCDriver || auth.Driver == "mcp_oauth" || auth.Mode == "mcp_native") {
 		states, err := authStates(ctx, a.root, cfg)
 		if err != nil {
 			return err
@@ -406,8 +448,13 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		return err
 	}
 
+	options := service.LoginOptions{
+		Replace:     replace,
+		ReadSecret:  func(ctx context.Context) (string, error) { return a.readSetupSecret(ctx, selection) },
+		OpenBrowser: a.openSetupBrowser,
+	}
 	if live {
-		return a.remoteSetup(ctx, cfg, selection, id, replace)
+		return a.remoteSetup(ctx, cfg, id, options)
 	}
 
 	if err := rememberAuth(a.root, cfg); err != nil {
@@ -419,26 +466,14 @@ func (a *app) setupResource(ctx context.Context, cfg config, selection string, r
 		return err
 	}
 
-	setupCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	return srv.LoginAuth(setupCtx, service.LoginOptions{Replace: replace,
-		ReadSecret: func(ctx context.Context) (string, error) { return a.readSetupSecret(ctx, selection) },
-		OpenBrowser: func(ctx context.Context, link string) error {
-			err := a.openSetupBrowser(ctx, link)
-			if err != nil {
-				cancel()
-			}
-
-			return err
-		}}, id)
+	return srv.LoginAuth(ctx, options, id)
 }
 
-func (a *app) remoteSetup(ctx context.Context, cfg config, selection, id string, replace bool) error {
+func (a *app) remoteSetup(ctx context.Context, cfg config, id string, options service.LoginOptions) error {
 	var started struct {
 		ID string `json:"id"`
 	}
-	if err := controlValue(ctx, a.root, cfg.Name, "POST", "/auth/setup", setupSelection{Selection: id, Replace: replace, Revision: definitionRevision(cfg.Definition)}, &started); err != nil {
+	if err := controlValue(ctx, a.root, cfg.Name, "POST", "/auth/setup", setupSelection{Selection: id, Replace: options.Replace, Revision: definitionRevision(cfg.Definition)}, &started); err != nil {
 		return err
 	}
 
@@ -486,9 +521,9 @@ func (a *app) remoteSetup(ctx context.Context, cfg config, selection, id string,
 
 			var err error
 			if event.Type == "browser" {
-				err = a.openSetupBrowser(ctx, event.URL)
+				err = options.OpenBrowser(ctx, event.URL)
 			} else {
-				reply.Value, err = a.readSetupSecret(ctx, selection)
+				reply.Value, err = options.ReadSecret(ctx)
 			}
 
 			if err != nil {
@@ -522,7 +557,7 @@ func controlValue(ctx context.Context, root, name, method, path string, input, o
 		return errors.New("invalid protected local management binding")
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	ctx, cancel := context.WithTimeout(ctx, managementTimeout(method, path))
 	defer cancel()
 
 	var body io.Reader
@@ -551,6 +586,10 @@ func controlValue(ctx context.Context, root, name, method, path string, input, o
 
 	response, err := client.Do(r)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
 		return errors.New("local management endpoint is unreachable")
 	}
 	defer response.Body.Close()

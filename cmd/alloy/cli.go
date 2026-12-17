@@ -27,7 +27,7 @@ Overview
   alloy <server> [--details]          focus or inspect a server
 
 Servers
-  alloy install [--server name]      initialize and enable persistent startup
+  alloy install [--fresh] [--server name]  initialize and enable persistent startup
   alloy service status|remove        inspect/remove startup service; retain data
   alloy create [path] [--name n] [--clean]
                                       provider/profile defaults; --clean: empty
@@ -57,6 +57,7 @@ Resources
   alloy <server> services             local auth status, no upstream requests
   alloy <server> login [resource|all] [--replace]
   alloy <server> logout <resource>
+  alloy <server> verify <resource>
 
 Use --help on a group for more detail; --json returns a versioned document.
 Pathless nodes use ~/.alloy/nodes and metal-name suggestions. Custom names work.
@@ -137,7 +138,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 	}
 
 	if !explicitServer && len(args) > 0 && args[0] == "install" {
-		selected, err := parseInstallArgs(args[1:])
+		options, err := parseInstallArgs(args[1:])
 		if err != nil {
 			return err
 		}
@@ -146,7 +147,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 			return err
 		}
 
-		return a.install(ctx, selected)
+		return a.install(ctx, options)
 	}
 
 	if !explicitServer && len(args) > 0 && args[0] == "service" {
@@ -202,7 +203,7 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 
 	if info, err := os.Lstat(root); err == nil {
 		if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return errors.New("Alloy root must be private (0700), not a symlink")
+			return errors.New("alloy root must be private (0700), not a symlink")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -361,6 +362,8 @@ func Run(ctx context.Context, args []string, in *os.File, out io.Writer) (result
 		return a.login(ctx, cfg, args[2:])
 	case "logout":
 		return a.logout(ctx, cfg, args[2])
+	case "verify":
+		return a.verify(ctx, cfg, args[2])
 	}
 
 	if err != nil {
@@ -414,7 +417,7 @@ func validateCommand(args []string) error {
 		}
 
 		return validateResourceArgs(args[1], args[2:])
-	case "logout":
+	case "logout", "verify":
 		if len(args) == 3 && args[2] != "" && !strings.HasPrefix(args[2], "-") {
 			return nil
 		}
