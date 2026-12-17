@@ -15,15 +15,15 @@ import (
 
 	"alloy/credentials"
 	"alloy/internal/events"
-	"alloy/internal/events/wire"
-	harnesswire "alloy/internal/harness/wire"
+
+	"alloy/internal/wire"
+
 	httpgateway "alloy/internal/http/gateway"
 	mcpproxy "alloy/internal/mcp/proxy"
-	mcpwire "alloy/internal/mcp/wire"
+
 	"alloy/internal/nodesession"
 	providerproxy "alloy/internal/provider/proxy"
-	providerwire "alloy/internal/provider/wire"
-	httpwire "alloy/internal/service/wire"
+
 	"alloy/service"
 	"alloy/tunnel"
 )
@@ -180,14 +180,14 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	mux.HandleFunc("POST "+wire.SubscribePath, s.subscribeEvent)
 	mux.HandleFunc("POST "+wire.ClaimPath, s.claimEvent)
 	mux.HandleFunc("POST "+wire.FinishPath, s.finishEvent)
-	mux.Handle("GET "+nodesession.Path, sessions)
-	mux.HandleFunc("GET "+harnesswire.Prefix+"{profile}", s.harnessProfileHandler)
-	mux.HandleFunc("GET "+providerwire.Prefix+"{provider}", s.providerHandler)
-	mux.HandleFunc(providerwire.Prefix+"{provider}/http/{path...}", s.providerHandler)
-	mux.HandleFunc("GET "+mcpwire.Prefix+"{mcp}", s.mcpHandler)
-	mux.HandleFunc(mcpwire.Prefix+"{mcp}/http", s.mcpHandler)
-	mux.HandleFunc("GET "+httpwire.Prefix+"{service}", s.httpHandler)
-	mux.HandleFunc(httpwire.Prefix+"{service}/http/{path...}", s.httpHandler)
+	mux.Handle("GET "+wire.NodeSessionPath, sessions)
+	mux.HandleFunc("GET "+wire.HarnessProfilePrefix+"{profile}", s.harnessProfileHandler)
+	mux.HandleFunc("GET "+wire.ProviderPrefix+"{provider}", s.providerHandler)
+	mux.HandleFunc(wire.ProviderPrefix+"{provider}/http/{path...}", s.providerHandler)
+	mux.HandleFunc("GET "+wire.MCPPrefix+"{mcp}", s.mcpHandler)
+	mux.HandleFunc(wire.MCPPrefix+"{mcp}/http", s.mcpHandler)
+	mux.HandleFunc("GET "+wire.HTTPPrefix+"{service}", s.httpHandler)
+	mux.HandleFunc(wire.HTTPPrefix+"{service}/http/{path...}", s.httpHandler)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))

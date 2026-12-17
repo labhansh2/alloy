@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"alloy/internal/events"
-	"alloy/internal/events/wire"
+
+	"alloy/internal/wire"
 	"alloy/node"
 )
 

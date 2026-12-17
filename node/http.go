@@ -8,7 +8,8 @@ import (
 
 	upstream "alloy/internal/http"
 	"alloy/internal/nodesession"
-	"alloy/internal/service/wire"
+
+	"alloy/internal/wire"
 	"alloy/service"
 )
 
@@ -23,7 +24,7 @@ func (n *Node) HTTP(ctx context.Context, name string) (service.Connection, error
 		return service.Connection{}, errors.New("HTTP access requires an Alloy client token")
 	}
 
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+wire.AccessPath(name), nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+wire.HTTPAccessPath(name), nil)
 	if err != nil {
 		return service.Connection{}, errors.New("create HTTP access request")
 	}
@@ -40,5 +41,5 @@ func (n *Node) HTTP(ctx context.Context, name string) (service.Connection, error
 		return service.Connection{}, errors.New("HTTP access rejected")
 	}
 
-	return service.NewConnection(n.serverURL+wire.GatewayPath(name)+"/", n.token), nil
+	return service.NewConnection(n.serverURL+wire.HTTPGatewayPath(name)+"/", n.token), nil
 }

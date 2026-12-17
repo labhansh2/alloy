@@ -1,4 +1,3 @@
-// Package wire defines the private HTTP protocol for node event delivery.
 package wire
 
 import (
@@ -66,6 +65,6 @@ type FinishRequest struct {
 
 var exactName = regexp.MustCompile(`^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)*$`)
 
-func ValidName(name string) bool {
+func ValidEventName(name string) bool {
 	return len(name) <= 128 && exactName.MatchString(name)
 }

@@ -6,8 +6,9 @@ import (
 	"net/http"
 
 	mcpproxy "alloy/internal/mcp/proxy"
-	mcpwire "alloy/internal/mcp/wire"
+
 	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"alloy/mcp"
 	"alloy/service"
 )
@@ -116,7 +117,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == mcpwire.AccessPath(name) {
+	if r.URL.Path == wire.MCPAccessPath(name) {
 		w.Header().Set("Cache-Control", "no-store")
 
 		if r.URL.Query().Get("public") == "true" {
@@ -126,7 +127,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			w.Header().Set(mcpwire.EndpointHeader, endpoint)
+			w.Header().Set(wire.MCPEndpointHeader, endpoint)
 		}
 
 		w.WriteHeader(http.StatusNoContent)

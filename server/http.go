@@ -6,7 +6,8 @@ import (
 
 	gateway "alloy/internal/http/gateway"
 	"alloy/internal/nodesession"
-	"alloy/internal/service/wire"
+
+	"alloy/internal/wire"
 	"alloy/service"
 )
 
@@ -71,7 +72,7 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == wire.AccessPath(name) {
+	if r.URL.Path == wire.HTTPAccessPath(name) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 

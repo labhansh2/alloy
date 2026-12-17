@@ -8,16 +8,18 @@ import (
 	"testing"
 	"time"
 
+	"alloy/internal/wire"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
 
 func TestRejectsInvalidHandshakes(t *testing.T) {
-	for _, hello := range []Message{
-		{Type: "hello", Version: Version, Name: ""},
-		{Type: "hello", Version: Version + 1, Name: "node"},
-		{Type: "unknown", Version: Version, Name: "node"},
-		{Type: "hello", Version: Version, Name: "bad name"},
+	for _, hello := range []wire.NodeSessionMessage{
+		{Type: "hello", Version: wire.NodeSessionVersion, Name: ""},
+		{Type: "hello", Version: wire.NodeSessionVersion + 1, Name: "node"},
+		{Type: "unknown", Version: wire.NodeSessionVersion, Name: "node"},
+		{Type: "hello", Version: wire.NodeSessionVersion, Name: "bad name"},
 	} {
 		h := NewHandler(context.Background())
 		srv := httptest.NewServer(h)
@@ -33,7 +35,7 @@ func TestRejectsInvalidHandshakes(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		var reply Message
+		var reply wire.NodeSessionMessage
 
 		err = wsjson.Read(ctx, conn, &reply)
 		_ = conn.CloseNow()
@@ -113,7 +115,7 @@ func TestRejectsOversizedHandshake(t *testing.T) {
 	}
 	defer conn.CloseNow()
 
-	_ = conn.Write(ctx, websocket.MessageText, []byte(strings.Repeat("x", MaxBytes+1)))
+	_ = conn.Write(ctx, websocket.MessageText, []byte(strings.Repeat("x", wire.MaxNodeSessionBytes+1)))
 
 	if _, _, err := conn.Read(ctx); err == nil {
 		t.Fatal("oversized handshake accepted")

@@ -1,21 +1,6 @@
-// Package nodesession implements the initial, local-only node handshake.
-// This is an internal protocol, not a stable resource or event API.
 package nodesession
 
 import "fmt"
-
-const (
-	Path     = "/alloy/node"
-	Version  = 1
-	MaxBytes = 4096
-)
-
-type Message struct {
-	Type    string `json:"type"`
-	Version int    `json:"version"`
-	Name    string `json:"name,omitempty"`
-	Client  string `json:"client,omitempty"`
-}
 
 // ValidateName checks descriptive metadata, not an authenticated identity.
 func ValidateName(name string) error {
@@ -33,4 +18,9 @@ func ValidateName(name string) error {
 	}
 
 	return nil
+}
+
+// ValidResourceName rejects path segment markers in addition to invalid names.
+func ValidResourceName(name string) bool {
+	return name != "." && name != ".." && ValidateName(name) == nil
 }

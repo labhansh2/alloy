@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"alloy/internal/events"
-	"alloy/internal/events/wire"
+
+	"alloy/internal/wire"
 )
 
 // SetEventLogger opts into logging accepted event IDs and subjects for exact
@@ -94,8 +95,8 @@ func (s *Server) publishEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !wire.ValidName(request.Subject) || !json.Valid(request.Payload) || len(request.Payload) > wire.MaxPayload ||
-		(request.CausationID != "" && (!wire.ValidName(request.CausationID) || !wire.ValidName(request.CorrelationID))) ||
+	if !wire.ValidEventName(request.Subject) || !json.Valid(request.Payload) || len(request.Payload) > wire.MaxPayload ||
+		(request.CausationID != "" && (!wire.ValidEventName(request.CausationID) || !wire.ValidEventName(request.CorrelationID))) ||
 		(request.CausationID == "" && request.CorrelationID != "") {
 		http.Error(w, "invalid event subject, payload, or lineage", http.StatusBadRequest)
 		return
@@ -247,7 +248,7 @@ func (s *Server) finishEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !wire.ValidName(request.Lease) || (request.Outcome != wire.Ack && request.Outcome != wire.Fail && request.Outcome != wire.Release) {
+	if !wire.ValidEventName(request.Lease) || (request.Outcome != wire.Ack && request.Outcome != wire.Fail && request.Outcome != wire.Release) {
 		http.Error(w, "invalid delivery outcome", http.StatusBadRequest)
 		return
 	}
@@ -267,7 +268,7 @@ func (s *Server) finishEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 func allowSubscription(w http.ResponseWriter, client clientBinding, sub wire.Subscription) bool {
-	if !wire.ValidName(sub.Name) || !wire.ValidName(sub.Subject) {
+	if !wire.ValidEventName(sub.Name) || !wire.ValidEventName(sub.Subject) {
 		http.Error(w, "invalid event subscription name or subject", http.StatusBadRequest)
 		return false
 	}
@@ -328,7 +329,7 @@ func writeEventJSON(w http.ResponseWriter, status int, value any) {
 func eventGrants(subjects []string) (map[string]bool, error) {
 	grants := make(map[string]bool, len(subjects))
 	for _, subject := range subjects {
-		if !wire.ValidName(subject) {
+		if !wire.ValidEventName(subject) {
 			return nil, errors.New("invalid event subject grant")
 		}
 

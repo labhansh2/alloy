@@ -10,8 +10,8 @@ import (
 
 	upstream "alloy/internal/http"
 
-	mcpwire "alloy/internal/mcp/wire"
 	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"alloy/mcp"
 )
 
@@ -39,7 +39,7 @@ func (n *Node) mcpConnection(ctx context.Context, name string, public bool) (mcp
 		return mcp.Connection{}, errors.New("MCP access requires an Alloy client token")
 	}
 
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+mcpwire.AccessPath(name), nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, n.serverURL+wire.MCPAccessPath(name), nil)
 	if err != nil {
 		return mcp.Connection{}, errors.New("create MCP access request")
 	}
@@ -62,9 +62,9 @@ func (n *Node) mcpConnection(ctx context.Context, name string, public bool) (mcp
 		return mcp.Connection{}, fmt.Errorf("MCP access rejected (HTTP %d)", response.StatusCode)
 	}
 
-	endpoint := n.serverURL + mcpwire.GatewayPath(name)
+	endpoint := n.serverURL + wire.MCPGatewayPath(name)
 	if public {
-		endpoint = response.Header.Get(mcpwire.EndpointHeader)
+		endpoint = response.Header.Get(wire.MCPEndpointHeader)
 
 		u, err := url.Parse(endpoint)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {

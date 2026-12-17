@@ -9,7 +9,8 @@ import (
 
 	"alloy/internal/nodesession"
 	providerproxy "alloy/internal/provider/proxy"
-	providerwire "alloy/internal/provider/wire"
+
+	"alloy/internal/wire"
 	"alloy/mcp"
 	"alloy/provider"
 	"alloy/service"
@@ -265,7 +266,7 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path == providerwire.AccessPath(name) {
+	if r.URL.Path == wire.ProviderAccessPath(name) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

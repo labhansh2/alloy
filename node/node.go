@@ -18,6 +18,7 @@ import (
 
 	"alloy/internal/localstate"
 	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -110,7 +111,7 @@ func New(config Config) (*Node, error) {
 
 	u.Path = ""
 	baseURL := u.String()
-	u.Path = nodesession.Path
+	u.Path = wire.NodeSessionPath
 
 	return &Node{name: config.Name, endpoint: u.String(), serverURL: baseURL, token: config.ClientToken, ready: make(chan struct{})}, nil
 }
@@ -186,21 +187,21 @@ func (n *Node) run(ctx context.Context) error {
 	}
 	defer conn.CloseNow()
 
-	conn.SetReadLimit(nodesession.MaxBytes)
+	conn.SetReadLimit(wire.MaxNodeSessionBytes)
 
-	hello := nodesession.Message{Type: "hello", Version: nodesession.Version, Name: n.name}
+	hello := wire.NodeSessionMessage{Type: "hello", Version: wire.NodeSessionVersion, Name: n.name}
 	if err := wsjson.Write(handshakeCtx, conn, hello); err != nil {
 		return fmt.Errorf("send node handshake: %w", err)
 	}
 
-	log.Printf("Alloy node handshake: sent hello (name=%q version=%d)", n.name, nodesession.Version)
+	log.Printf("Alloy node handshake: sent hello (name=%q version=%d)", n.name, wire.NodeSessionVersion)
 
-	var welcome nodesession.Message
+	var welcome wire.NodeSessionMessage
 	if err := wsjson.Read(handshakeCtx, conn, &welcome); err != nil {
 		return fmt.Errorf("receive node handshake: %w", err)
 	}
 
-	if welcome.Type != "welcome" || welcome.Version != nodesession.Version {
+	if welcome.Type != "welcome" || welcome.Version != wire.NodeSessionVersion {
 		return errors.New("unsupported Alloy server handshake")
 	}
 

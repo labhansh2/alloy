@@ -3,10 +3,10 @@
 package harness
 
 import (
+	"alloy/internal/nodesession"
 	"errors"
 	"strings"
 
-	"alloy/internal/harness/wire"
 	"alloy/mcp"
 	"alloy/provider"
 )
@@ -60,13 +60,13 @@ func (p Profile) Validate() error {
 		return errors.New("exactly one harness profile kind is required")
 	}
 
-	if !wire.ValidName(p.Provider) {
+	if !nodesession.ValidResourceName(p.Provider) {
 		return errors.New("invalid harness profile provider name")
 	}
 
 	seen := make(map[string]bool, len(p.MCP))
 	for _, name := range p.MCP {
-		if !wire.ValidName(name) || seen[name] {
+		if !nodesession.ValidResourceName(name) || seen[name] {
 			return errors.New("invalid or duplicate harness profile MCP name")
 		}
 
