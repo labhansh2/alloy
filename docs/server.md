@@ -144,7 +144,7 @@ For a running daemon, explicit setup uses separately authorized, five-minute loc
 
 ### Alloy-owned renewal and availability
 
-Managed OAuth declarations renew supported credentials under the store's coordinated load/refresh/save lock, validate replacements, and persist rotations before use. Generic OAuth browser consent releases the record lock and checks for changed credentials before saving; MCP retains its own authorization lifecycle. External sources/backends must make renewal ownership explicit.
+Managed OAuth declarations renew supported credentials under the store's coordinated load/refresh/save lock, validate replacements, and persist rotations before use. During browser login, the shared HTTP/provider OAuth engine (including Sign in with ChatGPT) releases the credential-record lock before consent and reacquires it before saving. If the record changed during consent, login refuses to overwrite it. MCP OAuth holds the credential-record lock through browser consent. External sources/backends must make renewal ownership explicit.
 
 Transient network/upstream failures preserve saved authority and remain distinguishable from a real re-login requirement. Revoked consent, expired/revoked refresh authority, changed required permissions, or an upstream with no renewal mechanism can still require explicit setup. Background renewal policy remains to be designed; inspection stays side-effect-free.
 
