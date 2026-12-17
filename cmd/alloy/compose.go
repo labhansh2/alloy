@@ -45,7 +45,6 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 
 	options = append([]server.Option{
 		server.WithName(cfg.Account),
-		server.WithAuthDriver(openai.SIWCDriver, openai.NewSIWCDriver),
 	}, options...)
 	srv := server.New(options...)
 
@@ -187,7 +186,7 @@ func declaredAuth(a serverdefinition.Auth) (service.Auth, error) {
 		return service.OAuth{Source: source, Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL,
 			ClientID: a.ClientID, RedirectURL: a.RedirectURL, Scopes: a.Scopes, Resource: a.Resource}, nil
 	case openai.SIWCDriver:
-		return service.Custom{Driver: openai.SIWCDriver}, nil
+		return openai.SIWCAuth(), nil
 	case "mcp_oauth":
 		return mcp.Authorization{Issuer: a.Issuer, ResourceMetadataURL: a.ResourceMetadataURL, ClientID: a.ClientID,
 			RedirectURL: a.RedirectURL, Scopes: a.Scopes, IntrospectionURL: a.IntrospectionURL, IdentityFields: a.IdentityFields}, nil

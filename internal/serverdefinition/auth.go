@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"alloy/internal/provider/openai/siwc"
 	"alloy/internal/provider/presets"
 )
 
@@ -27,7 +26,7 @@ func authFields(auth Auth) []string {
 		return []string{"driver", "source", "apply", "setup"}
 	case "oauth":
 		return []string{"driver", "source", "issuer", "authorization_url", "token_url", "client_id", "redirect_url", "scopes", "resource"}
-	case siwc.DriverName:
+	case presets.OpenAISIWCDriver:
 		return []string{"driver", "source"}
 	case "mcp_oauth":
 		return []string{"driver", "source", "issuer", "resource_metadata_url", "client_id", "redirect_url", "scopes", "introspection_url", "identity_fields"}

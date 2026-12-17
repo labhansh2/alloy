@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"alloy/credentials"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 )
 
@@ -27,33 +30,49 @@ type OAuthProfileConfig struct {
 	Issuer, AuthorizationURL, TokenURL string
 	ClientID, RedirectURL, Resource    string
 	Scopes                             []string
+	Policy                             *OAuthPolicy
 }
 
 type OAuthProfile struct {
 	config OAuthProfileConfig
 	store  credentials.Store
+	keys   oidc.KeySet
 }
 
 type oauthProfileRecord struct {
-	AuthorizationURL string        `json:"authorization_url"`
-	TokenURL         string        `json:"token_url"`
+	AuthorizationURL string        `json:"authorization_url,omitempty"`
+	TokenURL         string        `json:"token_url,omitempty"`
+	Logouts          uint64        `json:"logouts,omitempty"`
+	HostID           string        `json:"host_id,omitempty"`
+	ClientID         string        `json:"client_id,omitempty"`
+	Subject          string        `json:"subject,omitempty"`
+	IDToken          string        `json:"id_token,omitempty"`
+	Scope            string        `json:"scope,omitempty"`
 	Token            *oauth2.Token `json:"token,omitempty"`
 }
 
-func NewOAuthProfile(config OAuthProfileConfig, store credentials.Store) (*OAuthProfile, error) {
-	redirect, err := url.Parse(config.RedirectURL)
+func validOAuthRedirect(value string) bool {
+	redirect, err := url.Parse(value)
 
 	port := 0
 	if err == nil {
 		port, _ = strconv.Atoi(redirect.Port())
 	}
 
-	if err != nil || redirect.Scheme != "http" || redirect.User != nil || redirect.RawQuery != "" || redirect.Fragment != "" ||
-		port < 1 || port > 65535 || redirect.ForceQuery || redirect.RawPath != "" || redirect.Path == "" || !SafePath(redirect.Path) || net.ParseIP(redirect.Hostname()) == nil || !net.ParseIP(redirect.Hostname()).IsLoopback() {
+	return err == nil && redirect.Scheme == "http" && redirect.User == nil && redirect.RawQuery == "" && redirect.Fragment == "" &&
+		port > 0 && port <= 65535 && !redirect.ForceQuery && redirect.RawPath == "" && redirect.Path != "" && SafePath(redirect.Path) &&
+		net.ParseIP(redirect.Hostname()) != nil && net.ParseIP(redirect.Hostname()).IsLoopback()
+}
+
+func NewOAuthProfile(config OAuthProfileConfig, store credentials.Store) (*OAuthProfile, error) {
+	config.Policy = CloneOAuthPolicy(config.Policy)
+	dynamic := config.Policy != nil && config.Policy.Dynamic != nil
+
+	if !dynamic && !validOAuthRedirect(config.RedirectURL) {
 		return nil, errors.New("OAuth requires a registered fixed literal-loopback redirect URL")
 	}
 
-	if store == nil || config.ClientID == "" {
+	if store == nil || (!dynamic && config.ClientID == "") {
 		return nil, errors.New("OAuth requires managed storage and a registered public client ID")
 	}
 
@@ -89,9 +108,21 @@ func NewOAuthProfile(config OAuthProfileConfig, store credentials.Store) (*OAuth
 		}
 	}
 
+	if err := validateOAuthPolicy(config); err != nil {
+		return nil, err
+	}
+
 	config.Scopes = slices.Clone(config.Scopes)
 
-	return &OAuthProfile{config: config, store: store}, nil
+	profile := &OAuthProfile{config: config, store: store}
+	if identity := profile.identity(); identity != nil {
+		issuer, _ := URL(config.Issuer)
+		client := Client(30 * time.Second)
+		client.Transport = Origins(client.Transport, Origin(issuer))
+		profile.keys = oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), client), identity.JWKSURL)
+	}
+
+	return profile, nil
 }
 
 func (p *OAuthProfile) load(r credentials.Record) (oauthProfileRecord, []byte, error) {
@@ -105,12 +136,52 @@ func (p *OAuthProfile) load(r credentials.Record) (oauthProfileRecord, []byte, e
 	}
 
 	var saved oauthProfileRecord
-	if json.Unmarshal(data, &saved) != nil || !p.validEndpoints(saved.AuthorizationURL, saved.TokenURL) ||
-		(saved.Token != nil && (ValidateToken(saved.Token.AccessToken) != nil || !strings.EqualFold(saved.Token.TokenType, "Bearer"))) {
+	if json.Unmarshal(data, &saved) != nil || !p.validEndpoints(saved.AuthorizationURL, saved.TokenURL) || !p.validRecord(saved) {
 		return oauthProfileRecord{}, nil, ErrUnavailable
 	}
 
 	return saved, data, nil
+}
+
+func (p *OAuthProfile) validRecord(saved oauthProfileRecord) bool {
+	dynamic := p.dynamic()
+	identity := p.identity()
+
+	if dynamic == nil {
+		if saved.ClientID != "" {
+			return false
+		}
+	} else {
+		if saved.ClientID != "" && !p.issuedClient(saved.ClientID) {
+			return false
+		}
+
+		if saved.Token != nil && saved.ClientID == "" {
+			return false
+		}
+	}
+
+	if identity != nil {
+		if saved.HostID == "" || ValidateToken(saved.HostID) != nil {
+			return false
+		}
+
+		if dynamic != nil && (saved.ClientID != "") != (saved.Subject != "") {
+			return false
+		}
+
+		if saved.IDToken != "" && ValidateToken(saved.IDToken) != nil {
+			return false
+		}
+	} else if saved.HostID != "" || saved.Subject != "" || saved.IDToken != "" {
+		return false
+	}
+
+	if saved.Token != nil && !p.validToken(saved.Token) {
+		return false
+	}
+
+	return true
 }
 
 func (p *OAuthProfile) validEndpoints(auth, token string) bool {
@@ -139,7 +210,7 @@ func (p *OAuthProfile) Inspect(ctx context.Context) (string, error) {
 			return err
 		}
 
-		if saved.Token != nil {
+		if saved.Token != nil && p.hasRequiredScopes(saved.Scope) {
 			if saved.Token.Valid() {
 				state = "ready"
 			} else if saved.Token.RefreshToken != "" {
@@ -164,6 +235,10 @@ func (p *OAuthProfile) client(auth, token string) *http.Client {
 }
 
 func (p *OAuthProfile) token(ctx context.Context) (string, error) {
+	return p.credential(ctx, true)
+}
+
+func (p *OAuthProfile) credential(ctx context.Context, renew bool) (string, error) {
 	var value string
 
 	err := p.store.WithRecord(ctx, func(r credentials.Record) error {
@@ -172,28 +247,59 @@ func (p *OAuthProfile) token(ctx context.Context) (string, error) {
 			return err
 		}
 
-		if saved.Token == nil {
+		if saved.Token == nil || !p.hasRequiredScopes(saved.Scope) {
 			return ErrLoginRequired
 		}
 
 		if !saved.Token.Valid() {
-			renewed, err := Refresh(ctx, p.client(saved.AuthorizationURL, saved.TokenURL), saved.TokenURL, p.config.ClientID, p.config.Resource, saved.Token.RefreshToken, RefreshPolicy{RequireExpiry: true})
-			if err != nil {
-				if errors.Is(err, ErrLoginRequired) {
-					saved.Token = nil
-					if err := saveOAuthProfile(r, saved); err != nil {
-						return err
-					}
+			if !renew {
+				return ErrLoginRequired
+			}
+
+			clientID := p.config.ClientID
+			if p.dynamic() != nil {
+				clientID = saved.ClientID
+			}
+
+			policy := p.tokenPolicy()
+
+			renewal, err := Refresh(ctx, p.client(saved.AuthorizationURL, saved.TokenURL), saved.TokenURL, clientID, p.config.Resource, saved.Token.RefreshToken,
+				RefreshPolicy{RequireExpiry: true, MaxLifetime: p.maxLifetime(), RequireRotation: policy.RequireRotation})
+			if errors.Is(err, ErrLoginRequired) {
+				saved.Token, saved.Scope = nil, ""
+				if err := saveOAuthProfile(r, saved); err != nil {
+					return err
 				}
 
+				return ErrLoginRequired
+			}
+
+			if err != nil {
 				return err
 			}
 
-			if renewed.Scope != nil && !includesScopes(*renewed.Scope, p.config.Scopes) {
+			if !p.validToken(renewal.Token) || (policy.RequireRotation && renewal.Token.RefreshToken == saved.Token.RefreshToken) {
 				return ErrUnavailable
 			}
 
-			saved.Token = renewed.Token
+			if len(p.requiredScopes()) == 0 && renewal.Scope != nil && !includesScopes(*renewal.Scope, p.config.Scopes) {
+				return ErrUnavailable
+			}
+
+			saved.Token = renewal.Token
+			if renewal.Scope != nil {
+				saved.Scope = *renewal.Scope
+			}
+
+			if !p.hasRequiredScopes(saved.Scope) {
+				saved.Token = nil
+				if err := saveOAuthProfile(r, saved); err != nil {
+					return err
+				}
+
+				return ErrLoginRequired
+			}
+
 			if err := saveOAuthProfile(r, saved); err != nil {
 				return err
 			}
@@ -228,6 +334,10 @@ func includesScopes(granted string, requested []string) bool {
 }
 
 func (p *OAuthProfile) Authenticate(r *http.Request) error {
+	if !p.requestAllowed(r) {
+		return errors.New("request is not permitted by this OAuth policy")
+	}
+
 	value, err := p.token(r.Context())
 	if err != nil {
 		return err
@@ -242,24 +352,12 @@ func (p *OAuthProfile) Check(ctx context.Context) error { _, err := p.token(ctx)
 
 // CurrentCredential is inspection only: an expired token is not renewed.
 func (p *OAuthProfile) CurrentCredential(ctx context.Context) (string, error) {
-	var value string
+	value, err := p.credential(ctx, false)
+	if err != nil {
+		return "", err
+	}
 
-	err := p.store.WithRecord(ctx, func(r credentials.Record) error {
-		saved, _, err := p.load(r)
-		if err != nil {
-			return err
-		}
-
-		if saved.Token == nil || !saved.Token.Valid() {
-			return ErrLoginRequired
-		}
-
-		value = "Bearer " + saved.Token.AccessToken
-
-		return nil
-	})
-
-	return value, err
+	return "Bearer " + value, nil
 }
 
 func (p *OAuthProfile) discover(ctx context.Context) (string, string, error) {
@@ -296,26 +394,30 @@ func (p *OAuthProfile) discover(ctx context.Context) (string, string, error) {
 	return document.AuthorizationURL, document.TokenURL, nil
 }
 
+func (p *OAuthProfile) Logout(ctx context.Context) error {
+	return p.store.WithRecord(ctx, func(r credentials.Record) error {
+		saved, data, err := p.load(r)
+		if err != nil || data == nil {
+			return err
+		}
+
+		saved.Token, saved.IDToken, saved.Scope = nil, "", ""
+		saved.Logouts++
+
+		return saveOAuthProfile(r, saved)
+	})
+}
+
 func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(context.Context, string) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
 	if !replace {
-		if _, err := p.token(ctx); err == nil {
+		if _, err := p.credential(ctx, true); err == nil {
 			return nil
 		} else if !errors.Is(err, ErrLoginRequired) {
 			return err
 		}
-	}
-
-	var previous []byte
-
-	if err := p.store.WithRecord(ctx, func(r credentials.Record) error {
-		_, data, err := p.load(r)
-		previous = data
-		return err
-	}); err != nil {
-		return err
 	}
 
 	auth, token, err := p.discover(ctx)
@@ -323,13 +425,77 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 		return err
 	}
 
-	redirect, _ := url.Parse(p.config.RedirectURL)
+	var (
+		saved    oauthProfileRecord
+		previous []byte
+	)
+
+	if err := p.store.WithRecord(ctx, func(r credentials.Record) error {
+		current, data, err := p.load(r)
+		if err != nil {
+			return err
+		}
+
+		saved = current
+
+		if identity := p.identity(); identity != nil && saved.HostID == "" {
+			id, err := uuid.NewRandom()
+			if err != nil {
+				return ErrUnavailable
+			}
+
+			saved.HostID = id.URN()
+			saved.AuthorizationURL, saved.TokenURL = auth, token
+			if err := saveOAuthProfile(r, saved); err != nil {
+				return err
+			}
+
+			saved, data, err = p.load(r)
+			if err != nil {
+				return err
+			}
+		}
+
+		previous = data
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	var (
+		redirect     *url.URL
+		callbackPath string
+	)
+
+	if dynamic := p.dynamic(); dynamic != nil {
+		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
+		if err != nil {
+			return errors.New("cannot bind registered OAuth callback")
+		}
+		defer listener.Close()
+
+		callbackPath = dynamic.CallbackPath
+		redirect, _ = url.Parse("http://" + listener.Addr().String() + callbackPath)
+
+		return p.authorize(ctx, saved, previous, auth, token, redirect, callbackPath, listener, open)
+	}
+
+	redirect, _ = url.Parse(p.config.RedirectURL)
+	callbackPath = redirect.Path
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", redirect.Host)
 	if err != nil {
 		return errors.New("cannot bind registered OAuth callback")
 	}
 	defer listener.Close()
+
+	return p.authorize(ctx, saved, previous, auth, token, redirect, callbackPath, listener, open)
+}
+
+func (p *OAuthProfile) authorize(ctx context.Context, saved oauthProfileRecord, previous []byte, auth, token string, redirect *url.URL, callbackPath string, listener net.Listener, open func(context.Context, string) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	stateBytes := make([]byte, 32)
 	if _, err := rand.Read(stateBytes); err != nil {
@@ -338,7 +504,17 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 
 	state := base64.RawURLEncoding.EncodeToString(stateBytes)
 	verifier := oauth2.GenerateVerifier()
-	config := oauth2.Config{ClientID: p.config.ClientID, RedirectURL: p.config.RedirectURL, Scopes: p.config.Scopes,
+	nonce := ""
+
+	clientID := p.config.ClientID
+	if dynamic := p.dynamic(); dynamic != nil {
+		clientID = saved.ClientID
+		if clientID == "" {
+			clientID = dynamic.InitialClientID
+		}
+	}
+
+	config := oauth2.Config{ClientID: clientID, RedirectURL: redirect.String(), Scopes: p.config.Scopes,
 		Endpoint: oauth2.Endpoint{AuthURL: auth, TokenURL: token, AuthStyle: oauth2.AuthStyleInParams}}
 
 	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier)}
@@ -346,11 +522,26 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 		options = append(options, oauth2.SetAuthURLParam("resource", p.config.Resource))
 	}
 
+	if identity := p.identity(); identity != nil {
+		nonce = oauth2.GenerateVerifier()
+		options = append(options, oauth2.SetAuthURLParam(identity.HostIDParam, saved.HostID), oauth2.SetAuthURLParam("nonce", nonce))
+	}
+
+	if dynamic := p.dynamic(); dynamic != nil {
+		if saved.ClientID == "" {
+			if dynamic.AgentHintParam != "" {
+				options = append(options, oauth2.SetAuthURLParam(dynamic.AgentHintParam, dynamic.AgentHint))
+			}
+		} else if saved.IDToken != "" {
+			options = append(options, oauth2.SetAuthURLParam("id_token_hint", saved.IDToken))
+		}
+	}
+
 	link := config.AuthCodeURL(state, options...)
 
 	var openErr error
 
-	values, err := Authorize(ctx, listener, redirect.Path, state, func(ctx context.Context) {
+	values, err := Authorize(ctx, listener, callbackPath, state, func(ctx context.Context) {
 		openErr = open(ctx, link)
 		if openErr != nil {
 			cancel()
@@ -364,10 +555,29 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 			return errors.New("OAuth callback issuer mismatch")
 		}
 
+		if p.dynamic() != nil {
+			if len(q["client_id"]) > 1 {
+				return errors.New("OAuth callback has duplicate client")
+			}
+
+			if saved.ClientID == "" {
+				if !p.issuedClient(q.Get("client_id")) {
+					return errors.New("OAuth callback has invalid client")
+				}
+			} else if q.Has("client_id") && q.Get("client_id") != saved.ClientID {
+				return errors.New("OAuth callback client mismatch")
+			}
+		}
+
 		return nil
 	})
 
 	if openErr != nil {
+		// Browser launch errors may include authorization URLs with identity hints.
+		if p.identity() != nil {
+			return ErrUnavailable
+		}
+
 		return openErr
 	}
 
@@ -377,6 +587,10 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+
+	if p.dynamic() != nil && saved.ClientID == "" {
+		config.ClientID = values.Get("client_id")
 	}
 
 	exchangeOptions := []oauth2.AuthCodeOption{}
@@ -389,15 +603,51 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 		return err
 	}
 
-	if ValidateToken(authority.AccessToken) != nil || !strings.EqualFold(authority.TokenType, "Bearer") || !authority.Expiry.After(time.Now()) || authority.Expiry.After(time.Now().Add(366*24*time.Hour)) {
+	policy := p.tokenPolicy()
+
+	scope, scopeOK := authority.Extra("scope").(string)
+	if policy.RequireScopeResponse && !scopeOK {
 		return ErrUnavailable
 	}
 
-	if scope, ok := authority.Extra("scope").(string); ok && !includesScopes(scope, p.config.Scopes) {
+	bearer := p.hasRequiredScopes(scope)
+	if len(p.requiredScopes()) == 0 && scopeOK && !includesScopes(scope, p.config.Scopes) {
 		return ErrUnavailable
 	}
 
-	return p.store.WithRecord(ctx, func(r credentials.Record) error {
+	if bearer && (!p.validToken(authority) || !authority.Expiry.After(time.Now()) || authority.Expiry.After(time.Now().Add(p.maxLifetime()))) {
+		return ErrUnavailable
+	}
+
+	next := saved
+	next.AuthorizationURL, next.TokenURL = auth, token
+
+	if p.dynamic() != nil && saved.ClientID == "" {
+		next.ClientID = config.ClientID
+	}
+
+	if identity := p.identity(); identity != nil {
+		rawIDToken, _ := authority.Extra("id_token").(string)
+		verifier := oidc.NewVerifier(p.config.Issuer, p.keys, &oidc.Config{ClientID: config.ClientID})
+
+		idToken, err := verifier.Verify(ctx, rawIDToken)
+		if err != nil || len(idToken.Audience) != 1 || idToken.Subject == "" || idToken.Nonce != nonce ||
+			(saved.Subject != "" && idToken.Subject != saved.Subject) ||
+			(idToken.AccessTokenHash != "" && idToken.VerifyAccessToken(authority.AccessToken) != nil) {
+			return errors.New("could not verify OAuth identity")
+		}
+
+		next.Subject, next.IDToken = idToken.Subject, rawIDToken
+	}
+
+	next.Scope = scope
+	if bearer {
+		next.Token = authority
+	} else {
+		next.Token = nil
+	}
+
+	if err := p.store.WithRecord(ctx, func(r credentials.Record) error {
 		_, current, err := p.load(r)
 		if err != nil {
 			return err
@@ -411,6 +661,14 @@ func (p *OAuthProfile) Login(ctx context.Context, replace bool, open func(contex
 			return err
 		}
 
-		return saveOAuthProfile(r, oauthProfileRecord{AuthorizationURL: auth, TokenURL: token, Token: authority})
-	})
+		return saveOAuthProfile(r, next)
+	}); err != nil {
+		return err
+	}
+
+	if len(p.requiredScopes()) > 0 && !p.hasRequiredScopes(next.Scope) {
+		return ErrLoginRequired
+	}
+
+	return nil
 }

@@ -26,8 +26,9 @@ type Renewal struct {
 }
 
 type RefreshPolicy struct {
-	RequireExpiry bool
-	MaxLifetime   time.Duration
+	RequireExpiry   bool
+	MaxLifetime     time.Duration
+	RequireRotation bool
 }
 
 // Refresh performs one public-client refresh, with bounded parsing and no retry.
@@ -96,7 +97,17 @@ func Refresh(ctx context.Context, client *http.Client, endpoint, clientID, resou
 	}
 
 	if result.RefreshToken == "" {
+		if policy.RequireRotation {
+			return Renewal{}, ErrUnavailable
+		}
+
 		result.RefreshToken = previous
+	} else if ValidateToken(result.RefreshToken) != nil {
+		return Renewal{}, ErrUnavailable
+	}
+
+	if policy.RequireRotation && result.RefreshToken == previous {
+		return Renewal{}, ErrUnavailable
 	}
 
 	token := &oauth2.Token{AccessToken: result.AccessToken, RefreshToken: result.RefreshToken, TokenType: "Bearer"}

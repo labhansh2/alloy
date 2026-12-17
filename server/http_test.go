@@ -650,6 +650,90 @@ func TestGenericOAuthAcrossHTTPAndProvider(t *testing.T) {
 	}
 }
 
+func TestOAuthPolicyLogoutRetention(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		retain bool
+		method string
+	}{
+		{"retained-registration", true, "custom_oauth_policy"},
+		{"generic-delete", false, "oauth"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			callback, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			redirect := "http://" + callback.Addr().String() + "/callback"
+			_ = callback.Close()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/token" {
+					return
+				}
+
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"access_token":"policy-access","refresh_token":"policy-refresh","token_type":"Bearer","expires_in":3600,"scope":"deployments.read"}`)
+			}))
+			defer upstream.Close()
+
+			store := &authMemoryStore{}
+			srv := server.New(server.WithCredentialStore("deployments", store))
+
+			auth := service.OAuth{
+				AuthorizationURL: upstream.URL + "/authorize", TokenURL: upstream.URL + "/token",
+				ClientID: "policy-client", RedirectURL: redirect, Resource: "https://deployments.example.com", Scopes: []string{"deployments.read"},
+			}
+			if tc.retain {
+				auth.Policy = &service.OAuthPolicy{Method: tc.method, RetainRegistration: true}
+			}
+
+			if err := srv.AddAuth("deployments", auth); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := srv.AddHTTP("deployments", service.HTTP{BaseURL: upstream.URL, Auth: service.Use("deployments")}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := srv.LoginAuth(t.Context(), service.LoginOptions{OpenBrowser: func(ctx context.Context, link string) error {
+				u, _ := url.Parse(link)
+				r, _ := http.NewRequestWithContext(ctx, "GET", u.Query().Get("redirect_uri")+"?code=approved&state="+url.QueryEscape(u.Query().Get("state")), nil)
+				resp, err := http.DefaultClient.Do(r)
+				if err != nil {
+					return err
+				}
+				return resp.Body.Close()
+			}}, "http/deployments"); err != nil {
+				t.Fatal(err)
+			}
+
+			status, err := srv.AuthStatus(t.Context(), "http/deployments")
+			if err != nil || status.State != "ready" || status.Setup.Method != tc.method {
+				t.Fatal(status, err)
+			}
+
+			if _, err := srv.LogoutAuth(t.Context(), "http/deployments"); err != nil {
+				t.Fatal(err)
+			}
+
+			store.mu.Lock()
+			retained := store.data != nil
+			store.mu.Unlock()
+
+			if retained != tc.retain {
+				t.Fatalf("retained=%t after logout", retained)
+			}
+
+			status, err = srv.AuthStatus(t.Context(), "http/deployments")
+			if err != nil || status.State != "setup_required" {
+				t.Fatal(status, err)
+			}
+		})
+	}
+}
+
 func TestPublicHTTPStreamingAndLimits(t *testing.T) {
 	cancelled := make(chan struct{})
 

@@ -129,6 +129,7 @@ func cloneAuth(auth service.Auth) (service.Auth, error) {
 		}
 
 		a.Scopes = slices.Clone(a.Scopes)
+		a.Policy = upstream.CloneOAuthPolicy(a.Policy)
 
 		return a, nil
 	case service.NoAuth:
@@ -413,22 +414,41 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 				})
 			}}
 	case service.OAuth:
-		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL, ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes}, store)
+		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL,
+			ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes, Policy: a.Policy}, store)
 		if err != nil {
 			return nil, "", err
 		}
 
 		currentCredential = manager.CurrentCredential
 
-		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method},
+		setupMethod := method
+		if a.Policy != nil && a.Policy.Method != "" {
+			setupMethod = a.Policy.Method
+		}
+
+		base := builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: setupMethod},
 			login: func(ctx context.Context, options service.LoginOptions) error {
 				open := options.OpenBrowser
 				if open == nil {
 					open = upstream.OpenBrowser
 				}
 
-				return manager.Login(ctx, options.Replace, open)
+				if err := manager.Login(ctx, options.Replace, open); err != nil {
+					if errors.Is(err, upstream.ErrLoginRequired) {
+						return service.ErrSetupRequired
+					}
+
+					return err
+				}
+
+				return nil
 			}}
+		driver = base
+
+		if manager.RetainsRegistration() {
+			driver = logoutDriver{Driver: base, logout: manager.Logout}
+		}
 	case service.NoAuth:
 		currentCredential = func(context.Context) (string, error) { return "", nil }
 		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
@@ -494,6 +514,14 @@ type builtinDriver struct {
 	authenticate func(*http.Request) error
 	setup        service.Setup
 }
+
+// logoutDriver adds registration-retaining local logout to an OAuth declaration.
+type logoutDriver struct {
+	service.Driver
+	logout func(context.Context) error
+}
+
+func (d logoutDriver) Logout(ctx context.Context) error { return d.logout(ctx) }
 
 type nativeMCPDriver struct{ manager *mcpauth.Native }
 

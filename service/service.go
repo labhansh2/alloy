@@ -59,8 +59,10 @@ type APIKey struct {
 
 func (APIKey) AuthMethod() string { return "api_key" }
 
-// OAuth supports authorization code with S256 PKCE and a registered public
-// client. Supply an approved Issuer for discovery, or both explicit endpoints.
+// OAuth supports authorization code with S256 PKCE and public clients.
+// Supply an approved Issuer for discovery, or both explicit endpoints. A
+// Policy optionally adds server-issued client registration, identity binding,
+// token restrictions, request restrictions, and registration-retaining logout.
 // Device flow, client credentials, and confidential clients are not supported.
 type OAuth struct {
 	Source           Source
@@ -71,7 +73,18 @@ type OAuth struct {
 	RedirectURL      string
 	Scopes           []string
 	Resource         string
+	Policy           *OAuthPolicy
 }
+
+// OAuthPolicy exposes optional shared OAuth engine capabilities without
+// vendor-specific mechanics in the engine.
+type (
+	OAuthPolicy        = upstream.OAuthPolicy
+	OAuthDynamicClient = upstream.OAuthDynamicClient
+	OAuthIdentity      = upstream.OAuthIdentity
+	OAuthTokenPolicy   = upstream.OAuthTokenPolicy
+	OAuthRequest       = upstream.OAuthRequest
+)
 
 func (OAuth) AuthMethod() string { return "oauth" }
 

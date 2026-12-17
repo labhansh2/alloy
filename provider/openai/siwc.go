@@ -1,48 +1,30 @@
 package openai
 
 import (
-	"context"
-	"errors"
-
-	upstream "alloy/internal/http"
-	"alloy/internal/provider/openai/siwc"
+	"alloy/internal/provider/presets"
 	"alloy/service"
 )
 
-// SIWCDriver is the trusted factory name used by WithSIWC and the CLI.
-const SIWCDriver = siwc.DriverName
+// SIWCDriver is the declarative OAuth policy name used for Sign in with
+// ChatGPT plan usage.
+const SIWCDriver = presets.OpenAISIWCDriver
 
-// WithSIWC selects Sign in with ChatGPT plan usage. Embedded servers must
-// register NewSIWCDriver under SIWCDriver and supply managed storage.
-func WithSIWC() Option { return WithAuth(service.Custom{Driver: SIWCDriver}) }
+// SIWCAuth returns the OpenAI Sign in with ChatGPT OAuth declaration.
+func SIWCAuth() service.OAuth {
+	config := presets.OpenAISIWCAuth()
 
-// NewSIWCDriver constructs the trusted driver for Sign in with ChatGPT.
-func NewSIWCDriver(config service.DriverConfig) (service.Driver, error) {
-	driver, err := siwc.New(config.Endpoint, config.Store)
-	if err != nil {
-		return nil, err
+	return service.OAuth{
+		Source:           service.Managed(),
+		Issuer:           config.Issuer,
+		AuthorizationURL: config.AuthorizationURL,
+		TokenURL:         config.TokenURL,
+		ClientID:         config.ClientID,
+		RedirectURL:      config.RedirectURL,
+		Scopes:           config.Scopes,
+		Resource:         config.Resource,
+		Policy:           config.Policy,
 	}
-
-	return siwcDriver{driver}, nil
 }
 
-type siwcDriver struct{ *siwc.Driver }
-
-func (d siwcDriver) Inspect(ctx context.Context) (service.Status, error) {
-	state, err := d.Driver.Inspect(ctx)
-	return service.Status{State: state, Setup: service.Setup{Method: SIWCDriver}}, err
-}
-
-func (d siwcDriver) Login(ctx context.Context, options service.LoginOptions) error {
-	open := options.OpenBrowser
-	if open == nil {
-		open = upstream.OpenBrowser
-	}
-
-	err := d.Driver.Login(ctx, options.Replace, open)
-	if errors.Is(err, upstream.ErrLoginRequired) {
-		return service.ErrSetupRequired
-	}
-
-	return err
-}
+// WithSIWC selects Sign in with ChatGPT plan usage using shared OAuth policy.
+func WithSIWC() Option { return WithAuth(SIWCAuth()) }
