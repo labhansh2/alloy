@@ -37,7 +37,10 @@ type Server struct {
 	loggingIn        bool
 	addr             string
 	ready            chan struct{}
-	authNamespace    string
+	alias            string
+	namespace        string
+	namespaceSet     bool
+	storageDir       string
 	authProfiles     map[string]service.Auth
 	authRuntimes     map[string]*authRuntime
 	resourceAuth     map[string]string
@@ -66,6 +69,10 @@ func New(options ...Option) *Server {
 	s := &Server{ready: make(chan struct{}), tunnelReady: make(chan struct{})}
 	for _, option := range options {
 		option(s)
+	}
+
+	if !s.namespaceSet {
+		s.namespace = s.alias
 	}
 
 	return s
@@ -124,6 +131,11 @@ func (s *Server) Run(ctx context.Context) error {
 		return errors.New("an MCP tunnel requires at least one registered MCP connection")
 	}
 
+	eventPath, err := s.resolveEventPath()
+	if err != nil {
+		return err
+	}
+
 	s.warnAuth(ctx)
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
@@ -137,8 +149,8 @@ func (s *Server) Run(ctx context.Context) error {
 
 	defer listener.Close()
 
-	s.events = events.NewRuntime(s.eventPath)
-	if s.eventPath != "" {
+	s.events = events.NewRuntime(eventPath)
+	if eventPath != "" {
 		if _, err := s.events.OpenStore(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil

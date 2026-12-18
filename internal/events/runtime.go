@@ -24,6 +24,16 @@ func NewRuntime(path string) *Runtime {
 	return &Runtime{path: path, changed: make(chan struct{})}
 }
 
+// GlobalPath is the unnamed server default and the pre-isolation database.
+func GlobalPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("locate event store: %w", err)
+	}
+
+	return filepath.Join(dir, "alloy", "events", "events.sqlite"), nil
+}
+
 func (r *Runtime) OpenStore(ctx context.Context) (*Store, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -38,12 +48,12 @@ func (r *Runtime) OpenStore(ctx context.Context) (*Store, error) {
 
 	path := r.path
 	if path == "" {
-		dir, err := os.UserConfigDir()
-		if err != nil {
-			return nil, fmt.Errorf("locate event store: %w", err)
-		}
+		var err error
 
-		path = filepath.Join(dir, "alloy", "events", "events.sqlite")
+		path, err = GlobalPath()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	store, err := Open(ctx, path)

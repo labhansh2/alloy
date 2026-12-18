@@ -42,8 +42,7 @@ func (s *Server) SetEventLogger(logger *slog.Logger, subjects ...string) error {
 }
 
 // SetEventStorePath selects a local SQLite file for this server before Run.
-// By default, Alloy uses alloy/events/events.sqlite in the OS user config
-// directory. Use a different path for independent Alloy instances.
+// This overrides both the named and unnamed defaults.
 func (s *Server) SetEventStorePath(path string) error {
 	if path == "" {
 		return errors.New("an event store path is required")

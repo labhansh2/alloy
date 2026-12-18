@@ -332,6 +332,9 @@ func TestComposeFixturesWithoutCredentialOrNetworkAccess(t *testing.T) {
 	paths, _ := filepath.Glob("../../internal/serverdefinition/testdata/*.json")
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
 			file, err := os.Open(path)
 			if err != nil {
 				t.Fatal(err)

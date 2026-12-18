@@ -66,7 +66,22 @@ Events: server.EventGrants{
 },
 ```
 
-Grant the producer permission to publish requests and the result consumer permission to subscribe to completions. Assign an independent [event database](../docs/sdk-reference/server.md#event-storage-and-logging) to each server sharing an OS account.
+Grant the producer permission to publish requests and the result consumer permission to subscribe to completions. Distinct server names select independent [event databases](../docs/sdk-reference/server.md#event-storage-and-logging) by default.
+
+## Choose durable storage
+
+Restart with the same name, OS user config directory and `ALLOY_HOME` to reopen your credentials and events. If another project also uses the alias `example`, give that project its own stable namespace, for example `server.New(server.WithName("example"), server.WithStorageNamespace("lab.example"))`. Changing the namespace also selects different managed credentials. A namespace already bound to another alias or Alloy home fails registration or startup.
+
+Older Go servers shared one default event file. If it exists and this server has no named database yet, `Run` returns an error requiring an explicit choice. To keep the existing managed credentials and start isolated events, set `server.WithStorageNamespace("example")` alongside `server.WithName("example")`. To keep using the old history, first verify which server owns it, stop other users of the file and configure its path before every start:
+
+```go
+// Additional imports: "os", "path/filepath".
+dir, err := os.UserConfigDir()
+if err != nil {
+    return err
+}
+return srv.SetEventStorePath(filepath.Join(dir, "alloy", "events", "events.sqlite"))
+```
 
 ## Run and stop
 

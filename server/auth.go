@@ -18,10 +18,6 @@ import (
 
 type Option func(*Server)
 
-// WithName gives managed inline/profile credentials a stable server namespace.
-// Embedded applications must select it explicitly; it is not a remote identity.
-func WithName(name string) Option { return func(s *Server) { s.authNamespace = name } }
-
 // WithCredentialStore injects a Go-only backend. ID is the named profile, or
 // "http/<name>", "provider/<name>", or "mcp/<name>" for inline authentication.
 func WithCredentialStore(id string, store credentials.Store) Option {
@@ -138,11 +134,15 @@ func (s *Server) authStoreLocked(id, account string, declaration service.Auth) (
 			return nil, nil
 		}
 	case service.Custom:
-		if !injected && s.authNamespace == "" {
+		if !injected && s.namespace == "" {
 			return nil, nil
 		}
 	case service.NoAuth:
 		return nil, nil
+	}
+
+	if err := s.bindStorage(); err != nil {
+		return nil, err
 	}
 
 	if injected {
@@ -153,7 +153,7 @@ func (s *Server) authStoreLocked(id, account string, declaration service.Auth) (
 		return store, nil
 	}
 
-	if s.authNamespace == "" {
+	if s.namespace == "" {
 		return nil, errors.New("managed credentials require server.WithName or an injected credential store")
 	}
 
@@ -163,7 +163,7 @@ func (s *Server) authStoreLocked(id, account string, declaration service.Auth) (
 
 	// Give each profile its own storage lock so unrelated refreshes can proceed.
 	return credentials.NewStore(credentials.Namespace{
-		Server: s.authNamespace, Integration: serviceidentity.StorageIntegration(id), Account: account,
+		Server: s.namespace, Integration: serviceidentity.StorageIntegration(id), Account: account,
 	})
 }
 
