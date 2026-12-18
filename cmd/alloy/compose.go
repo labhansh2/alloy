@@ -67,26 +67,29 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 			return nil, err
 		}
 
-		var (
-			timeout  time.Duration
-			maxBytes int64
-		)
-
+		var limits serverdefinition.Limits
 		if r.Limits != nil {
-			timeout = time.Duration(r.Limits.TimeoutSeconds) * time.Second
-			maxBytes = r.Limits.MaxRequestBytes
+			limits = *r.Limits
 		}
+
+		timeout := time.Duration(limits.TimeoutSeconds) * time.Second
 
 		switch r.Kind {
 		case "http":
-			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Verify: r.Verify, Timeout: timeout, MaxRequestBytes: maxBytes}
+			config := service.HTTP{BaseURL: r.Endpoint, Auth: auth, Verify: r.Verify,
+				Timeout: timeout, MaxRequestBytes: limits.MaxRequestBytes,
+				MaxConcurrentRequests: limits.MaxConcurrentRequests,
+			}
 			if r.Request != nil {
 				config.Request = *r.Request
 			}
 
 			err = srv.AddHTTP(name, config)
 		case "mcp":
-			err = srv.AddMCP(name, mcp.Config{URL: r.Endpoint, Auth: auth, Timeout: timeout, MaxRequestBytes: maxBytes})
+			err = srv.AddMCP(name, mcp.Config{URL: r.Endpoint, Auth: auth,
+				Timeout: timeout, MaxRequestBytes: limits.MaxRequestBytes,
+				MaxConcurrentRequests: limits.MaxConcurrentRequests,
+			})
 		case "provider":
 			var p provider.Config
 
@@ -115,7 +118,8 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 				p = custom.Provider(service.HTTP{BaseURL: r.Endpoint, Auth: auth})
 			}
 
-			p.Timeout, p.MaxRequestBytes = timeout, maxBytes
+			p.Timeout, p.MaxRequestBytes = timeout, limits.MaxRequestBytes
+			p.MaxConcurrentRequests = limits.MaxConcurrentRequests
 
 			p.Verify = r.Verify
 			if r.Request != nil {

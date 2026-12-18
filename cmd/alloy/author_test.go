@@ -362,3 +362,43 @@ func TestAuthorProviderGatewayPreset(t *testing.T) {
 
 	rejectAuthorCommand(t, "providers", "update", "router", "--endpoint", "https://example.com")
 }
+
+func TestAuthorConcurrentRequests(t *testing.T) {
+	root := testHome(t)
+	command(t, "create", "--clean", "--name", "work")
+	command(t, "work", "stop")
+	authorCommand(t, "providers", "add", "openai", "--max-concurrent-requests", "7", "--timeout", "20s")
+	authorCommand(t, "mcps", "add", "notes", "--endpoint", "https://example.com/mcp")
+	authorCommand(t, "http", "add", "web", "--endpoint", "https://example.com", "--auth", "none")
+
+	check := func(want int) {
+		t.Helper()
+
+		cfg, err := readConfig(root, "work")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		groups := resourceCatalog(cfg, true)
+		for _, tc := range []struct {
+			v     resourceView
+			limit int
+		}{{groups.Providers[0], want}, {groups.HTTP[0], 32}, {groups.MCPs[0], 64}} {
+			if got := tc.v.Details["limits"].(map[string]any)["max_concurrent_requests"]; got != tc.limit {
+				t.Fatalf("%s: got %v want %d", tc.v.Name, got, tc.limit)
+			}
+		}
+
+		if cfg.Definition.Resources["openai"].Limits.TimeoutSeconds != 20 {
+			t.Fatal("timeout lost")
+		}
+	}
+
+	for _, v := range []string{"-1", "1025", "1.5", "999999999999999999999"} {
+		rejectAuthorCommand(t, "providers", "update", "openai", "--max-concurrent-requests", v)
+	}
+
+	check(7)
+	authorCommand(t, "providers", "update", "openai", "--max-concurrent-requests", "0")
+	check(32)
+}

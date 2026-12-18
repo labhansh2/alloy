@@ -603,3 +603,107 @@ func TestCustomProviderBrowserSetupAndNativeRequests(t *testing.T) {
 
 	assertState("ready")
 }
+
+func TestSharedProfileIndependentGatewayCapacity(t *testing.T) {
+	root := testHome(t)
+	t.Setenv("ALLOY_TEST_CAPACITY_KEY", "test-key")
+
+	var calls atomic.Int32
+
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Error("shared auth missing")
+		}
+
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: ready\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(up.Close)
+	// Keep downstream clients connected until daemon cleanup cancels the upstreams.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+
+	var streams []io.ReadCloser
+
+	t.Cleanup(func() {
+		for _, body := range streams {
+			_, _ = io.Copy(io.Discard, body)
+			_ = body.Close()
+		}
+
+		if ctx.Err() != nil {
+			t.Error("streams outlived daemon shutdown")
+		}
+	})
+
+	d := serverdefinition.Definition{SchemaVersion: 1, Name: "capacity", Access: serverdefinition.Access{Mode: "same_user"},
+		Auth: map[string]serverdefinition.Auth{"shared": {
+			Driver: "api_key",
+			Source: &serverdefinition.Source{Type: "environment", Env: "ALLOY_TEST_CAPACITY_KEY"},
+			Apply:  &serverdefinition.Application{Type: "header", Name: "Authorization"},
+		}},
+		Resources: map[string]serverdefinition.Resource{}}
+	for _, kind := range []string{"http", "provider", "mcp"} {
+		d.Resources[kind] = serverdefinition.Resource{
+			Kind: kind, Endpoint: up.URL, Auth: &serverdefinition.Auth{Profile: "shared"},
+			Limits: &serverdefinition.Limits{MaxConcurrentRequests: 1},
+		}
+	}
+
+	inProcessDaemon(t, root, d)
+
+	n, err := node.New(node.Config{Name: "consumer", ServerName: d.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := n.HTTP(t.Context(), "http")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := n.Provider(t.Context(), "provider")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := n.MCP(t.Context(), "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []struct {
+		url    string
+		client *http.Client
+	}{{h.BaseURL(), h.HTTPClient()}, {p.BaseURL(), p.HTTPClient()}, {m.URL(), m.HTTPClient()}} {
+		for _, want := range []int{200, 503} {
+			req, _ := http.NewRequestWithContext(ctx, "GET", target.url, nil)
+			if target.url == p.BaseURL() {
+				req.Header.Set("Authorization", "Bearer "+p.Token())
+			}
+
+			res, err := target.client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			streams = append(streams, res.Body)
+			if res.StatusCode != want {
+				t.Fatalf("%s: got %d want %d", target.url, res.StatusCode, want)
+			}
+
+			if want == 200 {
+				if _, err := io.ReadFull(res.Body, make([]byte, 1)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+
+	if calls.Load() != 3 {
+		t.Fatalf("upstream calls = %d", calls.Load())
+	}
+}

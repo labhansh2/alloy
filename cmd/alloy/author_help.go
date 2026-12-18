@@ -23,6 +23,7 @@ Removal never cascades through dependencies or deletes saved credentials.
 Resource options:
   --use <alloy.preset> | --kind provider|http|mcp [--adapter <provider>]
   --endpoint <url> --timeout 30s --max-request-bytes 1048576
+  --max-concurrent-requests 0..1024 (0 selects 32 for HTTP/providers, 64 for MCP)
   --auth api_key|oauth|openai_siwc|mcp_oauth|native|none
   --auth-profile <name> --source managed|environment --env <VARIABLE_NAME>
   --header <name> --setup-url <url>
