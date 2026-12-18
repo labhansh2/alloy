@@ -939,3 +939,33 @@ func TestDeclarativeGoogleRetainsVendorPolicy(t *testing.T) {
 		t.Fatal("declarative Google request failed")
 	}
 }
+
+// A version-one record from d5fed04 must survive a setup guide and path change.
+func TestSavedKeyBindingCompatibility(t *testing.T) {
+	const saved = `{"version":1,"binding":"8e3d2df292da2f71fbfeb0c13d935aaf316ae569a630cb1d7ec31d866b9d78c9","data":"c2F2ZWQta2V5"}`
+
+	store := &authMemoryStore{data: []byte(saved)}
+	for _, header := range []string{"X-Key", "Authorization"} {
+		srv := server.New(server.WithName("fixture"), server.WithCredentialStore("http/key", store))
+		if err := srv.AddHTTP("key", service.HTTP{BaseURL: "https://example.com/v2", Auth: service.APIKey{Header: header}}); err != nil {
+			t.Fatal(err)
+		}
+
+		status, err := srv.AuthStatus(t.Context(), "http/key")
+		if header == "X-Key" {
+			if err != nil || status.State != "ready" {
+				t.Fatal(status, err)
+			}
+
+			continue
+		}
+
+		if !errors.Is(err, service.ErrUnavailable) {
+			t.Fatal("accepted incompatible application", err)
+		}
+
+		if err := srv.LoginAuth(t.Context(), service.LoginOptions{Replace: true, ReadSecret: func(context.Context) (string, error) { t.Fatal("prompted for incompatible record"); return "", nil }}); !errors.Is(err, service.ErrUnavailable) || string(store.data) != saved {
+			t.Fatal("incompatible record not preserved", err)
+		}
+	}
+}

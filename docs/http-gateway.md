@@ -125,6 +125,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PR 3. May proceed alongside PR 4 under the worktree rules below.
 
+**Progress:** Implemented in `c60327a` on `refactor/auth-profile-construction`, pending merge. `server/auth_binding.go` validates each consumer before runtime reuse. `server/auth.go` selects stores and coordinates shared profiles and explicit operations. `server/auth_methods.go` constructs drivers from validated declarations using the existing managers. The gateway runtime contract and persisted binding encodings are unchanged.
+
 **Scope and owners:** split `server/auth.go` by responsibility. Keep binding, shared-runtime coordination, store selection and explicit operations in `server`. Isolate method-specific construction at the Go composition boundary; use existing `internal/http` key/OAuth and `internal/mcp/auth` managers. Keep public declarations in `service` and protocol packages.
 
 **Constraints:** preserve the current runtime contract consumed by gateways in this phase. Keep the credential backend opaque. Validate each consumer before runtime reuse. Preserve binding encodings, namespaces, record locks, replacement rules, setup guidance and sanitized errors.
