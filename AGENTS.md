@@ -23,7 +23,7 @@
 
 ### status and architectural policy
 
-- Alloy is in the research and implementation phase. Refer to current plans, implementations and proposals in @docs. Documentation index is in @docs/README.md
+- Alloy is in the research and implementation phase. Use `docs/README.md` for current guides and `docs/sdk-reference/` for shipped APIs.
 - Backward compatibility is not required unless explicitly specified. Breaking internal and public contracts is acceptable when justified by a clearer design.
 - Existing implementations, tests, and package boundaries are evidence of the current design, not immutable requirements.
 - Prefer evolving or consolidating existing abstractions over introducing competing ones. Establish one authoritative owner per responsibility.
@@ -35,7 +35,9 @@
 
 - Use `@alloy-formatting` to format code after code-change thread completion.
 - Use the `architectural-evolution` skill before changes to abstractions, contracts, subsystem ownership, or cross-package behavior. Use `architectural-review` before completing such changes. Neither is necessary for isolated fixes that do not affect architecture.
-- Keep documentation changes attached to the existing authoritative topic and its structure; do not add summaries or links to `README.md` files just because there is room. Update an index only when required to repair navigation or explicitly requested. Prefer editing/replacing/deleting redundant or stale material over appending scattered notes; create a new document only for a distinct topic and link it from the relevant existing document.
+- Write `docs/` for people using and understanding Alloy. Explain the vision, architecture, implementation and trade-offs with concrete scenarios, public API examples and enough setup context to follow each page on its own. Keep proposals in the relevant topic document under clearly labeled headings, distinct from implemented behavior.
+- Put setup, commands, practical examples and troubleshooting in the owning package or directory `README.md`. Keep runnable workflows with their examples. Use `docs/sdk-reference/` for precise public contracts: signatures, defaults, validation, errors and guarantees.
+- Repeat context, examples and important constraints wherever they help a reader. Keep overlapping descriptions consistent and link to deeper treatments. Repair links when moving content.
 
 ### current codebase layout and ownership
 
@@ -50,7 +52,7 @@ Alloy is still taking shape. This map describes the current stage, not a rigid o
 - `credentials/`, `internal/credentialstore/`: injectable locked-store contracts and shared encrypted persistence; no vendor login policy.
 - `internal/serverdefinition/`, `cmd/alloy/`: declarative validation/composition and CLI authoring, lifecycle management, and explicit interactive setup. Definitions contain configuration, not secrets or executable extensions.
 - `harness/`, `internal/events/`, `sdk/`: native harness-profile configuration, durable event coordination/storage, and cross-language SDKs/protocol fixtures, respectively.
-- `docs/`: architectural intent and implemented contracts. Start with [architecture](docs/architecture.md), [server behavior](docs/server.md), and the [SDK reference](docs/sdk-reference/README.md); distinguish proposals from implemented behavior. The SDK reference documents the current SDK design and implemented surface; it is subject to change and should be updated when a clearer design or architecture is justified rather than preserving obsolete APIs for documentation compatibility.
+- `docs/`: [architecture](docs/architecture.md), [server behavior](docs/server.md), [SDK design](docs/sdk.md) and [public contracts](docs/sdk-reference/README.md). Keep the reference aligned with the implemented API as the design evolves.
 
 ### architectural evolution
 

@@ -2,7 +2,7 @@
 
 Alloy should make capabilities easy to compose without confusing **connection, access, execution, and delegation**. This document records the essential trust boundaries and known limits, not a complete security audit or a selected remote-enrollment protocol.
 
-Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](cli.md), and [Credentials](../credentials/README.md). Future requirements below do not add guarantees to today's local prototype.
+Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](../cmd/alloy/README.md), and [Credentials](../credentials/README.md). For future requirements, see [remote provisioning](#proposed-service-authentication-and-remote-provisioning).
 
 ## What is trusted
 
@@ -24,15 +24,21 @@ Each new authorized request checks its applicable grants, expiry, and revocation
 
 CLI-managed servers deliberately enable **full same-OS-user authority** through a protected per-start runtime credential. Same-user processes are trusted administrators, not isolated nodes; node names distinguish inboxes but do not restrict access. Keep this credential private to that user/host, not in containers or remote deployments. Full-access mode cannot be combined with public MCP tunneling.
 
-The CLI lifecycle-control listener is separate from the SDK resource listener. Details of private files and binding lookup belong in [CLI authority](cli.md#same-user-authority-and-local-nodes).
+The CLI lifecycle-control listener is separate from the SDK resource listener. Details of private files and binding lookup belong in [CLI authority](../cmd/alloy/README.md#same-user-authority-and-local-nodes).
 
 ### Network and transport
 
 The default server is local and the SDK resource listener has no administrative HTTP endpoints. Anonymous Go sessions are handshake-only; they do not authorize events or capability access. Browser-origin access is rejected. Loopback does not protect against other local processes or same-user credential theft.
 
-Optional public tunneling exposes only authenticated MCP routes, not HTTP/provider/event routes or node sessions. The tunnel operator is a trusted traffic intermediary; public HTTPS is not end-to-end privacy from that operator. See [tunnel boundaries](../tunnel/README.md).
-
 The experimental TypeScript client requires a trusted fetch transport. Its endpoint/redirect checks do not disable runtime/global proxies; callers must control routing before supplying real credentials. Explicit token/configuration values remain sensitive even when SDK instance serialization is redacted. See [TypeScript transport requirements](../sdk/typescript/README.md#choose-the-transport-explicitly).
+
+### Public MCP ingress
+
+The tunnel forwards to a separate loopback listener containing only MCP access checks and MCP HTTP routes. Health, provider, event, and node handshake routes are not mounted there. All MCP exchanges retain existing token, grant, revocation, session-isolation, and transport-limit checks. Browser-origin requests remain unsupported.
+
+TLS terminates at the tunnel provider, which is part of the trust boundary and can observe traffic and Alloy bearer credentials. The final hop from the local agent to Alloy is loopback HTTP. Alloy launches ngrok with request inspection disabled and suppresses raw process diagnostics, but does not claim to disable provider-side logging or override all existing agent policies. Upstream MCP bodies/results are not scrubbed. Treat public URLs as discoverable; the URL itself is not authorization.
+
+The same client grants apply on both listeners. See [publishing an endpoint](../tunnel/README.md).
 
 ## Native connection boundaries
 
@@ -53,25 +59,46 @@ Event payloads and history persist in SQLite, including events with no subscribe
 
 ## Vault and key lifecycle
 
-Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. Declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores.
+The server binds each managed record to a declaration and target. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. A local namespace separates records; it does not protect them from trusted in-process code or the host user.
 
-Upgrading from before the shared OAuth policy change invalidates existing generic HTTP/provider OAuth records even when the declaration is unchanged. For affected CLI profiles, use `alloy <server> logout <resource>` and then log in again. Old OpenAI SIWC records are also incompatible; if logout cannot clear one, use a fresh credential namespace for setup. Local logout does not revoke upstream authority.
+### Encrypted records
+
+The default store hashes the server, integration and account labels into filesystem paths. Authenticated encryption binds each record to the entire versioned namespace, so moving ciphertext to another namespace cannot transfer authority.
+
+The backend uses:
+
+- AES-256-GCM with a fresh random 12-byte nonce for each save.
+- A random encryption key stored separately in the OS credential store, under service `alloy.credentials` with an identifier derived from the storage directory.
+- Private directories and files, bounded reads, private temporary files, atomic rename, and file/directory synchronization.
+- A process-local gate plus an OS-backed `credentials.lock` held across the callback.
+- No plaintext fallback when the keyring is unavailable. Existing encrypted records prevent silently replacing a missing encryption key; recovery must be explicit.
+
+Credential reads reject symlinks, nonregular files, and permissive modes. Lock files and final credential directories must also be regular/private as appropriate; saves replace the destination atomically without following a destination symlink. This is not a hostile-code sandbox, a remotely accessible vault, or protection against same-user/administrator compromise or filesystem races by such an attacker. Plaintext returned to callers remains their responsibility; secure memory erasure is not promised.
+
+### Upgrades and recovery
+
+Upgrading from a build predating the shared OAuth policy invalidates existing generic HTTP/provider OAuth records even when the declaration is unchanged. For affected CLI profiles, use `alloy <server> logout <resource>` and then log in again. Old OpenAI SIWC records are also incompatible; if logout cannot clear one, use a fresh credential namespace for setup. Local logout does not revoke upstream authority.
 
 Keep real credentials outside definitions, `.env.example`, inspection output, and ordinary logs. Environment references are explicit credential sources, not isolation from the process/user that can read them. A custom secret backend must define renewal ownership, concurrency, and failure behavior, not only storage calls.
 
-Headless unlock, external backends, backup/recovery, and credential namespace migration still need design. No particular KMS, passphrase scheme, or standalone vault service is selected. At-rest encryption cannot recall credentials already delivered to a node or guarantee erasure of all copies. See [credential storage and extensions](../credentials/README.md).
+Trusted Go applications can supply their own `credentials.Store`. Headless unlock, CLI-selectable backends, backup and namespace migration remain open. No particular KMS, passphrase scheme, or standalone vault service is selected. At-rest encryption cannot recall credentials already delivered to a node or guarantee erasure of all copies. See [credential storage and extensions](../credentials/README.md).
+
+## Setup and credential use
+
+Local JSON composition and Go declarations implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection. Embedded Go applications may supply [trusted auth drivers](sdk-reference/authentication.md#trusted-driver-dependency) and [explicit setup hooks](sdk-reference/authentication.md#setup-status-and-errors) as application code. Daemon management uses a local credential distinct from the resource-use token; CLI-mediated setup sessions expire and never log consent URLs or secret replies.
+
+- **Portable definitions:** JSON validation and inspection do not execute extensions, install dependencies, log in, refresh secrets, or change grants. Secret values remain outside the portable definition.
+- **Missing configured credentials are not anonymous fallback:** a valid server may expose an unavailable capability pending setup; its calls fail closed. Explicit no-auth still requires Alloy-side access checks. MCP-native mode permits only an initial initialize exchange before recording public access or an OAuth setup requirement; OAuth/backend failure never permits anonymous retry. This is protocol negotiation, not a public Alloy endpoint.
+- **Setup and renewal have an owner:** CLI prompting is explicit; normal traffic never opens browsers. Managed renewal coordinates rotation, preserves saved authority on transient failures, and reports genuine re-login needs. Sharing profiles must respect account, issuer, audience/resource, scopes, and credential type.
 
 ## Proposed service authentication and remote provisioning
 
-Local JSON composition and Go declarations implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection. Embedded Go applications may supply [trusted auth drivers](sdk-reference/service.md#trusted-driver-dependency) and [explicit setup hooks](sdk-reference/service.md#setup-status-and-errors) as application code. Daemon management uses a local credential distinct from the resource-use token; CLI-mediated setup sessions expire and never log consent URLs or secret replies. Remote administration remains future work. The requirements for extending this model are:
+[Current setup](server.md#common-service-and-setup-lifecycle) is controlled locally. Extending it to remote hosts requires separate authority to administer a target.
 
-- **Definitions are not executable authority:** JSON validation/inspection must not execute extensions, install dependencies, log in, refresh secrets, or change grants. Secret values remain outside the portable definition.
-- **Missing configured credentials are not anonymous fallback:** a valid server may expose an unavailable capability pending setup; its calls fail closed. Explicit no-auth still requires Alloy-side access checks. MCP-native mode permits only an initial initialize exchange before recording public access or an OAuth setup requirement; OAuth/backend failure never permits anonymous retry. This is protocol negotiation, not a public Alloy endpoint.
-- **Setup and renewal have an owner:** CLI prompting is explicit; normal traffic never opens browsers. Managed renewal coordinates rotation, preserves saved authority on transient failures, and reports genuine re-login needs. Sharing profiles must respect account, issuer, audience/resource, scopes, and credential type.
 - **Provision the consuming host:** authorized setup may eventually originate on another approved machine, but must verify the target and provisioning authority over protected transport. Keep credentials where needed rather than replicate them everywhere. Remote OAuth callback handling and any end-to-end secret-delivery protocol remain open.
 - **Agent invocation is separate from dependencies:** calling a remote agent does not hand the caller its credentials, workspace, or shell authority. Runtime dependencies and execution location remain explicit. Future server/node shell access requires separately approved authority; pairing alone grants none.
 
-The detailed service model and [agent execution](server.md#callable-agent-execution) belong in Servers; pairing and host distribution remain [architectural questions](architecture.md#distribution-and-open-decisions).
+See [agent execution](server.md#callable-agent-execution) for the runtime boundary.
 
 ### Human-authorized devices and purpose-bound workloads
 
@@ -88,3 +115,11 @@ Pairing and enrollment mechanisms remain undecided: SSH access or Tailscale-like
 ### Proposed discovery authorization
 
 [Discovery](architecture.md#proposed-authenticated-discovery) should reveal only the caller's permitted metadata, never credentials or payload history. Permission to publish on a subject should not reveal other subscribers or their backlog. Discovery cannot grant invocation, repository, deployment, or administrative access; actual operations still check their own permissions.
+
+### Credential sources and backend extensions
+
+The default is encrypted local storage. Keep the [locked record contract](sdk-reference/credentials.md) as the extension point for Go applications. Wait for a concrete backend to demonstrate a need before designing a registry or a cross-language API. No particular vendor connector is selected.
+
+A future definition might name a backend or a source of short-lived credentials. Keep the driver responsible for acquiring and applying authority, the backend responsible for opaque persistence and one component responsible for renewal. A remote store must coordinate the entire refresh with locking or versioned conditional writes. Specify cancellation, record lifetime, expiry, deletion and partial failures. Provide adapter examples and conformance tests before expanding the contract.
+
+For automation, consider protected file descriptors or deployment secret injection. Generated environment templates should include only variable names, empty placeholders and setup guidance. Never copy values into a portable definition. Pending logins across processes and [remote provisioning](#proposed-service-authentication-and-remote-provisioning) still need coordination.

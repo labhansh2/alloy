@@ -1,6 +1,6 @@
 # Shared HTTP gateway: architecture and delivery plan
 
-**Status: all seven phases implemented.** Baseline: `02192bd`. For current behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md).
+**Archived: completed in [#16](https://github.com/labhansh2/alloy/pull/16) through [#22](https://github.com/labhansh2/alloy/pull/22) on 18 December 2026.** The findings and instructions below describe the original rollout. Baseline: `02192bd`. For current behavior see [server processing](../../server.md#server-request-processing), [security boundaries](../../security.md), and the [service API](../../sdk-reference/service.md).
 
 ## Decision and evidence
 
@@ -23,7 +23,7 @@ These checks used synthetic values. They establish metadata exposure and a confi
 - **`internal/http/` and `internal/http/gateway/`** own shared outbound policy, credential application, key and OAuth mechanics, request preparation and one forwarding engine. Accept narrow internal settings. Preserve the import restrictions tested by `internal/architecture`; no imports of SDK facades or integrations from the foundation.
 - **`provider/` and `internal/provider/presets/`** supply supported methods, approved endpoints, mandatory policy and native settings. Preserve Google sanitization and OpenAI Sign in with ChatGPT (SIWC) constraints. Provider grants remain distinct even for identical HTTP targets.
 - **`mcp/`, `internal/mcp/proxy/` and `internal/mcp/auth/`** own exact-resource routing, method and metadata allowlists, session admission and translation, challenge interpretation, discovery and audience checks. Supply those decisions to the engine without running a second proxy.
-- **`credentials/` and `internal/credentialstore/`** retain the injectable locked record contract and encrypted persistence. Preserve namespace, binding and record semantics described in [credential storage](../credentials/README.md). Nodes and native SDKs receive only Alloy authority.
+- **`credentials/` and `internal/credentialstore/`** retain the injectable locked record contract and encrypted persistence. Preserve namespace, binding and record semantics described in [credential storage](../../../credentials/README.md). Nodes and native SDKs receive only Alloy authority.
 
 ## Exchange contract
 
@@ -141,7 +141,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PRs 4 and 5.
 
-**Progress:** Merged in #21 (`b543b87`). The [trusted driver contract](sdk-reference/service.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. PR 7 covers capacity.
+**Progress:** Merged in #21 (`b543b87`). The [trusted driver contract](../../sdk-reference/authentication.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. PR 7 covers capacity.
 
 **Scope and owners:** `service` documents trusted Go capabilities; `server` maps them to narrow internal settings. `internal/http` and the gateway enforce application order, bounded body access, guards and observation. Migrate current anonymous `Logout`, `CurrentBearerCredential` and `ObserveResponse` assertions and affected drivers together.
 
@@ -157,7 +157,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PR 6. Build on the single admission path from PR 4.
 
-**Progress:** Implemented in `70770ec` and `a459943`. All three resource types use one admission path with independent slots per registration. HTTP and providers default to 32 exchanges; MCP keeps 64 and its separate session limits. The 1024 ceiling bounds explicit overrides, including previously unbounded MCP settings. See [gateway behavior](server.md#native-http-gateway-behavior) for sizing and the implementing PR for measurements. No planned phases remain.
+**Progress:** Merged in #22 (`0b27062`). All three resource types use one admission path with independent slots per registration. HTTP and providers default to 32 exchanges; MCP keeps 64 and its separate session limits. The 1024 ceiling bounds explicit overrides, including previously unbounded MCP settings. See [gateway behavior](../../server.md#native-http-gateway-behavior) for sizing and the implementing PR for measurements. No planned phases remain.
 
 **Scope and owners:** `internal/http/gateway` enforces per-resource capacity. Expose limits through `service.HTTP`, provider embedding and the existing MCP settings. Align Go, JSON schema, validation, CLI composition and SDK reference defaults.
 
@@ -169,7 +169,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Non-goals:** distributed quotas, per-client fairness, automatic retries, adaptive tuning or provider-specific optimization.
 
-## Worktree scheduling
+## Original worktree scheduling
 
 Use one branch and worktree per PR from a base containing all listed prerequisites. For example, from a clean `main` containing this plan, run `git worktree add ../alloy-proxy-responses -b fix/proxy-responses main` for PR 1. Use distinct names for other worktrees. Never share generated files, live credential stores or test ports between them.
 

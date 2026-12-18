@@ -1,24 +1,17 @@
 # Alloy documentation
 
-Use the topic document as the source of truth. Documents distinguish implemented behavior from proposals; examples in a proposal are not implemented APIs.
+Choose a starting point:
 
-## Start here
+- **Run a local server:** [CLI overview](cli.md), [install the CLI](../cmd/alloy/README.md#installation-and-startup), [configure connections](../cmd/alloy/README.md#capability-authoring) and [set up credentials](../cmd/alloy/README.md#resource-login-status-and-logout).
+- **Build an application:** [Go server](../server/README.md), [Go node](../node/README.md), [TypeScript node](../sdk/typescript/README.md), [API reference](sdk-reference/README.md) and [runnable examples](../examples/README.md).
+- **Understand the system:** [architecture](architecture.md), [SDK guide](sdk.md), [server behavior](server.md), [nodes](node.md) and [security](security.md).
 
-- [Vision](vision.md): Alloy's purpose and goals.
-- [Architecture](architecture.md): system boundaries, communication, and open distribution questions.
-- [SDK guide](sdk.md): concepts and programming examples.
-- [API reference](sdk-reference/README.md): exact declarations and contracts.
+## Integration guides
 
-## Guides
+[HTTP and authentication](../service/README.md) · [Providers](../provider/README.md) · [MCP](../mcp/README.md) · [Harness profiles](../harness/README.md) · [Credential storage](../credentials/README.md) · [Tunnels](../tunnel/README.md)
 
-- [Server](server.md): Go server composition and service configuration.
-- [Node](node.md): participating programs and node lifecycle.
-- [CLI](cli.md): local server and node project workflows.
-- [Security](security.md): trust boundaries, access control, and credential handling.
+## Design and history
 
-## References and examples
+The [vision](vision.md) describes where Alloy is heading. Explore proposals for [discovery and distribution](architecture.md#proposed-communication-and-discovery), [agent execution](server.md#proposed-capabilities), [node declarations](node.md#proposed-optional-node-declarations), [SDK improvements](sdk.md#proposed-sdk-improvements), [CLI workflows](cli.md#proposed-workflows) and [remote access](security.md#proposed-service-authentication-and-remote-provisioning).
 
-- [Provider integrations](../provider/README.md)
-- [MCP connections](../mcp/README.md)
-- [Credential storage](../credentials/README.md)
-- [Runnable examples](../examples/README.md)
+For implementation history, see the [archived gateway plan](archive/plans/http-gateway.md).

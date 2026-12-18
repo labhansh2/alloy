@@ -1,93 +1,67 @@
-# Product and architecture
+# Alloy architecture
 
-Alloy helps users grow a personal intelligent system through **communicating nodes supported by a shared capability server**. Nodes contribute behavior; the server makes capabilities reusable and coordinates communication. The intelligence can grow as ordinary code, programs using models/harnesses, and future YAML agent calls build on one another's work.
-
-Today, a local Go server supports provider/MCP connections, harness profile composition, and durable events for Go and experimental TypeScript nodes. The CLI manages local servers and node projects. Implementation details belong in [SDK](sdk.md), [Servers](server.md), [Nodes](node.md), and [CLI](cli.md). This document describes the architectural direction; proposed boundaries in the diagram are not additional shipped features.
+An Alloy server gives programs on the same machine a shared place to configure upstream access and exchange durable events. Programs keep their own execution model. A [node](node.md) can resolve a connection, send an event or consume an inbox without opening a long-lived Alloy session.
 
 ## System structure
 
-The diagram separates **configuration**, **communication**, and **capability use**. Boxes represent responsibilities, not required packages, processes, or network services. JSON definitions compile into the implemented local HTTP/provider/MCP, event, and harness-profile paths. The dashed remote-runtime path remains a proposal.
+CLI-managed servers read a versioned JSON definition. Embedded applications register capabilities directly in Go. Both use the same server registration and authorization logic.
 
 ```mermaid
 flowchart TB
-    subgraph Authoring[Configuration and setup - implemented CLI and JSON]
-        CLI[Alloy CLI]
-        Definition[server.json - declarations and references]
-        Validation[Shared validation and composition]
-        CLI -->|Edit| Definition
-        Definition --> Validation
-        CLI -->|Explicit login / setup| Auth
+    CLI["CLI · server.json"] --> Registry
+    Go["Go application"] --> Registry
+    subgraph Server["Alloy server"]
+        Registry["Resources, profiles and grants"] --> Access["Authorize the operation"]
+        Access -->|Resolve| Settings["Native connection settings"]
+        Access -->|Exchange| Gateway["Shared HTTP gateway"]
+        Access -->|Publish or consume| Events["Event broker"]
+        Events <--> DB[("SQLite")]
+        Gateway --> Auth["Upstream authentication"]
+        Auth <--> Source["Managed record or explicit source"]
     end
-
-    subgraph Programs[Participating programs - application-owned or CLI-launched]
-        App[Node instance / existing application]
-        Worker[Other nodes / worker instances]
-        Interface[Local interface or headless caller]
-    end
-
-    subgraph Server[Alloy server - shared capabilities and coordination]
-        Registry[Configured capabilities, profiles and grants]
-        Access[Authenticated access checks]
-        Discovery[Capability / event discovery - proposed]
-
-        subgraph Messaging[Event coordination]
-            Broker[Subject matching and delivery coordination]
-            EventStore[(Event history, subscriptions and delivery state)]
-            Broker <-->|Commit / lease / acknowledge| EventStore
-        end
-
-        subgraph Connections[Capability connections]
-            Resolve[Resolve native connection settings / profiles]
-            Adapters[Protocol-specific HTTP / provider / MCP adapters]
-            Auth[Shared authentication lifecycle]
-            Secrets[(Protected credential storage / explicit sources)]
-            Auth <-->|Read / persist managed credentials| Secrets
-            Adapters -->|Acquire or renew authority| Auth
-        end
-
-        Validation --> Registry
-        Registry --> Access
-        Access --> Broker
-        Access --> Resolve
-        Access --> Adapters
-        Access -.-> Discovery
-    end
-
-    App -->|Publish / receive / acknowledge events| Access
-    Worker -->|Publish / receive / acknowledge events| Access
-    App -->|Resolve settings and make native requests| Access
-    Resolve -->|Connection settings - not upstream secrets| App
-    Adapters -->|Apply upstream authentication| Upstream[HTTP APIs / inference providers / upstream MCP]
-
-    subgraph Remote[Future agent execution on a selected host]
-        Sessions[Runtime / session adapter]
-        Harness[Harness runtime and workspace]
-        Sessions -->|Run / stream / cancel| Harness
-    end
-
-    Interface -.->|Session interaction / headless invocation| Sessions
-    Sessions -.->|Approved profile and dependencies| Access
-    Harness -.->|Native capability requests| Access
+    Node["Node or native client"] --> Access
+    Settings -->|Alloy endpoint and client authority| Node
+    Auth -->|Fixed target| Upstream["HTTP API, inference provider or MCP server"]
 ```
 
-Events pass through the broker; capability operations do not. A provider call uses the provider protocol, an MCP client uses MCP, and a harness retains its own agent loop. Shared configuration and authentication should reduce repeated setup without replacing those native interfaces.
+### Resolve a connection
+
+The server checks the client's grant for the named resource. A harness profile also requires access to every referenced dependency. The node receives Alloy settings and supplies them to a native client. Resolution neither contacts the upstream nor starts a harness. Credentials in resolved settings retain the client's existing Alloy grants.
+
+### Make a native request
+
+Each exchange checks access again. The [gateway](server.md#server-request-processing) applies the resource's capacity and upload limits, prepares the request and invokes the configured authentication adapter. General HTTP and provider registrations route beneath a fixed base URL. MCP registrations use one exact endpoint and keep their own session rules. One engine handles outbound HTTP and streams the response.
+
+### Coordinate work
+
+Events follow a separate path. The broker commits a publication and matching deliveries to SQLite. Programs run their own handlers and acknowledge deliveries through the SDK. A provider stream or an MCP response does not create an event.
 
 ## Architectural boundaries
 
-- **Node versus server:** a node is any participating program, not a mandatory handler class or server-owned process. It may own its lifecycle or let the CLI launch it. A node definition and its running instances are distinct; naming and multi-instance identity need further design.
-- **Definition versus state:** one `server.json` defines each CLI-managed server. CLI/manual edits share validation; secrets, runtime bindings, and observed state live separately. Go embedding remains a separate application-owned mode, not another definition silently merged into JSON.
-- **Shared authentication versus protocol adapters:** providers, HTTP services, and HTTP MCP should reuse credential acquisition, sources, renewal, and persistence while retaining protocol-specific application and policy. CLI setup is explicit; Alloy manages supported renewal. A valid server can run with some services unavailable pending login. See [service/auth design](server.md#common-service-and-setup-lifecycle).
-- **Profile versus execution:** a harness profile composes connections and native options; resolving one does not execute an agent. Callable agents need a runtime/session boundary usable by both interfaces and headless nodes. See [agent execution](server.md#callable-agent-execution).
-- **Configuration versus authority:** declaring a resource or attaching a node does not grant access. Shared auth profiles do not merge resource permissions, and reading configuration does not execute extensions. Custom auth/secret backends remain optional escape hatches; prefer MCP for custom tools.
-- **Execution location:** gateway access does not move a program, workspace, or local files to the server. Credentials belong where consumed, without blanket replication. A local reference is local to its owning host.
+- **Configuration and state.** Portable definitions contain declarations and references. Private runtime bindings, credential records and event databases have separate lifecycles. A configuration rollback cannot undo an external side effect.
+- **Grants and credentials.** The server authorizes Alloy clients. Upstream authentication proves the server's authority to a service. Sharing a credential profile leaves grants and exchange capacity independent. See [security boundaries](security.md).
+- **Policy and mechanics.** Provider presets supply endpoint defaults and required restrictions. MCP owns discovery, audience checks and mapping sessions to clients. Common request preparation, credential application, destination checks and forwarding live in the HTTP layer. See [package ownership](server.md#internal-implementation-boundaries).
+- **Configuration and execution.** A [harness profile](sdk-reference/harness.md) bundles native options and connections. The caller owns the process, files, workspace and cleanup. The CLI can [launch local projects](../cmd/alloy/README.md#foreground-node-execution) in the foreground.
 
 ## Communication and event delivery
 
-Communication is a core product concern, not incidental server plumbing. Implemented direct capability calls use each capability's supported interface; implemented events let nodes publish facts and coordinate asynchronous work through named subjects and subscriptions. Progress/output streams are not automatically durable workflow events or worker acknowledgments. Nodes should be able to discover, request work, and contribute results without hardwiring the whole system into one program; authenticated discovery remains a proposal.
+Use a direct call for a result from a specific service. Use a subject when producers and consumers should run independently. Create a subscription before publishing any work it must retain through downtime. New subscriptions start with future publications; distinct subscriptions each receive a copy.
 
-Event publishing commits the event and matching subscription deliveries to local durable storage. Existing subscriptions can wait through consumer downtime; new subscriptions do not backfill earlier events. Delivery is at least once, so handlers must tolerate duplicates. Follow-up publication and input acknowledgment are separate operations. Detailed retry/lease behavior belongs in the [API reference](sdk-reference/node.md#durable-events), with [storage mechanics](server.md#event-coordination-and-storage) in the server guide.
+Delivery is at least once. Handle duplicates and keep side effects idempotent: publishing a follow-up and acknowledging an input are separate operations. See [leases and retries](sdk-reference/node.md#durable-events) and [event storage](server.md#event-coordination-and-storage).
 
-**Multi-instance communication needs explicit work distribution.** Independent subscriptions receive separate copies; instances sharing work need a distinct work-sharing/sharding design. Shard keys, instance membership, assignment/rebalancing, ordering, and recovery remain open. Today's leases are not an ordered-partition or keyed-sharding implementation.
+## Deployment boundary
+
+The default server listens on loopback. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. The same-user CLI binding cannot coexist with a public tunnel.
+
+## Proposed communication and discovery
+
+The [product vision](vision.md) includes programs that can find each other and cooperate across machines. The current server handles local delivery. The following questions concern what would have to change as the number of programs and hosts grows.
+
+### Work distribution
+
+Suppose two programs need every research result, but three copies of a worker should split the incoming questions. Separate subscriptions solve the first problem today: each gets a copy. Creating three subscriptions for the workers would process every question three times. Sharing one inbox limits the workers to one active lease at a time.
+
+A future design could assign work by a key such as project ID. It would need rules for joining and leaving a group, reassigning work after failures and preserving any promised ordering.
 
 ### Proposed event schemas and streams
 
@@ -96,7 +70,7 @@ Event publishing commits the event and matching subscription deliveries to local
 - **Ephemeral delivery:** optional disposable messages with explicit loss and backpressure semantics.
 - **Event sources:** schedules, tickers, and webhooks may produce ordinary events later.
 
-## Proposed authenticated discovery
+### Proposed authenticated discovery
 
 Nodes and agent integrations should be able to discover permitted capabilities and event contracts rather than depend entirely on names supplied out of band. A shared discovery model could support CLI/SDK consumers and an Alloy-facing administrative MCP interface, distinct from upstream MCP connections.
 
@@ -112,7 +86,7 @@ Start with the working local server and HTTP event/capability paths. Eventually,
 - **Transports:** retain HTTP today. gRPC, broader WebSocket/SSE use, NATS/MQTT, iroh-style peer connectivity, and local/path optimizations are deferred options, not commitments. Any peer transport would be an internal path beneath Alloy-owned protocols, not a front-facing API or source of grants. New transports must preserve communication semantics and authority. See [iroh transport research](research/iroh-distributed-device-communication.md).
 - **Future distributed-system building blocks:** peer networking, brokered coordination, durable workflows, replicated data, and isolated execution solve separate problems; none is selected. Add them only for a demonstrated scenario, behind Alloy-owned identity, grants, and semantics, with a useful self-hosted path. See [candidate comparison](research/distributed-systems-building-blocks.md).
 
-These are open architectural questions, not an implementation sequence. Agent execution belongs in [Servers](server.md#callable-agent-execution), program lifecycle in [Nodes](node.md#lifecycle-and-execution-ownership), and broader purpose in [Vision](vision.md).
+These are open architectural questions, not an implementation sequence. See [agent execution](server.md#callable-agent-execution), [node lifecycles](node.md#lifecycle-and-execution-ownership) and the [product vision](vision.md).
 
 ### Pairing direction
 
