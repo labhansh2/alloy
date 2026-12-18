@@ -49,22 +49,13 @@ This is request configuration, not a new Alloy execution interface. The hosted c
 
 `node.New` remains a local binding and `node.MCP` still returns its local endpoint. `node.PublicMCP` discovers public settings from that local server for a hosted consumer; it does not add a remote Alloy node lifecycle. Sharing its token with the inference backend shares every grant on that credential, including any provider grants; issue narrower clients separately when needed.
 
-## Lifecycle
+## Monitor and stop the tunnel
 
-- `EnableTunnel(opener)` configures one tunnel before `Run` and performs no I/O; changes during an active login are rejected. Nil or repeated configuration is rejected.
-- `Ready()` retains local-listener semantics. `TunnelReady()` closes when a valid HTTPS origin has been announced; also observe `Run`'s result or cancellation, because startup can fail.
-- `TunnelURL()` returns the HTTPS origin after announcement. `PublicMCPURL(name)` returns a registered connection's complete native endpoint without constructing internal route paths. Both retain their last values after shutdown and are not liveness checks.
-- Startup failure stops the local server. Unexpected tunnel failure stops the server rather than leaving an apparently healthy but unpublished service.
-- Canceling `Run` closes the public ingress, cancels active exchanges, stops the owned ngrok process, and joins it. No unrelated ngrok process is stopped.
-- Custom `tunnel.Opener` implementations must honor cancellation and return sessions with concurrent-safe, idempotent `Close` and blocking `Wait`. The server rejects origins containing credentials, paths, queries, or fragments and rejects non-HTTPS origins.
+Watch the result of `Run` even after readiness. Tunnel failure stops the server. Cancel its context to close ingress and stop the owned ngrok process. Discard cached URLs on shutdown. For a custom tunnel, follow the [opener contract](../docs/sdk-reference/tunnel.md#opener-and-session).
 
 ## Exposure boundary
 
-The tunnel forwards to a separate loopback listener containing only MCP access checks and MCP HTTP routes. Health, provider, event, and node handshake routes are not mounted there. All MCP exchanges retain existing token, grant, revocation, session-isolation, and transport-limit checks. Browser-origin requests remain unsupported.
-
-TLS terminates at the tunnel provider, which is part of the trust boundary and can observe traffic and Alloy bearer credentials. The final hop from the local agent to Alloy is loopback HTTP. Alloy launches ngrok with request inspection disabled and suppresses raw process diagnostics, but does not claim to disable provider-side logging or override all existing agent policies. Upstream MCP bodies/results are not scrubbed. Treat public URLs as discoverable; the URL itself is not authorization.
-
-Grants remain connection-wide, not per-tool, per-model, or per-page. A tunnel is reachability, not a universal OAuth service, credential issuer, tool filter, or production remote-deployment architecture.
+Use a dedicated client with minimal MCP grants. The tunnel operator terminates TLS and can see traffic and bearer credentials. Treat URLs as discoverable and review the [public ingress trust boundary](../docs/security.md#public-mcp-ingress) before sharing an endpoint.
 
 ## Validation
 

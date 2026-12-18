@@ -93,7 +93,7 @@ func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, er
 func (s *Server) VerifyAuth(ctx context.Context, resource string) (service.VerificationResult, error)
 ```
 
-**Selectors.** Use `http/<name>`, `provider/<name>` or `mcp/<name>` for a registration. Use the bare profile ID for a bound shared profile. These are Go selectors. See the [CLI syntax](../cli.md#resource-login-status-and-logout) for shell commands.
+**Selectors.** Use `http/<name>`, `provider/<name>` or `mcp/<name>` for a registration. Use the bare profile ID for a bound shared profile. These are Go selectors. See the [CLI syntax](../../cmd/alloy/README.md#resource-login-status-and-logout) for shell commands.
 
 - **Inspect:** `AuthStatus` reads local state without renewal or discovery. Select an HTTP or provider resource to include that registration's cached verification result. A shared profile ID alone does not select a probe.
 - **Set up:** `LoginAuth` resolves selections, deduplicates by profile and runs them sequentially in sorted order. With no selections it processes all bound declarations. Successful setup runs each configured resource check for the selected profile. Failures accumulate unless canceled. Login and logout cannot overlap.

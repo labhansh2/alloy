@@ -1,6 +1,6 @@
-# CLI
+# Alloy CLI
 
-Manage local Alloy servers and node projects on macOS and Linux. Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See the [SDK reference](sdk-reference/README.md) for API contracts and [alpha examples](../examples/alpha/README.md) for application code.
+Manage local Alloy servers and node projects on macOS and Linux. Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. See the [SDK reference](../../docs/sdk-reference/README.md) for API contracts and [alpha examples](../../examples/alpha/README.md) for application code.
 
 ## How to use this guide
 
@@ -72,7 +72,7 @@ alloy create --name electrum
 alloy login --server electrum
 ```
 
-JSON is the [versioned backing definition](server.md#json-first-server-definition), not a required user-authored input. Agents and advanced users can still edit it directly; see [advanced definition editing](#advanced-definition-editing).
+JSON is the [versioned backing definition](../../docs/server.md#json-first-server-definition), not a required user-authored input. Agents and advanced users can still edit it directly; see [advanced definition editing](#advanced-definition-editing).
 
 ```sh
 alloy create                       # ~/.alloy/<name>
@@ -119,9 +119,9 @@ alloy mcps remove notion
 
 These global commands select the sole configured server. With several servers, use `--server <name>` or select interactively; JSON/noninteractive mode requires the flag. `alloy <server> <group> ...` is equivalent. With no server, authoring reports creation instructions instead of implicitly creating one.
 
-Groups `resources`, `providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` support `add`, `update`, and `remove`. Use `providers add <preset> --name <alias>` or `resources add <alias> --use alloy.<preset>` for the [gateway presets](sdk-reference/providers.md#provider-presets). Built-in providers use managed API keys by default. Run `alloy login all` when you're ready to set up configured resources.
+Groups `resources`, `providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` support `add`, `update`, and `remove`. Use `providers add <preset> --name <alias>` or `resources add <alias> --use alloy.<preset>` for the [gateway presets](../../docs/sdk-reference/providers.md#provider-presets). Built-in providers use managed API keys by default. Run `alloy login all` when you're ready to set up configured resources.
 
-Use `alloy providers add openai --auth openai_siwc` to opt into [Sign in with ChatGPT](sdk-reference/providers.md#sign-in-with-chatgpt), then run `alloy login openai` on the server machine. The corresponding resource in `server.json` is `{"use":"alloy.openai","auth":{"driver":"openai_siwc"}}`. The preset defaults to a managed API key when auth is omitted. The old `"driver": "openai"` is unsupported. To replace a generic OAuth grant with SIWC on the same alias, log out under the old definition before applying the new one. A distinct alias keeps both configurations independent.
+Use `alloy providers add openai --auth openai_siwc` to opt into [Sign in with ChatGPT](../../docs/sdk-reference/providers.md#sign-in-with-chatgpt), then run `alloy login openai` on the server machine. The corresponding resource in `server.json` is `{"use":"alloy.openai","auth":{"driver":"openai_siwc"}}`. The preset defaults to a managed API key when auth is omitted. The old `"driver": "openai"` is unsupported. To replace a generic OAuth grant with SIWC on the same alias, log out under the old definition before applying the new one. A distinct alias keeps both configurations independent.
 
 For a custom native provider, give `providers add` an alias, `--endpoint`, and explicit `--auth` or `--auth-profile`. Use `--auth none` only if that upstream requires no credential. Custom providers and HTTP services use the same auth and limit flags but have independent grants. An endpoint-only MCP addition uses native negotiation.
 
@@ -186,23 +186,78 @@ For single-resource noninteractive API-key setup use `ALLOY_LOGIN_TOKEN_FILE` po
 
 ### Daemon coordination and logout
 
-Running-daemon setup uses [local management sessions](server.md#cli-owned-setup). Cancellation releases the session; if the daemon is unreachable but still holds its lock, the CLI does not attempt offline setup. Routine login/logout does not restart the daemon or rewrite definitions. Logout clears managed local credentials and reports affected resources; SIWC retains its registration. Logout is not upstream revocation and cannot undo admitted work. Environment/no-auth declarations have no managed record to delete. Offline setup does not start the daemon.
+Running-daemon setup uses [local management sessions](../../docs/server.md#cli-owned-setup). Cancellation releases the session; if the daemon is unreachable but still holds its lock, the CLI does not attempt offline setup. Routine login/logout does not restart the daemon or rewrite definitions. Logout clears managed local credentials and reports affected resources; SIWC retains its registration. Logout is not upstream revocation and cannot undo admitted work. Environment/no-auth declarations have no managed record to delete. Offline setup does not start the daemon.
 
 ### Verify one operation
 
-When configured, explicit setup verifies the safe operation before claiming remote success. Candidate managed keys must pass before replacing saved authority; a failure preserves the active credential and its evidence. `verify <resource>` rechecks one HTTP/provider operation without consent, definition edits, or daemon restart. A running daemon handles it through protected, revision-checked management; otherwise the CLI composes the same registration without starting a daemon. Results distinguish 401 rejection, 403 insufficient access, transient/unavailable failures, and successful operation evidence. Services/inspection only show cached timestamps and scope; they never probe. Evidence is process-local (an offline one-shot check is not retained by a daemon), credential-bound, and never proves all permissions or billing. See [verification limits](sdk-reference/service.md#request-policy-and-verification).
+When configured, explicit setup verifies the safe operation before claiming remote success. Candidate managed keys must pass before replacing saved authority; a failure preserves the active credential and its evidence. `verify <resource>` rechecks one HTTP/provider operation without consent, definition edits, or daemon restart. A running daemon handles it through protected, revision-checked management; otherwise the CLI composes the same registration without starting a daemon. Results distinguish 401 rejection, 403 insufficient access, transient/unavailable failures, and successful operation evidence. Services/inspection only show cached timestamps and scope; they never probe. Evidence is process-local (an offline one-shot check is not retained by a daemon), credential-bound, and never proves all permissions or billing. See [verification limits](../../docs/sdk-reference/service.md#request-policy-and-verification).
 
 ## Advanced definition editing
 
 ```sh
-alloy definition validate ./server.json
+alloy definition validate ./candidate-server.json
 alloy definition validate ./server.json --json
 alloy definition schema > server.schema.json
-alloy electrum configure ./candidate-server.json
-alloy electrum apply
+alloy teralith configure ./candidate-server.json
+alloy teralith apply
 ```
 
 Offline validation does not register a server, read credentials, contact upstreams, or change private state. `--json` uses the standard CLI envelope (`definition.validation` or `definition.schema`); plain `schema` writes the raw editor schema. `configure` validates and copies a complete named candidate into the registered `server.json`, without applying it. Direct edits use the same validator on apply. The candidate name must match the server; copying a definition does not copy identity or credentials.
+
+### Example server definition
+
+Save this example as `candidate-server.json` for a registered server named `teralith`. Replace the illustrative deployment endpoint and model ID before use. For the commands above, use the same registered server name in the file and on the command line.
+
+```json
+{
+  "schema_version": 1,
+  "name": "teralith",
+  "access": { "mode": "same_user" },
+  "auth": {
+    "deployment-service-account": {
+      "driver": "api_key",
+      "source": { "type": "managed" },
+      "setup": {
+        "url": "https://deployments.example.com/settings/service-accounts"
+      }
+    },
+    "notion-work": {
+      "driver": "mcp_oauth",
+      "source": { "type": "managed" }
+    }
+  },
+  "resources": {
+    "openai": {
+      "use": "alloy.openai"
+    },
+    "deployment-control": {
+      "kind": "http",
+      "endpoint": "https://deployments.example.com/v1",
+      "auth": {
+        "profile": "deployment-service-account",
+        "apply": { "type": "header", "name": "X-API-Key" }
+      },
+      "limits": { "timeout_seconds": 30, "max_request_bytes": 1048576 }
+    },
+    "notion": {
+      "kind": "mcp",
+      "endpoint": "https://mcp.notion.com/mcp",
+      "auth": { "profile": "notion-work" }
+    }
+  },
+  "harness_profiles": {
+    "research": {
+      "provider": "openai",
+      "mcp": ["notion"],
+      "opencode": { "model": "selected-model", "api": "openai-responses" }
+    }
+  }
+}
+```
+
+Here, `deployment-control` represents an organization's deployment API: nodes could inspect rollout health, correlate failures with code changes, or request a rollback using its native API and approved access. It is an illustrative HTTP service, not a built-in Alloy deployment adapter.
+
+`alloy.openai` expands to the fixed OpenAI API endpoint with a managed API key. Separate resource aliases have independent credential bindings unless they explicitly share an auth profile. See [provider declarations](../../docs/sdk-reference/providers.md#provider-presets) for other gateway presets and custom providers.
 
 ## Lifetime and deletion
 
@@ -214,11 +269,9 @@ alloy electrum delete               # defaults to keeping it; shows data loss
 alloy electrum delete --yes         # explicit noninteractive approval
 ```
 
-The daemon compiles the authored `server.json` using private `state.json` for its stable credential namespace and node registrations. Runtime bindings, locks, `server.log`, and `events.sqlite` remain private. Lifecycle/setup control uses a separately authenticated loopback listener with a credential distinct from resource-use authority, not an assumed saved PID. Stop does not signal a potentially reused PID. Each start mints fresh local credentials, so existing SDK bindings must be recreated after restart.
+After a restart, recreate SDK bindings. Use `status --json` to compare `pending`, `definition_invalid` and `applied_revision` with `live`. If validation fails, correct the authored definition or restore a valid accepted snapshot from `last-applied.json` or `previous-applied.json` to `server.json`, then run `apply`. You can still inspect or stop the server with an invalid definition.
 
-`apply` validates/composes before stopping the daemon, then starts a pinned private `launch.json` revision. Manual edits racing startup are pending changes, not a different child configuration. `status --json` exposes `pending`, `definition_invalid`, and `applied_revision` separately from `live`; status/stop still work with an invalid authored definition. `last-applied.json` and `previous-applied.json` retain accepted definitions for recovery. Invalid edits leave the running daemon untouched; activation failures are reported and do not roll back databases or upstream effects. No hot reload is implemented.
-
-`start` clears and `stop` persists an explicit stop intention in private `lifecycle.json`; inspection and reinstall do not clear it. Explicit `apply` also resumes the server, while incremental edits to a stopped server keep it stopped. For the [installed default](#installation-and-startup), a per-user service supervises availability under the same operation lock as CLI edits/setup. Crash/sign-in recovery uses `last-applied.json`, leaving invalid or valid-but-unaccepted authored edits untouched and pending. An initial server without an accepted snapshot must pass normal definition validation. Invalid private lifecycle metadata or a changed server identity fails closed rather than authorizing a replacement server. Recovery never rolls back database effects or automatically replays upstream operations.
+`stop` persists across sign-in and reinstall. Resume with `start` or `apply`. The [installed default](#installation-and-startup) recovers from its last accepted definition. See [validation and recovery](../../docs/server.md#validation-and-application) for the effect of pending edits and failed restarts.
 
 Servers created without `alloy install` run detached. Their files persist, but they have no sign-in startup or automatic crash recovery. Installation supervises only the chosen default, not every server or node. Windows managed servers remain unsupported until user-private ACL handling exists.
 

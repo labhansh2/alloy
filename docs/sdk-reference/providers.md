@@ -29,16 +29,7 @@ func Provider(options ...Option) provider.Config
 func WithAuth(auth service.Auth) Option
 ```
 
-The default is a managed API key. Configure `server.WithName` or [inject a store](credentials.md) and use [explicit login](server.md#explicit-authentication). The server applies `Authorization` keys as bearer tokens. To read a specific server environment variable instead, pass `WithAuth`:
-
-```go
-// Imports: "alloy/provider/openrouter" and "alloy/service".
-err := srv.AddProvider("router", openrouter.Provider(
-    openrouter.WithAuth(service.APIKey{Source: service.Environment("OPENROUTER_API_KEY")}),
-))
-```
-
-Here `router` is the resource name used in grants and node resolution. `openrouter` is the preset ID used by `provider.FromPreset`. In [CLI definitions](../cli.md#capability-authoring), the corresponding `use` value is `alloy.openrouter`.
+The default is a managed API key. Configure `server.WithName` or [inject a store](credentials.md) and use [explicit login](server.md#explicit-authentication). The server applies `Authorization` keys as bearer tokens. See the [provider guide](../../provider/README.md#set-up-upstream-credentials) for explicit environment sources. The resource name is independent of the preset ID and the JSON `use` value.
 
 ### Preset-specific behavior
 
@@ -73,38 +64,7 @@ Import `alloy/provider/custom`:
 func Provider(config service.HTTP) provider.Config
 ```
 
-With a server configured for managed credentials:
-
-```go
-err := srv.AddProvider("internal-inference", custom.Provider(service.HTTP{
-    BaseURL: "https://inference.example.com/v1",
-    Auth: service.APIKey{Header: "Authorization", SetupURL: "https://inference.example.com/keys"},
-    Timeout: 30 * time.Second,
-    MaxRequestBytes: 1 << 20,
-    MaxConcurrentRequests: 16,
-}))
-```
-
-In `server.json`, place this resource under `resources.internal-inference`. Omit `adapter` and `use`:
-
-```json
-{
-  "kind": "provider",
-  "endpoint": "https://inference.example.com/v1",
-  "auth": {
-    "driver": "api_key",
-    "apply": { "type": "header", "name": "Authorization" },
-    "setup": { "url": "https://inference.example.com/keys" }
-  },
-  "limits": {
-    "timeout_seconds": 30,
-    "max_request_bytes": 1048576,
-    "max_concurrent_requests": 16
-  }
-}
-```
-
-The resource name is independent of the endpoint. Any [HTTP auth declaration](authentication.md) can be used in Go. JSON supports built-ins and profile references; driver factories are Go dependencies. A custom URL implies no particular inference protocol.
+The resource name is independent of the endpoint. Any [HTTP auth declaration](authentication.md) can be used in Go. JSON supports built-ins and profile references; driver factories are Go dependencies. A custom URL implies no particular inference protocol. See [Go and JSON examples](../../provider/README.md#custom-api-key-services).
 
 ## Connection
 
@@ -124,14 +84,7 @@ Resolve with `n.Provider(ctx, name)` to check access. `NewConnection` only packa
 
 Use the preset's package to construct the client. Each helper configures the Alloy endpoint and token and disables SDK retries. The caller owns deadlines and stream cleanup.
 
-```go
-// On a node with a grant for the "router" registration above.
-connection, err := n.Provider(ctx, "router")
-if err != nil {
-    return err
-}
-client := openrouter.Client(connection)
-```
+See [native calls by SDK](../../provider/README.md#use-native-sdks-on-a-node).
 
 | SDK                                                     | Helper signature                                                                     | Configuration                                                                                                       |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -151,13 +104,7 @@ func SIWCAuth() service.OAuth
 const SIWCDriver = "openai_siwc"
 ```
 
-For [Sign in with ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-source), select the declarative policy:
-
-```go
-srv := server.New(server.WithName("my-server"))
-err := srv.AddProvider("openai", openai.Provider(openai.WithSIWC()))
-// After checking err, call srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai").
-```
+See [registration and login](../../provider/README.md#sign-in-with-chatgpt).
 
 `openai.SIWCDriver` is the `openai_siwc` setup/policy identifier selected by `WithSIWC()` and accepted by CLI JSON. `SIWCAuth()` returns the `service.OAuth` declaration. `WithSIWC()` returns an `Option` that selects it. Both use the [shared OAuth policy](authentication.md#oauth-policy). The preset supplies the fixed OpenAI issuer and client policy values, while the shared engine provides server-issued registration, host binding, signed identity verification, plan-permission requirements, token renewal, and request restrictions. The CLI composes the same declaration.
 

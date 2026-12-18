@@ -30,7 +30,7 @@ The server checks the client's grant for the named resource. A harness profile a
 
 ### Make a native request
 
-Each exchange checks access again. The [gateway](server.md#current-server-request-processing) applies the resource's capacity and upload limits, prepares the request and invokes the configured authentication adapter. General HTTP and provider registrations route beneath a fixed base URL. MCP registrations use one exact endpoint and keep their own session rules. One engine handles outbound HTTP and streams the response.
+Each exchange checks access again. The [gateway](server.md#server-request-processing) applies the resource's capacity and upload limits, prepares the request and invokes the configured authentication adapter. General HTTP and provider registrations route beneath a fixed base URL. MCP registrations use one exact endpoint and keep their own session rules. One engine handles outbound HTTP and streams the response.
 
 ### Coordinate work
 
@@ -41,7 +41,7 @@ Events follow a separate path. The broker commits a publication and matching del
 - **Configuration and state.** Portable definitions contain declarations and references. Private runtime bindings, credential records and event databases have separate lifecycles. A configuration rollback cannot undo an external side effect.
 - **Grants and credentials.** The server authorizes Alloy clients. Upstream authentication proves the server's authority to a service. Sharing a credential profile leaves grants and exchange capacity independent. See [security boundaries](security.md).
 - **Policy and mechanics.** Provider presets supply endpoint defaults and required restrictions. MCP owns discovery, audience checks and mapping sessions to clients. Common request preparation, credential application, destination checks and forwarding live in the HTTP layer. See [package ownership](server.md#internal-implementation-boundaries).
-- **Configuration and execution.** A [harness profile](sdk-reference/harness.md) bundles native options and connections. The caller owns the process, files, workspace and cleanup. The CLI can [launch local projects](cli.md#foreground-node-execution) in the foreground.
+- **Configuration and execution.** A [harness profile](sdk-reference/harness.md) bundles native options and connections. The caller owns the process, files, workspace and cleanup. The CLI can [launch local projects](../cmd/alloy/README.md#foreground-node-execution) in the foreground.
 
 ## Communication and event delivery
 

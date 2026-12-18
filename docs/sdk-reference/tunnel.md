@@ -1,13 +1,6 @@
 # Public MCP tunnels
 
-A tunnel exposes authenticated MCP routes over HTTPS. All other Alloy routes stay local. The tunnel operator terminates TLS and must be trusted. See [tunnel usage and exposure](../../tunnel/README.md).
-
-## Enable a tunnel
-
-1. Register an MCP resource and a scoped client on the Go server. Full same-user access is incompatible with tunneling.
-2. Call `srv.EnableTunnel(ngrok.Open)` or pass a custom `Opener` before `Run`.
-3. Wait for `srv.TunnelReady()` while monitoring the result of `Run`. Local readiness alone does not establish a public endpoint.
-4. Resolve `n.PublicMCP(ctx, name)` under the MCP grant. The returned credential retains the client's existing grants. Protect it when handing settings to a hosted consumer.
+A tunnel exposes authenticated MCP routes over HTTPS. All other Alloy routes stay local. The tunnel operator terminates TLS and must be trusted. See [server readiness and failure behavior](server.md#public-mcp-exposure) and the [tunnel guide](../../tunnel/README.md).
 
 ## Opener and session
 

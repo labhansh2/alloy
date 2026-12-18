@@ -1,6 +1,6 @@
 # Configuration and integrations
 
-**Proposal.** The [CLI](../cli.md) manages local definitions and explicit setup. Go applications can inject [drivers](../sdk-reference/authentication.md#trusted-driver-dependency) and [stores](../sdk-reference/credentials.md). The following workflows would extend those capabilities.
+**Proposal.** The [CLI](../../cmd/alloy/README.md) manages local definitions and explicit setup. Go applications can inject [drivers](../sdk-reference/authentication.md#trusted-driver-dependency) and [stores](../sdk-reference/credentials.md). The following workflows would extend those capabilities.
 
 ## Skills and existing configuration
 
@@ -12,7 +12,7 @@ During install/setup, offer to discover skills and relevant nonsecret configurat
 
 Apply progressive disclosure to authoring as well as inspection: start a profile or agent-call node with a small set of choices and useful defaults, then expose model overrides, skill references, and advanced harness-specific options as needed. CLI-guided composition and direct YAML/options/config editing should describe the same choices, not competing models. Profiles remain composition today; full per-harness configuration coverage and [YAML agent-call nodes](programs.md#proposed-yaml-agent-call-nodes) are proposals.
 
-The implemented [definition and setup workflows](../cli.md#resource-login-status-and-logout) do not include a generic resource-authoring wizard, `--login` aliases, automatic `.env.example` generation, native-format imports/exports, or executable extensions. Future adapters should support reviewed Claude-compatible MCP and Pi provider formats and power internal harness settings through the same translation layer. Runtime dialects are not a universal MCP configuration standard; unsupported transports/options must be reported, not silently dropped. Imports must never execute stdio commands or copy secrets into definitions.
+The implemented [definition and setup workflows](../../cmd/alloy/README.md#resource-login-status-and-logout) do not include a generic resource-authoring wizard, `--login` aliases, automatic `.env.example` generation, native-format imports/exports, or executable extensions. Future adapters should support reviewed Claude-compatible MCP and Pi provider formats and power internal harness settings through the same translation layer. Runtime dialects are not a universal MCP configuration standard; unsupported transports/options must be reported, not silently dropped. Imports must never execute stdio commands or copy secrets into definitions.
 
 Remote setup remains future work: identify the consuming host/profile, verify administrative permission, and provision authority securely. Remote callback forwarding, secret delivery, distributed hosts, callable agents, skills, gRPC, and server-side CLI access are not delivered by local JSON composition. See [architectural boundaries](../architecture.md#architectural-boundaries) and [agent execution direction](programs.md#callable-agent-execution).
 
@@ -44,7 +44,7 @@ Keep source in user-owned version control. Agents may propose reviewed diffs; se
 
 ## Proposed server and node workflows
 
-Background node stop/restart, managed environments, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [node lifecycle ownership](../node.md#lifecycle-and-execution-ownership) and the [implemented daemon lifecycle](../cli.md#lifetime-and-deletion).
+Background node stop/restart, managed environments, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [node lifecycle ownership](../node.md#lifecycle-and-execution-ownership) and the [implemented daemon lifecycle](../../cmd/alloy/README.md#lifetime-and-deletion).
 
 ## Proposed interactive key issuance
 
@@ -56,4 +56,4 @@ Pairing is the proposed direction for connecting the system across machines. Its
 
 ## Proposed diagnostics and maintenance
 
-The CLI already runs explicit HTTP and provider verification. Richer diagnostics, automated rotation, backup and recovery, and release upgrades remain open. They must preserve [credential lifecycle boundaries](../security.md#vault-and-key-lifecycle) and distinguish configured, observed, authenticated, and usable states. The implemented [per-user startup integration](../cli.md#installation-and-startup) is not a release updater or system-wide boot daemon.
+The CLI already runs explicit HTTP and provider verification. Richer diagnostics, automated rotation, backup and recovery, and release upgrades remain open. They must preserve [credential lifecycle boundaries](../security.md#vault-and-key-lifecycle) and distinguish configured, observed, authenticated, and usable states. The implemented [per-user startup integration](../../cmd/alloy/README.md#installation-and-startup) is not a release updater or system-wide boot daemon.

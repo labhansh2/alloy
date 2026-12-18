@@ -35,7 +35,9 @@
 
 - Use `@alloy-formatting` to format code after code-change thread completion.
 - Use the `architectural-evolution` skill before changes to abstractions, contracts, subsystem ownership, or cross-package behavior. Use `architectural-review` before completing such changes. Neither is necessary for isolated fixes that do not affect architecture.
-- Keep documentation changes attached to the existing authoritative topic and its structure; do not add summaries or links to `README.md` files just because there is room. Update an index only when required to repair navigation or explicitly requested. Prefer editing/replacing/deleting redundant or stale material over appending scattered notes; create a new document only for a distinct topic and link it from the relevant existing document.
+- Give each topic one authoritative home. Use `docs/` to explain the vision, architecture, implementation, trade-offs and how components work together. Keep proposals and history separate from shipped behavior.
+- Put setup, commands, practical examples and troubleshooting in the owning package or directory `README.md`. Keep runnable workflows with their examples. Use `docs/sdk-reference/` for precise public contracts: signatures, defaults, validation, errors and guarantees.
+- Link between these layers with enough context to make each page readable on its own. Move unique material before removing duplication. Repair incoming links and update indexes only to restore navigation or when explicitly requested.
 
 ### current codebase layout and ownership
 
@@ -50,7 +52,7 @@ Alloy is still taking shape. This map describes the current stage, not a rigid o
 - `credentials/`, `internal/credentialstore/`: injectable locked-store contracts and shared encrypted persistence; no vendor login policy.
 - `internal/serverdefinition/`, `cmd/alloy/`: declarative validation/composition and CLI authoring, lifecycle management, and explicit interactive setup. Definitions contain configuration, not secrets or executable extensions.
 - `harness/`, `internal/events/`, `sdk/`: native harness-profile configuration, durable event coordination/storage, and cross-language SDKs/protocol fixtures, respectively.
-- `docs/`: architectural intent and implemented contracts. Start with [architecture](docs/architecture.md), [server behavior](docs/server.md), and the [SDK reference](docs/sdk-reference/README.md); distinguish proposals from implemented behavior. The SDK reference documents the current SDK design and implemented surface; it is subject to change and should be updated when a clearer design or architecture is justified rather than preserving obsolete APIs for documentation compatibility.
+- `docs/`: [architecture](docs/architecture.md), [server behavior](docs/server.md), [SDK design](docs/sdk.md) and [public contracts](docs/sdk-reference/README.md). Keep the reference aligned with the implemented API as the design evolves.
 
 ### architectural evolution
 

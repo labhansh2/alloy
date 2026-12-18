@@ -1,6 +1,6 @@
 # Harness profiles
 
-Import `alloy/harness` to describe a Codex or OpenCode configuration. Register dependencies first, then call `srv.AddHarnessProfile`. Grant `Client.HarnessProfiles` and each referenced provider and MCP connection. Resolve with `n.HarnessProfile(ctx, name)`. The caller owns workspace creation, launch and sessions. See [profile composition](../server.md#harness-options-compose-approved-capabilities).
+Import `alloy/harness`. A profile pairs registered connections with one set of native options. See [profile composition](../server.md#harness-options-compose-approved-capabilities) and the [registration guide](../../harness/README.md).
 
 ## Profile and options
 
@@ -50,9 +50,7 @@ type Connection struct {
 
 Connection values retain the existing Alloy token/grants, not upstream credentials; the provider/MCP fields are excluded from JSON. Resolution checks profile access plus every dependency, but does not establish a workspace, thread, or process.
 
-### Codex handoff
-
-Pass `conn.Profile.Codex` and the resolved connections to the application's native Codex runner. Serializing `conn` alone omits the connections. The [Alpha runner](../../examples/alpha/inference.md#run-codex-with-notion-mcp) explicitly passes settings over stdin to a JavaScript process. Keep that input out of logs.
+Codex options are passed through to the caller. See [runner configuration for both harnesses](../../harness/README.md#grant-and-resolve).
 
 ### OpenCode rendering
 
@@ -63,4 +61,4 @@ const TokenEnv = "ALLOY_CLIENT_TOKEN"
 func Config(connection harness.Connection) ([]byte, error)
 ```
 
-`Config` returns OpenCode V2 JSON for the selected model, provider protocol and MCP endpoints. It rejects a non-OpenCode profile or missing connection URLs. The caller writes the configuration and supplies `conn.Provider.Token()` as `ALLOY_CLIENT_TOKEN` to the native process. The JSON contains environment references only. See the [alpha relay](../../examples/alpha/events.md#run-the-codexopencode-event-relay).
+`Config` returns OpenCode V2 JSON for the selected model, provider protocol and MCP endpoints. It rejects a non-OpenCode profile or missing connection URLs. The JSON references `TokenEnv` for credentials. Rendering performs no file or process operations.

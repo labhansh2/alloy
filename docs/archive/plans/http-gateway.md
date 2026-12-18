@@ -1,6 +1,6 @@
 # Shared HTTP gateway: architecture and delivery plan
 
-**Archived: completed in [#16](https://github.com/labhansh2/alloy/pull/16) through [#22](https://github.com/labhansh2/alloy/pull/22) on 18 December 2026.** The findings and instructions below describe the original rollout. Baseline: `02192bd`. For current behavior see [server processing](../../server.md#current-server-request-processing), [security boundaries](../../security.md), and the [service API](../../sdk-reference/service.md).
+**Archived: completed in [#16](https://github.com/labhansh2/alloy/pull/16) through [#22](https://github.com/labhansh2/alloy/pull/22) on 18 December 2026.** The findings and instructions below describe the original rollout. Baseline: `02192bd`. For current behavior see [server processing](../../server.md#server-request-processing), [security boundaries](../../security.md), and the [service API](../../sdk-reference/service.md).
 
 ## Decision and evidence
 

@@ -1,13 +1,11 @@
 # SDK reference
 
-Use this reference for the APIs in this checkout. The [SDK guide](../sdk.md) introduces the APIs with short examples. For command-line flags and `server.json`, see the [CLI](../cli.md#capability-authoring) and [definition format](../server.md#json-first-server-definition).
+The [SDK design](../sdk.md) explains how the parts fit together. For setup and examples, see [Go servers](../../server/README.md), [Go nodes](../../node/README.md), [TypeScript nodes](../../sdk/typescript/README.md) and [CLI definitions](../../cmd/alloy/README.md#advanced-definition-editing).
 
-## Configure a Go server
+## Go server
 
-1. [Create a server](server.md#construction-and-lifecycle) and choose its credential namespace or [inject a store](credentials.md).
-2. Declare a resource and choose [upstream authentication](authentication.md). Register any shared profiles first.
-3. [Grant a client access](server.md#registration-and-grants) to the exact resources and event subjects it needs.
-4. [Start the listener](server.md#running-the-server). Use [explicit setup](server.md#explicit-authentication) when credentials are needed. The server can start before login.
+- [Construction and options](server.md#construction-and-lifecycle) · [Registration and grants](server.md#registration-and-grants) · [Listener lifecycle](server.md#running-the-server)
+- [Authentication declarations](authentication.md) · [Credential stores](credentials.md) · [Setup and inspection](server.md#explicit-authentication)
 
 ## Choose a connection
 

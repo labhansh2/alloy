@@ -47,6 +47,22 @@ config := openrouter.Provider(openrouter.WithAuth(service.APIKey{
 
 Pass `config` to `srv.AddProvider("router", config)`. The preset still supplies its endpoint, key header and request policy. See [shared profiles and verification](../service/README.md) for setup across resources and [Sign in with ChatGPT](../docs/sdk-reference/providers.md#sign-in-with-chatgpt) for OpenAI plan access.
 
+### Sign in with ChatGPT
+
+For [Sign in with ChatGPT plan usage](https://developers.openai.com/siwc/token-sharing-open-source), select the declarative policy:
+
+```go
+// Imports: "alloy/server", "alloy/provider/openai", "alloy/service".
+srv := server.New(server.WithName("my-server"))
+err := srv.AddProvider("openai", openai.Provider(openai.WithSIWC()))
+if err != nil {
+    return err
+}
+return srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai")
+```
+
+Use an eligible model and a streaming Responses request with `store: false`. See [operation restrictions](../docs/sdk-reference/providers.md#sign-in-with-chatgpt) and the [CLI example](../examples/cli-auth-smoke/README.md).
+
 ## Use native SDKs on a node
 
 Choose the example matching your preset's SDK. Each assumes an authorized Go node `n`, a caller context `ctx` and a `model` string supported by the upstream account. Handle the returned native response and error. No handshake session is required.
@@ -113,14 +129,37 @@ These examples cover HTTP inference. Check the [SDK-specific settings](../docs/s
 
 ## Custom API-key services
 
-Custom providers do not require an Alloy-maintained package:
+For a fixed inference endpoint, import `alloy/provider/custom`, `alloy/service` and `time`. The following examples configure the same resource. Substitute your upstream URL, supported header and setup page.
+
+With a server configured for managed credentials:
 
 ```go
-// Imports: "alloy/provider/custom", "alloy/service".
-return srv.AddProvider("custom", custom.Provider(service.HTTP{
-    BaseURL: "https://inference.example.com",
-    Auth: service.APIKey{Header: "X-Custom-Key", Source: service.Environment("INFERENCE_API_KEY")},
+err := srv.AddProvider("internal-inference", custom.Provider(service.HTTP{
+    BaseURL: "https://inference.example.com/v1",
+    Auth: service.APIKey{Header: "Authorization", SetupURL: "https://inference.example.com/keys"},
+    Timeout: 30 * time.Second,
+    MaxRequestBytes: 1 << 20,
+    MaxConcurrentRequests: 16,
 }))
 ```
 
-Provision `INFERENCE_API_KEY` in the protected server environment. For standard OAuth use `service.OAuth`; genuinely custom signing/setup uses a trusted `service.Driver` supplied through `server.WithAuthDriver`. No `internal/` imports are required.
+In `server.json`, place this resource under `resources.internal-inference`. Omit `adapter` and `use`:
+
+```json
+{
+  "kind": "provider",
+  "endpoint": "https://inference.example.com/v1",
+  "auth": {
+    "driver": "api_key",
+    "apply": { "type": "header", "name": "Authorization" },
+    "setup": { "url": "https://inference.example.com/keys" }
+  },
+  "limits": {
+    "timeout_seconds": 30,
+    "max_request_bytes": 1048576,
+    "max_concurrent_requests": 16
+  }
+}
+```
+
+For an environment key, set `Source: service.Environment("INFERENCE_API_KEY")` in the Go key declaration. For OAuth or custom signing, see the [authentication guide](../service/README.md#generic-oauth-without-custom-code). Choose a native SDK compatible with the endpoint.

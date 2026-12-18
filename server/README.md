@@ -1,0 +1,75 @@
+# Embed an Alloy server in Go
+
+Use `alloy/server` when your application owns startup, shutdown and client grants. For a personal server managed by the CLI, follow the [CLI guide](../cmd/alloy/README.md). The examples use the repository's `alloy` module and assume a caller context `ctx`.
+
+## Register a resource and a client
+
+This server exposes one provider to a worker. Generate a protected random [client token](../docs/sdk-reference/server.md#client-permissions) and pass the same value to the [worker](../node/README.md#connect-to-a-server). Use a distinct token for each client.
+
+```go
+// Imports: "alloy/server", "alloy/provider/openai".
+srv := server.New(server.WithName("example"))
+if err := srv.AddProvider("openai", openai.Provider()); err != nil {
+    return err
+}
+if err := srv.AddClient("worker", server.Client{
+    Token:     protectedAlloyToken,
+    Providers: []string{"openai"},
+}); err != nil {
+    return err
+}
+// Configure any other resources and clients before this point.
+return srv.Run(ctx)
+```
+
+`WithName` selects a stable namespace for managed credentials. To provision the key, use a separate setup path after registration and before `Run`:
+
+```go
+// Additional import: "alloy/service".
+return srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai")
+```
+
+A successful setup saves the managed credential for future starts. For other methods, see [authentication setup](../service/README.md#explicit-setup-and-inspection). Keep the upstream key on the server.
+
+## Compose resources
+
+Declare [shared auth profiles](../service/README.md#optional-named-sharing) before their consumers. Register [HTTP services](../service/README.md), [providers](../provider/README.md) and [MCP endpoints](../mcp/README.md) before [harness profiles](../harness/README.md). Then grant each client just the resources it needs.
+
+The [native connections server](../examples/native-connections/server/main.go) shares two MCP connections between applications. Only the inbox reviewer can use Gemini; only the briefing program can use GitHub. The code below replaces the worker registration above and assumes the example's resources exist.
+
+```go
+// Imports: "alloy/server", "os". The resources are already registered.
+if err := srv.AddClient("inbox-review", server.Client{
+    Token:     os.Getenv("ALLOY_INBOX_TOKEN"),
+    MCP:       []string{"agentmail", "notion"},
+    Providers: []string{"google"},
+}); err != nil {
+    return err
+}
+if err := srv.AddClient("daily-brief", server.Client{
+    Token: os.Getenv("ALLOY_BRIEF_TOKEN"),
+    HTTP:  []string{"github"},
+    MCP:   []string{"agentmail", "notion"},
+}); err != nil {
+    return err
+}
+```
+
+## Grant event access
+
+To use the [Go worker example](../node/README.md#consume-and-publish-events), add this field to the worker's `server.Client` literal:
+
+```go
+Events: server.EventGrants{
+    Subscribe: []string{"research.requested.v1"},
+    Publish:   []string{"research.completed.v1"},
+},
+```
+
+Grant the producer permission to publish requests and the result consumer permission to subscribe to completions. Assign an independent [event database](../docs/sdk-reference/server.md#event-storage-and-logging) to each server sharing an OS account.
+
+## Run and stop
+
+`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After local readiness, pass `"http://" + srv.Addr()` to your clients. An optional [MCP tunnel](../tunnel/README.md) has separate readiness. Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.
+
+See the [Alpha server](../examples/alpha/README.md#run) for a runnable setup and the [server reference](../docs/sdk-reference/server.md) for lifecycle and grant contracts.

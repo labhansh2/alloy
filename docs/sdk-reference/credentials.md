@@ -2,11 +2,7 @@
 
 Import `alloy/credentials`. A store coordinates access to one opaque record. The [authentication driver](authentication.md#trusted-driver-dependency) interprets that record and owns renewal. See the [storage guide](../../credentials/README.md) for an example.
 
-## Use a store with a server
-
-- For default managed storage, supply a stable `server.WithName(name)`.
-- For an injected store, use `server.WithCredentialStore(id, store)`. The ID is a named profile or `http/<name>`, `provider/<name>` or `mcp/<name>` for inline auth. Select a distinct record for each independent binding.
-- Explicit environment keys read the selected variable and do not use a managed record.
+`server.WithCredentialStore(id, store)` binds a named profile ID or an inline `http/<name>`, `provider/<name>` or `mcp/<name>` ID. See [store selection](../../credentials/README.md#store-selection-and-renewal).
 
 ## Namespace and construction
 
@@ -39,7 +35,7 @@ func Delete(ctx context.Context, store Store) error
 
 The default implementation of `WithRecord` holds a goroutine/process-safe lock for the entire callback, including refresh/save. Do not recursively acquire the same server/integration lock, even for another account. Context bounds lock acquisition; callback network work must use the context itself.
 
-`Load` returns fresh bytes, or `os.ErrNotExist` for a missing record. `Save` encrypts and replaces atomically and takes effect immediately; later callback errors/cancellation do not roll it back. Records are only usable inside callbacks; the default store returns `ErrRecordClosed` afterward.
+`Load` returns fresh bytes. A missing record matches `os.ErrNotExist` and does not initialize an encryption key. `Save` encrypts and replaces atomically and takes effect immediately; later callback errors/cancellation do not roll it back. Records are only usable inside callbacks; the default store returns `ErrRecordClosed` afterward.
 
 ### Local deletion
 

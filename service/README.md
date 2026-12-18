@@ -88,30 +88,10 @@ Profiles must be declared before consumers. Sharing is deliberate and conservati
 
 ## Provider and MCP adapters
 
-```go
-err = srv.AddProvider("openai", openai.Provider(
-    openai.WithAuth(service.APIKey{Source: service.Managed()}),
-))
+Use the same key sources and profile references across integrations. Choose the declaration that matches the protocol:
 
-err = srv.AddProvider("internal-inference", custom.Provider(service.HTTP{
-    BaseURL: "https://inference.example.com/v1",
-    Auth: service.APIKey{
-        Header: "Authorization",
-        Source: service.Environment("INFERENCE_API_KEY"),
-    },
-}))
-
-err = srv.AddMCP("notion", mcp.Config{
-    URL: "https://mcp.notion.com/mcp",
-    Auth: mcp.Authorization{},
-})
-```
-
-The examples use `alloy/provider/openai`, `alloy/provider/custom` and `alloy/mcp`. Choose authentication according to the adapter:
-
-- **Provider preset:** every [preset package](../docs/sdk-reference/providers.md#provider-presets) offers `WithAuth`. Omit the option to use the default managed key. The preset supplies header and setup defaults and enforces its required request policy.
-- **Custom provider:** pass a `service.HTTP` declaration to `custom.Provider`. It supports the same request policy, upload and concurrency limits, and [verification checks](../docs/sdk-reference/service.md#request-policy-and-verification) as a general HTTP service.
-- **MCP:** use `mcp.Authorization{}` for resource-bound OAuth or `mcp.NativeAuthorization{}` to negotiate. See [MCP authentication modes](../docs/sdk-reference/mcp.md#declarative-mcp-authorization) for keys, public endpoints and trusted Go drivers.
+- [Provider presets](../provider/README.md#set-up-upstream-credentials) supply their own key header and setup defaults. A [custom provider](../provider/README.md#custom-api-key-services) accepts the same `service.HTTP` declaration as a general API.
+- [MCP connections](../mcp/README.md#choose-upstream-authentication) use their own negotiation and resource-bound OAuth declarations. Generic `service.OAuth` applies to HTTP and provider connections only.
 
 ## Generic OAuth without custom code
 

@@ -24,4 +24,4 @@ From this checkout on macOS/Linux, with Go installed:
 
 Installs Alloy, starts the default local server, and enables startup and crash recovery. Then run `alloy login` to connect your accounts.
 
-[Documentation](docs/README.md) · [CLI](docs/cli.md) · [SDK](docs/sdk.md) · [Examples](examples/README.md) · [Vision](docs/vision.md)
+[Documentation](docs/README.md) · [CLI](cmd/alloy/README.md) · [SDK](docs/sdk.md) · [Examples](examples/README.md) · [Vision](docs/vision.md)

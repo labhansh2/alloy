@@ -2,7 +2,7 @@
 
 Alloy should make capabilities easy to compose without confusing **connection, access, execution, and delegation**. This document records the essential trust boundaries and known limits, not a complete security audit or a selected remote-enrollment protocol.
 
-Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](cli.md), and [Credentials](../credentials/README.md). For future requirements, see [distribution and access](plans/distribution.md).
+Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](../cmd/alloy/README.md), and [Credentials](../credentials/README.md). For future requirements, see [distribution and access](plans/distribution.md).
 
 ## What is trusted
 
@@ -24,15 +24,21 @@ Each new authorized request checks its applicable grants, expiry, and revocation
 
 CLI-managed servers deliberately enable **full same-OS-user authority** through a protected per-start runtime credential. Same-user processes are trusted administrators, not isolated nodes; node names distinguish inboxes but do not restrict access. Keep this credential private to that user/host, not in containers or remote deployments. Full-access mode cannot be combined with public MCP tunneling.
 
-The CLI lifecycle-control listener is separate from the SDK resource listener. Details of private files and binding lookup belong in [CLI authority](cli.md#same-user-authority-and-local-nodes).
+The CLI lifecycle-control listener is separate from the SDK resource listener. Details of private files and binding lookup belong in [CLI authority](../cmd/alloy/README.md#same-user-authority-and-local-nodes).
 
 ### Network and transport
 
 The default server is local and the SDK resource listener has no administrative HTTP endpoints. Anonymous Go sessions are handshake-only; they do not authorize events or capability access. Browser-origin access is rejected. Loopback does not protect against other local processes or same-user credential theft.
 
-Optional public tunneling exposes only authenticated MCP routes, not HTTP/provider/event routes or node sessions. The tunnel operator is a trusted traffic intermediary; public HTTPS is not end-to-end privacy from that operator. See [tunnel boundaries](../tunnel/README.md).
-
 The experimental TypeScript client requires a trusted fetch transport. Its endpoint/redirect checks do not disable runtime/global proxies; callers must control routing before supplying real credentials. Explicit token/configuration values remain sensitive even when SDK instance serialization is redacted. See [TypeScript transport requirements](../sdk/typescript/README.md#choose-the-transport-explicitly).
+
+### Public MCP ingress
+
+The tunnel forwards to a separate loopback listener containing only MCP access checks and MCP HTTP routes. Health, provider, event, and node handshake routes are not mounted there. All MCP exchanges retain existing token, grant, revocation, session-isolation, and transport-limit checks. Browser-origin requests remain unsupported.
+
+TLS terminates at the tunnel provider, which is part of the trust boundary and can observe traffic and Alloy bearer credentials. The final hop from the local agent to Alloy is loopback HTTP. Alloy launches ngrok with request inspection disabled and suppresses raw process diagnostics, but does not claim to disable provider-side logging or override all existing agent policies. Upstream MCP bodies/results are not scrubbed. Treat public URLs as discoverable; the URL itself is not authorization.
+
+The same client grants apply on both listeners. See [publishing an endpoint](../tunnel/README.md).
 
 ## Native connection boundaries
 
@@ -53,7 +59,23 @@ Event payloads and history persist in SQLite, including events with no subscribe
 
 ## Vault and key lifecycle
 
-Managed credential storage uses encrypted records with keys protected by the OS credential store; affected integrations fail rather than fall back to plaintext. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. Declarative records bind authority to profile/configuration and use explicit server namespaces or injected stores.
+The server binds each managed record to a declaration and target. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. A local namespace separates records; it does not protect them from trusted in-process code or the host user.
+
+### Encrypted records
+
+The default store hashes the server, integration and account labels into filesystem paths. Authenticated encryption binds each record to the entire versioned namespace, so moving ciphertext to another namespace cannot transfer authority.
+
+The backend uses:
+
+- AES-256-GCM with a fresh random 12-byte nonce for each save.
+- A random encryption key stored separately in the OS credential store, under service `alloy.credentials` with an identifier derived from the storage directory.
+- Private directories and files, bounded reads, private temporary files, atomic rename, and file/directory synchronization.
+- A process-local gate plus an OS-backed `credentials.lock` held across the callback.
+- No plaintext fallback when the keyring is unavailable. Existing encrypted records prevent silently replacing a missing encryption key; recovery must be explicit.
+
+Credential reads reject symlinks, nonregular files, and permissive modes. Lock files and final credential directories must also be regular/private as appropriate; saves replace the destination atomically without following a destination symlink. This is not a hostile-code sandbox, a remotely accessible vault, or protection against same-user/administrator compromise or filesystem races by such an attacker. Plaintext returned to callers remains their responsibility; secure memory erasure is not promised.
+
+### Upgrades and recovery
 
 Upgrading from a build predating the shared OAuth policy invalidates existing generic HTTP/provider OAuth records even when the declaration is unchanged. For affected CLI profiles, use `alloy <server> logout <resource>` and then log in again. Old OpenAI SIWC records are also incompatible; if logout cannot clear one, use a fresh credential namespace for setup. Local logout does not revoke upstream authority.
 
