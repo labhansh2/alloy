@@ -100,6 +100,8 @@ The [upgrade](../docs/sdk-reference/server.md#legacy-event-recovery) keeps produ
 
 ## Run and stop
 
-`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After local readiness, pass `"http://" + srv.Addr()` to your clients. An optional [MCP tunnel](../tunnel/README.md) has separate readiness. Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.
+`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After readiness, pass `"http://" + srv.Addr()` to scoped clients. To use same-user discovery, add `server.WithAccess(server.SameUser())` alongside `WithName` and configure trusted local nodes with `node.Config.ServerName`. The private binding is available at readiness; clients must resolve it again after restart. See [same-user access](../docs/sdk-reference/server.md#same-user-access).
+
+An optional [MCP tunnel](../tunnel/README.md) has separate readiness and requires scoped access. Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.
 
 See the [Alpha server](../examples/alpha/README.md#run) for a runnable setup and the [server reference](../docs/sdk-reference/server.md) for lifecycle and grant contracts.

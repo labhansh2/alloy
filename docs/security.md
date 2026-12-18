@@ -20,9 +20,9 @@ SDK-authored servers normally register operator-provisioned Alloy bearer tokens 
 
 Each new authorized request checks its applicable grants, expiry, and revocation. `RevokeClient` blocks subsequent admissions; it does not cancel already admitted calls/streams or terminate an idle handshake session. A token without expiry lasts until revocation/process exit. Persistent enrollment and automatic client-credential renewal are not implemented.
 
-### Same-user CLI servers
+### Same-user access
 
-CLI-managed servers deliberately enable **full same-OS-user authority** through a protected per-start runtime credential. Same-user processes are trusted administrators, not isolated nodes; node names distinguish inboxes but do not restrict access. Keep this credential private to that user/host, not in containers or remote deployments. Full-access mode cannot be combined with public MCP tunneling.
+CLI-managed servers and Go servers configured with [`WithAccess(SameUser())`](sdk-reference/server.md#same-user-access) grant **full resource access** through a protected per-start bearer credential. Programs that can read the binding can exercise this authority even if they were also issued a scoped token. Node names distinguish inboxes within the shared local trust domain. Keep the credential private to that user and host. Same-user access cannot be combined with public MCP tunneling.
 
 The CLI lifecycle-control listener is separate from the SDK resource listener. A publisher holds an exclusive name lock and a separate exclusive lock on the published file itself. The name lock stores a checksum of that generation's record. Readers check both locks with nonblocking shared probes, so concurrent readers cannot impersonate a publisher and acquiring the name after a crash cannot revive the old record. Lookup sends no network traffic. This is a point-in-time check: a previously constructed client can still send its old bearer to a reused port. Discard old clients on shutdown. See [CLI authority](../cmd/alloy/README.md#same-user-authority-and-local-nodes).
 

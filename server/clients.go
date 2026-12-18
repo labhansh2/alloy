@@ -111,9 +111,6 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	digest := sha256.Sum256([]byte(config.Token))
-	if s.localEnabled && digest == s.localDigest {
-		return errors.New("client token conflicts with full-access local credential")
-	}
 
 	for hash, existing := range s.clients {
 		if hash == digest || existing.name == name {
@@ -220,7 +217,7 @@ func (s *Server) authenticateLocked(r *http.Request) (principal, bool) {
 	}
 
 	digest := sha256.Sum256([]byte(strings.TrimPrefix(header, "Bearer ")))
-	if s.localEnabled && digest == s.localDigest {
+	if s.localDigest != nil && digest == *s.localDigest {
 		name := r.Header.Get("X-Alloy-Node")
 		if name == "" {
 			name = "local"

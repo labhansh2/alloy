@@ -142,7 +142,7 @@ func TestServingFailureReachesCaller(t *testing.T) {
 	want := errors.New("listener failed")
 	listener := &failingListener{err: want}
 
-	if err := New().serve(context.Background(), listener); !errors.Is(err, want) {
+	if err := New().serve(context.Background(), listener, nil); !errors.Is(err, want) {
 		t.Fatalf("serving failure = %v; want %v", err, want)
 	}
 

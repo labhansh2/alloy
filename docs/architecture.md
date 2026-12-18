@@ -51,7 +51,7 @@ Delivery is at least once. Handle duplicates and keep side effects idempotent: p
 
 ## Deployment boundary
 
-The default server listens on loopback. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. The same-user CLI binding cannot coexist with a public tunnel.
+The default server listens on loopback. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. [Same-user access](sdk-reference/server.md#same-user-access) cannot coexist with a public tunnel.
 
 ## Proposed communication and discovery
 

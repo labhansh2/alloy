@@ -731,6 +731,17 @@ func TestResourceOnlyPublicationCannotBeControlled(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	newEmbedded := func() *server.Server {
+		return server.New(server.WithName("work"), server.WithAccess(server.SameUser()))
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	if err := newEmbedded().Run(ctx); err == nil || !strings.Contains(err.Error(), "already reserved") {
+		t.Fatal("embedded server did not respect a live CLI publisher:", err)
+	}
+
 	command(t, "work", "stop")
 
 	var hits atomic.Int32
@@ -754,17 +765,38 @@ func TestResourceOnlyPublicationCannotBeControlled(t *testing.T) {
 		t.Fatal("read legacy mixed binding")
 	}
 
-	r, err := localstate.Reserve(root, "work")
+	embedded := newEmbedded()
+
+	embeddedCtx, stopEmbedded := context.WithCancel(t.Context())
+	defer stopEmbedded()
+
+	done := make(chan error, 1)
+
+	go func() { done <- embedded.Run(embeddedCtx) }()
+
+	select {
+	case <-embedded.Ready():
+	case err := <-done:
+		t.Fatal("failed to start embedded server:", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("embedded server did not become ready")
+	}
+
+	t.Cleanup(func() {
+		stopEmbedded()
+
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(7 * time.Second):
+			t.Error("embedded server did not stop")
+		}
+	})
+
+	worker, err := node.New(node.Config{Name: "worker", ServerName: "work"})
 	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-
-	if err := r.Publish("http://127.0.0.1:1", strings.Repeat("s", 52)); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := node.New(node.Config{Name: "worker", ServerName: "work"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -782,7 +814,11 @@ func TestResourceOnlyPublicationCannotBeControlled(t *testing.T) {
 
 	command(t, "work", "delete", "--yes")
 
-	if b, err := localstate.Read(root, "work"); err != nil || b.Generation != r.Generation() || hits.Load() != 0 {
+	if b, err := localstate.Read(root, "work"); err != nil || b.Generation != embedded.LocalGeneration() || hits.Load() != 0 {
 		t.Fatal("CLI contacted stale control or withdrew another publisher")
+	}
+
+	if _, err := worker.Publish(t.Context(), "jobs", nil); err != nil {
+		t.Fatal("embedded server unavailable after CLI operations:", err)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"alloy/internal/credentialstore"
 	"alloy/internal/localstate"
 	"alloy/internal/serverdefinition"
+	"alloy/server"
 
 	"github.com/gofrs/flock"
 )
@@ -227,18 +228,7 @@ func serve(ctx context.Context, root, name string) (result error) {
 		return err
 	}
 
-	reservation, err := localstate.Reserve(root, name)
-	if err != nil {
-		return err
-	}
-
-	defer func() { result = errors.Join(result, reservation.Close()) }()
-
-	if err := os.Remove(filepath.Join(dir, "runtime.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
-	srv, err := compose(cfg)
+	srv, err := composeWithOptions(cfg, []server.Option{server.WithAccess(server.SameUser())})
 	if err != nil {
 		return err
 	}
@@ -251,14 +241,7 @@ func serve(ctx context.Context, root, name string) (result error) {
 		return err
 	}
 
-	token := rand.Text() + rand.Text()
-	controlToken := rand.Text() + rand.Text()
-
-	if err := srv.EnableLocalAccess(token); err != nil {
-		return err
-	}
-
-	// Withdraw discovery before cancellation closes the resource listener.
+	// Stop management and its setup workers before closing the resource server.
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 
@@ -281,9 +264,29 @@ func serve(ctx context.Context, root, name string) (result error) {
 		cancel()
 
 		if !sdkExited {
-			<-done
+			result = errors.Join(result, <-done)
 		}
 	}()
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	// Only administer the publication from this Run. A successor can reuse
+	// both the alias and the address after an unexpected resource-server exit.
+	resource, err := localstate.Read(root, name)
+	if err != nil || resource.URL != "http://"+srv.Addr() || resource.Generation != srv.LocalGeneration() {
+		return errors.New("resource server publication is no longer active")
+	}
+
+	if err := os.Remove(filepath.Join(dir, "runtime.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	controlToken := rand.Text() + rand.Text()
+	if controlToken == resource.Token {
+		return errors.New("control token conflicts with resource credential")
+	}
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -361,7 +364,7 @@ func serve(ctx context.Context, root, name string) (result error) {
 
 	controlPath := filepath.Join(dir, "control.json")
 
-	binding := localstate.Binding{Version: 1, URL: "http://" + listener.Addr().String(), Token: controlToken, Generation: reservation.Generation()}
+	binding := localstate.Binding{Version: 1, URL: "http://" + listener.Addr().String(), Token: controlToken, Generation: resource.Generation}
 	if err := localstate.WriteJSON(controlPath, binding); err != nil {
 		return err
 	}
@@ -380,12 +383,6 @@ func serve(ctx context.Context, root, name string) (result error) {
 	if ctx.Err() != nil {
 		return nil
 	}
-
-	if err := reservation.Publish("http://"+srv.Addr(), token); err != nil {
-		return err
-	}
-
-	defer func() { result = errors.Join(result, reservation.Withdraw()) }()
 
 	select {
 	case <-ctx.Done():
