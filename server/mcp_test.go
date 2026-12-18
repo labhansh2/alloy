@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,5 +184,87 @@ func TestMCPLoginWithoutInteractiveFlowReportsKeyRequirements(t *testing.T) {
 	status, err := srv.AuthStatus(t.Context(), "mcp/remote")
 	if err != nil || status.Setup.Environment != "REMOTE_MCP_TOKEN" {
 		t.Fatal(status, err)
+	}
+}
+
+type observingDriver struct {
+	callbackDriver
+	observed atomic.Int32
+}
+
+func (d *observingDriver) ObserveResponse(ctx context.Context, status int, challenges []string) error {
+	if _, ok := ctx.Deadline(); !ok || status != 200 || strings.Join(challenges, ",") != "synthetic-one,synthetic-two" {
+		return errors.New("missing observer metadata")
+	}
+
+	if d.observed.Add(1) == 1 {
+		return errors.New("synthetic-secret")
+	}
+
+	return nil
+}
+
+func TestMCPDriverObservationBeforeSessionCommit(t *testing.T) {
+	var calls atomic.Int32
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != "message" || len(r.Trailer) != 0 {
+			t.Error("changed MCP upload")
+		}
+
+		w.Header().Add("WWW-Authenticate", "synthetic-one")
+		w.Header().Add("WWW-Authenticate", "synthetic-two")
+		w.Header().Set("Mcp-Session-Id", "synthetic-session")
+		_, _ = w.Write([]byte("result"))
+	}))
+	defer upstream.Close()
+
+	driver := &observingDriver{callbackDriver: callbackDriver{auth: func(r *http.Request) error {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != "message" || len(r.Trailer) != 0 {
+			return errors.New("invalid upload")
+		}
+
+		return nil
+	}}}
+
+	srv := New(WithAuthDriver("observe", func(service.DriverConfig) (service.Driver, error) { return driver, nil }))
+	if err := srv.AddMCP("notes", mcp.Config{URL: upstream.URL, Auth: service.Custom{Driver: "observe"}, MaxSessions: 1}); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.mcps["notes"].Close()
+
+	token := strings.Repeat("a", 32)
+	if err := srv.AddClient("app", Client{Token: token, MCP: []string{"notes"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 2 {
+		r := httptest.NewRequest("POST", "/v1/mcp/notes/http", strings.NewReader("message"))
+		r.SetPathValue("mcp", "notes")
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Trailer = http.Header{"X-Test": {"synthetic-trailer"}}
+		w := httptest.NewRecorder()
+		srv.mcpHandler(w, r)
+
+		id := w.Header().Get("Mcp-Session-Id")
+		if w.Header().Get("WWW-Authenticate") != "" || strings.Contains(id+w.Body.String(), "synthetic") {
+			t.Fatal("sensitive metadata escaped")
+		}
+
+		if i == 0 && (w.Code != 502 || id != "" || strings.Contains(w.Body.String(), "result")) {
+			t.Fatal("failed observation exposed response")
+		}
+
+		if i == 1 && (w.Code != 200 || id == "" || w.Body.String() != "result") {
+			t.Fatal("failed observation retained session capacity")
+		}
+	}
+
+	if calls.Load() != 2 || driver.observed.Load() != 2 {
+		t.Fatal("missing observation or unexpected replay")
 	}
 }

@@ -35,18 +35,10 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 		return err
 	}
 
-	var observe func(*http.Response) error
-
-	if runtime != nil {
-		if observer, ok := runtime.driver.(interface{ ObserveResponse(*http.Response) error }); ok {
-			observe = observer.ObserveResponse
-		}
-	}
-
 	gateway, err := mcpproxy.New(mcpproxy.Config{
 		URL:                   config.URL,
 		Auth:                  runtime.driver.Authenticate,
-		ObserveResponse:       observe,
+		ObserveResponse:       runtime.observeMCP,
 		Timeout:               config.Timeout,
 		MaxRequestBytes:       config.MaxRequestBytes,
 		MaxConcurrentRequests: config.MaxConcurrentRequests,

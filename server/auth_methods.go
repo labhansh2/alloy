@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 
 	"alloy/credentials"
 	upstream "alloy/internal/http"
@@ -42,7 +43,7 @@ func (s *Server) newAuthRuntimeLocked(id, endpoint string, declaration service.A
 			return nil, err
 		}
 
-		return &authRuntime{driver: nativeMCPDriver{manager}}, nil
+		return &authRuntime{driver: nativeMCPDriver{manager}, observeMCP: manager.ObserveResponse}, nil
 	default:
 		return nil, errors.New("unsupported authentication method")
 	}
@@ -161,9 +162,13 @@ func newCustomRuntime(factory service.DriverFactory, endpoint string, store cred
 	}
 
 	runtime := &authRuntime{driver: driver}
-	if bearer, ok := driver.(interface {
-		CurrentBearerCredential(context.Context) (string, error)
-	}); ok {
+	if observer, ok := driver.(service.ResponseObserver); ok {
+		runtime.observeMCP = func(r *http.Response) error {
+			return observer.ObserveResponse(r.Request.Context(), r.StatusCode, slices.Clone(r.Header.Values("WWW-Authenticate")))
+		}
+	}
+
+	if bearer, ok := driver.(service.BearerCredentialSource); ok {
 		runtime.header, runtime.currentCredential = "Authorization", bearer.CurrentBearerCredential
 	}
 
@@ -233,8 +238,6 @@ func (d nativeMCPDriver) Login(ctx context.Context, options service.LoginOptions
 }
 
 func (d nativeMCPDriver) Authenticate(r *http.Request) error { return d.manager.Authenticate(r) }
-
-func (d nativeMCPDriver) ObserveResponse(r *http.Response) error { return d.manager.ObserveResponse(r) }
 
 func (d builtinDriver) Inspect(ctx context.Context) (service.Status, error) {
 	state, err := d.inspect(ctx)

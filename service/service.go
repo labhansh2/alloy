@@ -146,13 +146,39 @@ type LoginOptions struct {
 	OpenBrowser func(context.Context, string) error
 }
 
-// Driver includes lifecycle and setup, not only request mutation. Inspect must
-// not renew or contact upstreams. Authenticate may perform coordinated renewal,
-// but never interactive setup. All methods must be safe for concurrent use.
+// Driver and its optional capabilities must support concurrent calls, honor
+// cancellation and keep errors free of secrets. Only Login may prompt. Inspect
+// must not renew or contact upstreams. Authenticate may coordinate renewal.
+//
+// Authenticate runs after routing and policy, including on verification probes.
+// Body and GetBody provide independent readers over the bounded upload (also
+// when empty). Do not retain the request. Apply credential headers and, for
+// HTTP/providers only, query signatures. Preserve method, destination, framing,
+// cancellation and protocol fields. Failure prevents transport.
 type Driver interface {
 	Inspect(context.Context) (Status, error)
 	Login(context.Context, LoginOptions) error
 	Authenticate(*http.Request) error
+}
+
+// LogoutDriver overrides managed record deletion during explicit logout.
+// An error fails logout without falling back to deletion.
+type LogoutDriver interface {
+	Logout(context.Context) error
+}
+
+// BearerCredentialSource returns the complete current Authorization value
+// (including "Bearer ") without prompting, renewing or contacting upstreams.
+// Missing or failed comparisons leave cached HTTP/provider evidence stale.
+type BearerCredentialSource interface {
+	CurrentBearerCredential(context.Context) (string, error)
+}
+
+// ResponseObserver receives the final MCP status and a private copy of
+// WWW-Authenticate values before filtering or session commitment. Treat them
+// as sensitive. An error rejects the exchange with a generic 502, without retry.
+type ResponseObserver interface {
+	ObserveResponse(ctx context.Context, status int, challenges []string) error
 }
 
 type DriverConfig struct {

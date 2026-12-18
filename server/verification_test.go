@@ -2,7 +2,10 @@ package server_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -175,17 +178,52 @@ func TestPassiveRejectionUsesRequestCredential(t *testing.T) {
 	}
 }
 
-type querySigningDriver struct{}
+type querySigningDriver struct{ calls atomic.Int32 }
 
-func (querySigningDriver) Inspect(context.Context) (service.Status, error) {
+func signature(r *http.Request, body []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{
+		r.Method, r.URL.EscapedPath(), r.URL.Query().Get("keep"), r.Header.Get("X-Feature"), string(body),
+	}, "\n"))))
+}
+
+func (*querySigningDriver) Inspect(context.Context) (service.Status, error) {
 	return service.Status{State: "ready"}, nil
 }
 
-func (querySigningDriver) Login(context.Context, service.LoginOptions) error { return nil }
+func (*querySigningDriver) Login(context.Context, service.LoginOptions) error { return nil }
 
-func (querySigningDriver) Authenticate(r *http.Request) error {
+func (d *querySigningDriver) Authenticate(r *http.Request) error {
+	d.calls.Add(1)
+
 	query := r.URL.Query()
-	query.Set("signature", "server-signature")
+	if r.Body == nil || r.GetBody == nil || r.Header.Get("X-Feature") != "on" || r.Header.Get("Authorization") != "" ||
+		r.Header.Get("X-Strip") != "" || query.Has("signature") || len(r.Trailer) != 0 || r.Header.Get("Trailer") != "" ||
+		strings.Contains(r.RequestURI, "caller-signature") {
+		return errors.New("unprepared request")
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+
+	r.Body.Close()
+
+	again, err := r.GetBody()
+	if err != nil {
+		return err
+	}
+	defer again.Close()
+
+	copyBody, err := io.ReadAll(again)
+	if err != nil || string(copyBody) != string(body) || int64(len(body)) != r.ContentLength {
+		return errors.New("inconsistent upload")
+	}
+
+	query.Set("signature", signature(r, body))
+	// The driver cannot replace the transport upload.
+	r.Body = io.NopCloser(strings.NewReader("synthetic-secret"))
+	r.GetBody = nil
 	r.URL.RawQuery = query.Encode()
 
 	return nil
@@ -199,19 +237,22 @@ func TestVerificationAndForwardingAllowQuerySigning(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 
-				if r.URL.Path != "/v1/check" || r.URL.Query().Get("signature") != "server-signature" || r.Header.Get("X-Feature") != "on" || r.Header.Get("Authorization") != "" {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || len(r.Trailer) != 0 || r.URL.Path != "/v1/check" || r.URL.Query().Get("signature") != signature(r, body) || r.Header.Get("X-Feature") != "on" || r.Header.Get("Authorization") != "" {
 					t.Error("query signing or request policy diverged between verification and forwarding")
 				}
 
-				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(body)
 			}))
 			defer upstream.Close()
 
-			srv := server.New(server.WithAuthDriver("query", func(service.DriverConfig) (service.Driver, error) { return querySigningDriver{}, nil }))
+			driver := &querySigningDriver{}
+			srv := server.New(server.WithAuthDriver("query", func(service.DriverConfig) (service.Driver, error) { return driver, nil }))
 			config := service.HTTP{
 				BaseURL: upstream.URL + "/v1", Auth: service.Custom{Driver: "query"},
-				Request: service.RequestPolicy{SetHeaders: map[string]string{"X-Feature": "on"}, StripQuery: []string{"signature"}},
-				Verify:  &service.Verification{Path: "check"},
+				MaxRequestBytes: 4,
+				Request:         service.RequestPolicy{SetHeaders: map[string]string{"X-Feature": "on"}, StripHeaders: []string{"X-Strip"}, StripQuery: []string{"signature"}},
+				Verify:          &service.Verification{Path: "check"},
 			}
 
 			var err error
@@ -270,18 +311,102 @@ func TestVerificationAndForwardingAllowQuerySigning(t *testing.T) {
 				baseURL, client = connection.BaseURL(), connection.HTTPClient()
 			}
 
-			r, _ := http.NewRequestWithContext(t.Context(), "GET", baseURL+"check?signature=caller-signature", nil)
-			r.Header.Set("Authorization", "Bearer "+token)
-
-			response, err := client.Do(r)
-			if err != nil {
-				t.Fatal(err)
+			status, err := srv.AuthStatus(t.Context(), resource)
+			if err != nil || status.Verification.State != "stale" {
+				t.Fatal("opaque evidence considered current", status, err)
 			}
-			defer response.Body.Close()
 
-			if response.StatusCode != http.StatusOK || calls.Load() != 3 {
-				t.Fatal("signed forwarding failed", response.Status, calls.Load())
+			for _, upload := range []string{"", "\x00\xff", "abcd", "abcde"} {
+				r, _ := http.NewRequestWithContext(t.Context(), "POST", baseURL+"check?signature=caller-signature&keep=yes", strings.NewReader(upload))
+				r.Header.Set("Authorization", "Bearer "+token)
+				r.Header.Set("X-Strip", "caller")
+				r.Header.Set("X-Feature", "caller")
+
+				if upload != "" {
+					r.ContentLength = -1
+					r.Trailer = http.Header{"X-Secret": {"caller-secret"}}
+				}
+
+				response, err := client.Do(r)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				data, err := io.ReadAll(response.Body)
+				response.Body.Close()
+
+				if len(upload) > 4 {
+					if response.StatusCode != 413 {
+						t.Fatal("oversized upload accepted")
+					}
+				} else if err != nil || response.StatusCode != 200 || string(data) != upload {
+					t.Fatal("signed forwarding failed", response.Status, err)
+				}
+			}
+
+			if calls.Load() != 5 || driver.calls.Load() != 5 {
+				t.Fatal("unexpected authentication or upstream calls", driver.calls.Load(), calls.Load())
 			}
 		})
+	}
+}
+
+type bearerDriver struct {
+	companyDriver
+	value string
+}
+
+func (d *bearerDriver) Authenticate(r *http.Request) error {
+	r.Header.Set("Authorization", d.value)
+	return nil
+}
+
+func (d *bearerDriver) CurrentBearerCredential(context.Context) (string, error) {
+	if d.value == "" {
+		return "", errors.New("synthetic-secret")
+	}
+
+	return d.value, nil
+}
+
+func (d *bearerDriver) Logout(context.Context) error {
+	return errors.New("synthetic-secret")
+}
+
+func TestOptionalDriverEvidenceAndLogout(t *testing.T) {
+	var calls atomic.Int32
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		if r.Header.Get("Authorization") != "Bearer active" {
+			t.Error("wrong credential")
+		}
+	}))
+	defer upstream.Close()
+
+	d := &bearerDriver{value: "Bearer active"}
+	store := &authMemoryStore{data: []byte("retained")}
+
+	srv := server.New(server.WithCredentialStore("http/api", store), server.WithAuthDriver("custom", func(service.DriverConfig) (service.Driver, error) { return d, nil }))
+	if err := srv.AddHTTP("api", service.HTTP{BaseURL: upstream.URL, Auth: service.Custom{Driver: "custom"}, Verify: &service.Verification{Path: "check"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := srv.VerifyAuth(t.Context(), "http/api"); err != nil {
+		t.Fatal(err)
+	}
+
+	for value, want := range map[string]string{"Bearer active": "verified", "Bearer rotated": "stale", "": "stale"} {
+		d.value = value
+
+		status, err := srv.AuthStatus(t.Context(), "http/api")
+		if err != nil || status.Verification.State != want || calls.Load() != 1 {
+			t.Fatal("unexpected evidence or upstream traffic", status, err)
+		}
+	}
+
+	if _, err := srv.LogoutAuth(t.Context(), "http/api"); err == nil || strings.Contains(err.Error(), "synthetic") || string(store.data) != "retained" {
+		t.Fatal("logout failure leaked or fell back to deletion")
 	}
 }

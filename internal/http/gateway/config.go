@@ -1,16 +1,18 @@
 package gateway
 
 import (
-	upstream "alloy/internal/http"
+	"context"
 	"net/http"
 	"time"
+
+	upstream "alloy/internal/http"
 )
 
 type Config struct {
 	BaseURL         string
 	Auth            func(*http.Request) error
 	Request         upstream.RequestPolicy
-	ObserveResponse func(*http.Response)
+	ObserveResponse func(ctx context.Context, method string, status int)
 	Timeout         time.Duration
 	MaxRequestBytes int64
 }

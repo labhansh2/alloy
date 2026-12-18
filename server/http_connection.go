@@ -183,21 +183,17 @@ func (s *Server) VerifyAuth(ctx context.Context, resource string) (service.Verif
 	return result, err
 }
 
-func (c *httpConnection) observe(response *http.Response) {
-	if response.StatusCode != http.StatusUnauthorized && response.StatusCode != http.StatusForbidden {
+func (c *httpConnection) observe(ctx context.Context, method string, status int) {
+	if status != http.StatusUnauthorized && status != http.StatusForbidden {
 		return
 	}
 
-	if response.Request == nil {
-		return
-	}
-
-	digest, ok := response.Request.Context().Value(verificationKey{}).([32]byte)
+	digest, ok := ctx.Value(verificationKey{}).([32]byte)
 	if !ok {
 		return
 	}
 
-	c.remember(service.VerificationResult{State: verificationState(response.StatusCode, nil), CheckedAt: time.Now().UTC(), Method: response.Request.Method, StatusCode: response.StatusCode}, digest)
+	c.remember(service.VerificationResult{State: verificationState(status, nil), CheckedAt: time.Now().UTC(), Method: method, StatusCode: status}, digest)
 }
 
 // Validate every affected resource before a candidate key replaces shared

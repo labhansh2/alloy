@@ -314,3 +314,66 @@ func TestForwardingAndProbeRejectDestinationChanges(t *testing.T) {
 		t.Fatal("mutated request reached upstream")
 	}
 }
+
+type transportCheck func(*http.Request) (*http.Response, error)
+
+func (check transportCheck) RoundTrip(r *http.Request) (*http.Response, error) { return check(r) }
+
+func TestSigningReaderNeverEnablesTransportReplay(t *testing.T) {
+	for _, body := range []string{"", "binary\x00"} {
+		r, _ := http.NewRequestWithContext(t.Context(), "POST", "https://example.test/upload", strings.NewReader(body))
+		r.Header.Set("Idempotency-Key", "synthetic")
+
+		tr := authenticatedTransport{
+			auth: func(view *http.Request) error {
+				if view.GetBody == nil {
+					t.Fatal("missing signing reader")
+				}
+
+				view.GetBody = func() (io.ReadCloser, error) { t.Fatal("driver factory reused"); return nil, nil }
+
+				return nil
+			},
+			base: transportCheck(func(out *http.Request) (*http.Response, error) {
+				if out.GetBody != nil {
+					t.Fatal("transport can replay upload")
+				}
+
+				return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+			}),
+		}
+
+		resp, err := tr.RoundTrip(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp.Body.Close()
+	}
+}
+
+func TestCancellationDuringAuthentication(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	g, err := New(Config{BaseURL: "https://example.test", Auth: func(r *http.Request) error {
+		cancel()
+
+		if r.Context().Err() != context.Canceled {
+			t.Error("lost cancellation")
+		}
+
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+
+	w := httptest.NewRecorder()
+	g.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "POST", "/", nil))
+
+	if w.Code != 502 {
+		t.Fatal("cancelled authentication accepted")
+	}
+}

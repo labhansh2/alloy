@@ -63,7 +63,7 @@ func New(config Config) (*Gateway, error) {
 	g.failure = "upstream HTTP request failed"
 	if config.ObserveResponse != nil {
 		g.observe = func(response *http.Response) error {
-			config.ObserveResponse(response)
+			config.ObserveResponse(response.Request.Context(), response.Request.Method, response.StatusCode)
 			return nil
 		}
 	}
@@ -173,7 +173,12 @@ func (g *engine) serve(w http.ResponseWriter, r *http.Request, session Session) 
 	}
 
 	r = r.Clone(ctx)
-	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
+	}
+	r.Body, _ = r.GetBody()
+	r.Trailer = nil
+	r.TransferEncoding = nil
 	r.ContentLength = int64(len(body))
 
 	proxy := httputil.ReverseProxy{
@@ -183,7 +188,6 @@ func (g *engine) serve(w http.ResponseWriter, r *http.Request, session Session) 
 				p.Out.URL = &u
 				p.Out.Host = u.Host
 				p.Out.Header = session.RequestHeaders()
-				p.Out.Trailer = nil
 
 				return
 			}
@@ -243,8 +247,7 @@ func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, erro
 
 // Exact endpoints also forbid signed queries and changes to protocol metadata.
 func (t authenticatedTransport) authenticateExact(r *http.Request) error {
-	endpoint, host, method := *r.URL, r.Host, r.Method
-	length, encoding := r.ContentLength, slices.Clone(r.TransferEncoding)
+	endpoint, host := *r.URL, r.Host
 	protected := t.protocolHeaders(r.Header).Clone()
 
 	if err := upstream.PrepareRequest(r, t.policy, t.auth); err != nil {
@@ -255,8 +258,7 @@ func (t authenticatedTransport) authenticateExact(r *http.Request) error {
 		return upstream.ErrUnavailable
 	}
 
-	if r.Method != method || r.ContentLength != length || !slices.Equal(r.TransferEncoding, encoding) ||
-		len(r.Trailer) != 0 || !maps.EqualFunc(protected, t.protocolHeaders(r.Header), slices.Equal) {
+	if !maps.EqualFunc(protected, t.protocolHeaders(r.Header), slices.Equal) {
 		return upstream.ErrUnavailable
 	}
 

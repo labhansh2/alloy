@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -74,15 +75,46 @@ func PrepareRequest(r *http.Request, policy RequestPolicy, authenticate func(*ht
 		return ErrUnavailable
 	}
 
-	if err := authenticate(r); err != nil {
+	// Only the authentication view can reopen the upload. Leaving GetBody
+	// on the transport request could make a signed operation replayable.
+	// Exclude inbound fields such as RequestURI and parsed forms: they
+	// can still contain caller data removed by routing and policy.
+	view := (&http.Request{
+		Method: r.Method, URL: r.URL, Host: r.Host, Header: r.Header,
+		ContentLength: r.ContentLength, GetBody: r.GetBody,
+	}).WithContext(r.Context())
+
+	r.GetBody = nil
+	if view.GetBody == nil {
+		if r.Body != nil && r.Body != http.NoBody {
+			return ErrUnavailable
+		}
+
+		view.GetBody = func() (io.ReadCloser, error) { return http.NoBody, nil }
+	}
+
+	body, err := view.GetBody()
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer body.Close()
+
+	view.Body = body
+	if err := authenticate(view); err != nil {
 		return err
 	}
 
-	if !SameDestination(r, before) {
+	if !SameDestination(view, before) || view.Method != r.Method || view.ContentLength != r.ContentLength ||
+		len(view.TransferEncoding) != 0 || len(view.Trailer) != 0 || view.Header.Get("Trailer") != "" {
 		return ErrUnavailable
 	}
 
-	return nil
+	// Preserve request-scoped evidence and native negotiation state, but
+	// never forward the driver's reader or a replacement body factory.
+	*r = *r.WithContext(view.Context())
+	r.Header, r.URL, r.Host = view.Header, view.URL, view.Host
+
+	return r.Context().Err()
 }
 
 // Apply runs after caller authority stripping and before credential injection.

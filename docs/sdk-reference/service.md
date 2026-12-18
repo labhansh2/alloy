@@ -181,6 +181,15 @@ type Driver interface {
     Login(context.Context, LoginOptions) error
     Authenticate(*http.Request) error
 }
+type LogoutDriver interface {
+    Logout(context.Context) error
+}
+type BearerCredentialSource interface {
+    CurrentBearerCredential(context.Context) (string, error)
+}
+type ResponseObserver interface {
+    ObserveResponse(ctx context.Context, status int, challenges []string) error
+}
 type DriverConfig struct {
     Endpoint string
     Store    credentials.Store
@@ -188,4 +197,14 @@ type DriverConfig struct {
 type DriverFactory func(DriverConfig) (Driver, error)
 ```
 
-`Custom` (`AuthMethod: custom`) references a factory injected through `server.WithAuthDriver`. Construction must be side-effect-free. `Store` is configuration-bound and supplied when `WithName` or a store injection is configured; external-source drivers may receive nil. All driver methods must be concurrent-safe. Inspection must not renew/contact upstreams; explicit login owns setup; authentication may renew under coordinated storage but must never prompt or change the destination. HTTP/provider drivers may add query credentials or signatures after static policy runs; forwarding and verification share the same origin/path guard. MCP retains its exact-resource restrictions. Drivers are trusted application code, not isolated plugins. Executable extensions are not implemented.
+`Custom` (`AuthMethod: custom`) references a factory injected through `server.WithAuthDriver`. Construction must be side-effect-free. `Store` is configuration-bound and supplied when `WithName` or a store injection is configured; external-source drivers may receive nil. Drivers are trusted Go application code. Implementations must support concurrent calls, honor context cancellation and deadlines, and keep secrets, signed URLs and challenges out of errors and logs. Only explicit login may prompt. Inspection reads local state; authentication may renew under coordinated storage.
+
+**Request signing.** After upload limits, routing, caller-authority removal, MCP session mapping and static policy, `Authenticate` sees the prepared method, URL, host, headers and content length. Read `Body` directly or call `GetBody` for a fresh reader and close it. Both work for empty uploads and GET/HEAD verification probes. Caller request trailers are discarded. Never retain the request. Replacing or consuming the reader does not change the forwarded bytes. The transport receives no replay factory.
+
+Apply credential headers and, for HTTP/providers, optional query credentials or signatures. Sign the final values you set. Alloy checks the destination and method after authentication and preserves MCP's exact URL and protected metadata. Failure stops the send. No application rewrite follows signing. Go controls wire framing, header serialization and defaults, connection handling and protocol negotiation; use the URL authority when Host is empty. Compatibility with any particular signing scheme is untested.
+
+**Optional capabilities:**
+
+- `LogoutDriver` overrides local deletion for explicit managed logout. Failure returns a sanitized error without deleting the record as a fallback.
+- `BearerCredentialSource` supplies the complete current Authorization header value, including the Bearer prefix, during HTTP/provider evidence comparison. It must never renew or contact upstreams. Missing capability, read failure or changed credentials make cached results stale.
+- `ResponseObserver` applies only to MCP forwarding. Migrate the previous implicit `ObserveResponse(*http.Response) error` method to the signature above. The driver receives the exchange context, final status and a private copy of WWW-Authenticate values before filtering and session commitment. Treat challenges as sensitive. Failure produces a generic 502 without replay. Native MCP separately checks initialization results and preserves the response stream. HTTP/provider passive evidence uses status and request identity internally; probes record status only.
