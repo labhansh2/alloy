@@ -44,8 +44,32 @@ func (c Client) GoString() string {
 // A principal snapshots identity and immutable grants at request admission.
 type principal struct {
 	name      string
+	domain    string
 	expiresAt time.Time
 	grants    clientGrants
+}
+
+const (
+	localDomain  = "local"
+	scopedDomain = "scoped"
+)
+
+// The domain comes from authentication. Only local inboxes partition the
+// shared principal by label; native MCP clients can omit the label entirely.
+func ownerKey(domain, name string) string {
+	return domain + ":" + name
+}
+
+func (p principal) sessionOwner() string {
+	if p.domain == localDomain {
+		return localDomain
+	}
+
+	return p.inboxOwner()
+}
+
+func (p principal) inboxOwner() string {
+	return ownerKey(p.domain, p.name)
 }
 
 type clientGrants struct {
@@ -150,6 +174,7 @@ func (s *Server) AddClient(name string, config Client) error {
 
 	s.clients[digest] = principal{
 		name:      name,
+		domain:    scopedDomain,
 		expiresAt: config.ExpiresAt,
 		grants: clientGrants{
 			providers:       providerGrants,
@@ -205,7 +230,7 @@ func (s *Server) authenticateLocked(r *http.Request) (principal, bool) {
 			return principal{}, false
 		}
 
-		return principal{name: name, grants: clientGrants{all: true}}, true
+		return principal{name: name, domain: localDomain, grants: clientGrants{all: true}}, true
 	}
 
 	client, ok := s.clients[digest]

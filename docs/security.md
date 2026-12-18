@@ -45,7 +45,7 @@ The same client grants apply on both listeners. See [publishing an endpoint](../
 Prefer gateway-backed native connection settings over exporting upstream secrets. Upstream credentials and Alloy client credentials are different authorities; resolved connection settings currently retain the client's existing Alloy grants rather than minting narrower per-resource credentials.
 
 - **HTTP and provider grants** independently cover supported HTTP operations beneath a configured upstream base URL. They do not enforce model, operation, spending, or budget limits.
-- **MCP grants** cover the whole configured connection, including new upstream tools/features. There is no per-tool filtering. Gateway session IDs are client-bound; revocation checks on new exchanges do not cancel already admitted streams.
+- **MCP grants** cover the whole configured connection, including new upstream tools/features. There is no per-tool filtering. Gateway session IDs are bound to the scoped client or shared local domain. Anyone with the local credential and a local session ID can use or terminate that session even without a node header. A matching label cannot open a scoped session; revocation checks on new exchanges do not cancel already admitted streams.
 - **Profiles** compose dependencies; resolving one neither grants those dependencies nor executes a harness.
 - **Destinations** are operator-approved. Caller URLs, redirects, headers, and targets must not turn the gateway into an arbitrary credential-injecting proxy. Native response bodies are not secret-scrubbed.
 
@@ -53,7 +53,7 @@ Narrower controls require real protocol-aware enforcement or a restricted upstre
 
 ## Events and stored application data
 
-Event publishing/subscription permissions are separate. In scoped mode, the authenticated client binding supplies producer identity and owns subscriptions/leases; display names and correlation metadata confer no authority. Same-user CLI mode intentionally uses the broader local trust boundary described above.
+Event publishing/subscription permissions are separate. In scoped mode, the authenticated client binding supplies producer identity and owns subscriptions/leases; display names and correlation metadata confer no authority. Local labels partition local inboxes only. A local caller cannot take a scoped lease by choosing its name. Reusing a scoped registration name after restart transfers its existing inboxes subject to current grants.
 
 Event payloads and history persist in SQLite, including events with no subscribers, and there is no automatic pruning. Treat that database and its backups as sensitive data. Credential encryption does not encrypt event history, logs, backups, or process memory. Applications remain responsible for payload validation, handling untrusted content, and idempotent side effects under at-least-once delivery. See [delivery contracts](sdk-reference/node.md#durable-events) and [storage](server.md#event-coordination-and-storage).
 

@@ -68,6 +68,21 @@ Events: server.EventGrants{
 
 Grant the producer permission to publish requests and the result consumer permission to subscribe to completions. Assign an independent [event database](../docs/sdk-reference/server.md#event-storage-and-logging) to each server sharing an OS account.
 
+## Recover an unversioned event store
+
+Older stores recorded a bare owner. A local label and a registered client could share that name. Stop all writers and take a private SQLite backup (including committed WAL data). Inspect the database offline with `PRAGMA user_version;` and, for version 0, `SELECT owner, name, subject FROM subscriptions;`. Verify who owned each inbox from deployment records. If ownership is unknown or a single inbox mixed both sources, keep the backup and leave the store offline until you can authorize one recipient for its entire history.
+
+For example, suppose a scoped worker owned the jobs subscription and a local app called worker owned the alerts subscription. Run this once in trusted Go setup code, supplying the original database path and **all** rows:
+
+```go
+return server.MigrateEventStore(ctx, path, map[server.LegacySubscription]string{
+    {Owner: "worker", Name: "jobs", Subject: "research.requested.v1"}: "scoped",
+    {Owner: "worker", Name: "alerts", Subject: "alerts.v1"}: "local",
+})
+```
+
+The [upgrade](../docs/sdk-reference/server.md#legacy-event-recovery) keeps producers and delivery history intact. Running work returns to pending with its old lease invalidated. If the transaction failed and the version remains 0, correct the mapping or storage issue and retry. At version 1, restart with the same path and the intended grants. Older binaries cannot use the upgraded store.
+
 ## Run and stop
 
 `Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After local readiness, pass `"http://" + srv.Addr()` to your clients. An optional [MCP tunnel](../tunnel/README.md) has separate readiness. Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.

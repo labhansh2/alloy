@@ -13,6 +13,7 @@
 !node/**/*.go
 !provider/**/*.go
 !server/**/*.go
+!service/**/*.go
 !tunnel/**/*.go
 !examples/alpha/internal/**/*.go
 !examples/alpha/nodes/*/main.go

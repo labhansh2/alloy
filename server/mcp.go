@@ -100,5 +100,5 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gateway.ServeHTTP(w, r, client.name)
+	gateway.ServeHTTP(w, r, client.sessionOwner())
 }

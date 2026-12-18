@@ -53,7 +53,10 @@ type EventGrants struct {
 
 `AddClient` requires a unique name and a unique token. Empty lists grant nothing. List exact subjects independently under `Publish` and `Subscribe`. Resource names use 1–128 ASCII letters, digits, dots, underscores or hyphens; standalone `.` and `..` are invalid resource names.
 
-Each request uses its own bearer token. A scoped token selects the registered client name even if the caller supplies a different `X-Alloy-Node`. A local token selects the validated header value or defaults to `local`. These names also identify event inboxes and MCP sessions, so avoid overlapping names across the two modes.
+Each request uses its own bearer token. A scoped token selects the registered client name even if the caller supplies a different `X-Alloy-Node`. A local token selects the validated header value or defaults to `local`. These display names appear in the handshake and event producer field. Equal names across domains never share inboxes, leases or MCP sessions.
+
+- Scoped ownership follows the registered name. Instances using that binding share work. Rotating the token at restart retains inboxes; reassigning a name gives the new client access to earlier deliveries for subjects it may subscribe to.
+- Local inboxes use the validated label, so every local credential holder can select any local inbox. MCP sessions belong to the shared local domain regardless of label. A holder still needs the gateway session ID and an authorized request. Sessions end on server restart.
 
 HTTP and provider grants are independent even for identical names. A harness profile requires grants for the profile, its provider and every referenced MCP connection. Subscribe permission covers subscription creation, claim and finish. A waiting claim caps its poll at client expiry and reauthenticates after each wait before checking for a delivery.
 
@@ -114,6 +117,20 @@ func (s *Server) SetEventLogger(logger *slog.Logger, subjects ...string) error
 ```
 
 `SetEventStorePath` selects a local SQLite file before `Run`; the path must be nonempty. The default is `alloy/events/events.sqlite` under the OS user config directory. The default opens on first event use; an explicitly selected path opens during startup. Use separate paths for independent servers and one owning server per database.
+
+### Legacy event recovery
+
+```go
+type LegacySubscription struct {
+    Owner, Name, Subject string
+}
+
+func MigrateEventStore(ctx context.Context, path string, domains map[LegacySubscription]string) error
+```
+
+Unversioned stores with subscriptions block opening until the operator [attributes every inbox](../../server/README.md#recover-an-unversioned-event-store). Explicit paths surface the error at startup; lazy opens return HTTP 503 on event operations. Supply the exact original triples mapped to `"local"` or `"scoped"`. The function requires an existing, exclusively available unversioned database and a nonempty, complete mapping. Invalid, missing or extra entries, unknown versions and repeat migration fail. The version, subscription and delivery keys, and restart recovery of running leases commit together. A close error can follow a successful commit; check `PRAGMA user_version` before retrying. New stores and unversioned stores without subscriptions initialize automatically at version 1.
+
+### Event logging
 
 `SetEventLogger` requires a nonnil logger and at least one exact subject, before `Run` and outside login. It logs accepted IDs/subjects, never payloads, best-effort after commit. The caller owns the destination; this is not an acknowledgment journal. See [event coordination](../server.md#event-coordination-and-storage) and [node delivery semantics](node.md#durable-events).
 

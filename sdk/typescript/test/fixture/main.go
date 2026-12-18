@@ -205,7 +205,7 @@ func run() error {
 			}
 		case "/state":
 			var state string
-			if err := db.QueryRowContext(r.Context(), "SELECT state FROM deliveries d JOIN events e ON e.sequence=d.event_sequence WHERE e.id=? AND d.owner='worker'", r.URL.Query().Get("id")).Scan(&state); err != nil {
+			if err := db.QueryRowContext(r.Context(), "SELECT state FROM deliveries d JOIN events e ON e.sequence=d.event_sequence WHERE e.id=? AND d.owner_key='scoped:worker'", r.URL.Query().Get("id")).Scan(&state); err != nil {
 				if !errors.Is(err, sql.ErrNoRows) {
 					http.Error(w, "fixture state read failed", 500)
 					return
