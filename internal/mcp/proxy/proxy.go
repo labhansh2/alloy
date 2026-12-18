@@ -3,22 +3,14 @@
 package proxy
 
 import (
-	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"io"
-	"log"
-	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
-	"strings"
 	"sync"
 	"time"
 
-	upstream "alloy/internal/http"
+	httpgateway "alloy/internal/http/gateway"
 	mcpheaders "alloy/internal/mcp"
 )
 
@@ -31,42 +23,21 @@ type session struct {
 }
 
 type Gateway struct {
-	mu        sync.Mutex
-	sessions  map[string]session
-	pending   int
-	config    Config
-	url       *url.URL
-	transport *http.Transport
-	slots     chan struct{}
+	mu          sync.Mutex
+	sessions    map[string]session
+	pending     int
+	engine      *httpgateway.Exact
+	maxSessions int
+	sessionTTL  time.Duration
 }
 
 func New(config Config) (*Gateway, error) {
-	u, err := url.Parse(config.URL)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
-		return nil, errors.New("invalid MCP endpoint URL")
-	}
-
-	ip := net.ParseIP(u.Hostname())
-	if u.Scheme != "https" && !(u.Scheme == "http" && ip != nil && ip.IsLoopback()) {
-		return nil, errors.New("MCP requires HTTPS or explicit loopback HTTP")
-	}
-
-	if strings.ContainsAny(u.Path, "%\\") || config.Auth == nil || config.Timeout < 0 || config.MaxRequestBytes < 0 || config.MaxConcurrentRequests < 0 || config.MaxSessions < 0 || config.SessionTTL < 0 {
-		return nil, errors.New("invalid MCP authentication, path, or limits")
-	}
-
-	for _, part := range strings.Split(u.Path, "/") {
-		if part == "." || part == ".." {
-			return nil, errors.New("invalid MCP endpoint path")
-		}
+	if config.MaxSessions < 0 || config.SessionTTL < 0 {
+		return nil, errors.New("invalid MCP session limits")
 	}
 
 	if config.Timeout == 0 {
 		config.Timeout = 5 * time.Minute
-	}
-
-	if config.MaxRequestBytes == 0 {
-		config.MaxRequestBytes = 1 << 20
 	}
 
 	if config.MaxConcurrentRequests == 0 {
@@ -81,17 +52,30 @@ func New(config Config) (*Gateway, error) {
 		config.SessionTTL = 30 * time.Minute
 	}
 
+	engine, err := httpgateway.NewExact(httpgateway.ExactConfig{
+		Protocol:              "MCP",
+		URL:                   config.URL,
+		Auth:                  config.Auth,
+		ProtectedHeader:       mcpheaders.ProtocolHeader,
+		ObserveResponse:       config.ObserveResponse,
+		Timeout:               config.Timeout,
+		MaxRequestBytes:       config.MaxRequestBytes,
+		MaxConcurrentRequests: config.MaxConcurrentRequests,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &Gateway{
-		config:    config,
-		url:       u,
-		sessions:  make(map[string]session),
-		slots:     make(chan struct{}, config.MaxConcurrentRequests),
-		transport: upstream.Transport(config.Timeout),
+		engine:      engine,
+		sessions:    make(map[string]session),
+		maxSessions: config.MaxSessions,
+		sessionTTL:  config.SessionTTL,
 	}, nil
 }
 
 func (g *Gateway) Close() {
-	g.transport.CloseIdleConnections()
+	g.engine.Close()
 	g.mu.Lock()
 	clear(g.sessions)
 	g.mu.Unlock()
@@ -99,143 +83,114 @@ func (g *Gateway) Close() {
 
 // ServeHTTP binds session routing to the authenticated client, never its node name.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string) {
-	if (r.Method != http.MethodPost && r.Method != http.MethodGet && r.Method != http.MethodDelete) || r.Header.Get("Upgrade") != "" || r.URL.RawQuery != "" || r.URL.ForceQuery {
+	if r.Method != http.MethodPost && r.Method != http.MethodGet && r.Method != http.MethodDelete {
 		http.Error(w, "unsupported MCP transport request", http.StatusBadRequest)
 		return
 	}
 
-	select {
-	case g.slots <- struct{}{}:
-		defer func() { <-g.slots }()
-	default:
-		http.Error(w, "MCP connection busy", http.StatusServiceUnavailable)
-		return
+	g.engine.Serve(w, r, &exchangeSession{gateway: g, owner: owner, method: r.Method, header: r.Header})
+}
+
+type exchangeSession struct {
+	gateway                       *Gateway
+	owner, method, id, upstreamID string
+	header                        http.Header
+}
+
+func (x *exchangeSession) Admit() (int, string) {
+	ids := x.header.Values(sessionHeader)
+	if len(ids) > 1 || len(ids) == 1 && !validSessionID(ids[0]) {
+		return http.StatusBadRequest, "invalid MCP session"
 	}
 
-	ids := r.Header.Values(sessionHeader)
-	if len(ids) > 1 || (len(ids) == 1 && !validSessionID(ids[0])) {
-		http.Error(w, "invalid MCP session", http.StatusBadRequest)
-		return
-	}
+	x.id = x.header.Get(sessionHeader)
 
-	id := r.Header.Get(sessionHeader)
-
-	upstreamID, status := g.admit(id, owner)
+	upstreamID, status := x.gateway.admit(x.id, x.owner)
 	if status != 0 {
-		http.Error(w, "MCP session unavailable", status)
-		return
+		return status, "MCP session unavailable"
 	}
 
-	if id == "" {
-		defer func() { g.mu.Lock(); g.pending--; g.mu.Unlock() }()
+	x.upstreamID = upstreamID
+
+	return 0, ""
+}
+
+func (x *exchangeSession) Release() {
+	if x.id == "" {
+		g := x.gateway
+		g.mu.Lock()
+		g.pending--
+		g.mu.Unlock()
+	}
+}
+
+func (x *exchangeSession) RequestHeaders() http.Header {
+	out := make(http.Header)
+
+	for key, values := range x.header {
+		if key = http.CanonicalHeaderKey(key); key != sessionHeader && mcpheaders.ProtocolHeader(key) {
+			out[key] = append(out[key], values...)
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), g.config.Timeout)
-	defer cancel()
-
-	deadline := time.Now().Add(g.config.Timeout)
-	_ = http.NewResponseController(w).SetReadDeadline(deadline)
-	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, g.config.MaxRequestBytes))
-	if err != nil {
-		http.Error(w, "MCP request body is invalid or too large", http.StatusRequestEntityTooLarge)
-		return
+	if x.upstreamID != "" {
+		out.Set(sessionHeader, x.upstreamID)
 	}
 
-	r = r.Clone(ctx)
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(p *httputil.ProxyRequest) {
-			// Exact endpoint; no caller-controlled path, query, ambient identity,
-			// cookies, or credentials reach upstream. Explicit transport headers
-			// preserve MCP negotiation, SSE resumption, and native body formats.
-			u := *g.url
-			p.Out.URL = &u
-			p.Out.Host = u.Host
+	return out
+}
 
-			p.Out.Header = make(http.Header)
+func (x *exchangeSession) FilterResponse(response *http.Response) error {
+	g, id, upstreamID := x.gateway, x.id, x.upstreamID
 
-			p.Out.Trailer = nil
-			for key, values := range p.In.Header {
-				if key = http.CanonicalHeaderKey(key); key != sessionHeader && mcpheaders.ProtocolHeader(key) {
-					p.Out.Header[key] = append(p.Out.Header[key], values...)
-				}
-			}
-
-			if upstreamID != "" {
-				p.Out.Header.Set(sessionHeader, upstreamID)
-			}
-		},
-		Transport:     upstream.ResponseTransport{Base: authTransport{g.transport, g.config.Auth}},
-		FlushInterval: -1,
-		ErrorLog:      log.New(io.Discard, "", 0),
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			http.Error(w, "MCP upstream request failed", http.StatusBadGateway)
-		},
-		ModifyResponse: func(response *http.Response) error {
-			if g.config.ObserveResponse != nil {
-				if err := g.config.ObserveResponse(response); err != nil {
-					return err
-				}
-			}
-
-			if err := upstream.ValidateResponseStatus(response.StatusCode); err != nil {
-				return err
-			}
-
-			if response.StatusCode == http.StatusUnauthorized {
-				return errors.New("upstream MCP authentication required")
-			}
-
-			upstreamIDs := response.Header.Values(sessionHeader)
-			response.Header.Del(sessionHeader)
-
-			if len(upstreamIDs) > 1 || len(upstreamIDs) == 1 && !validSessionID(upstreamIDs[0]) {
-				return errors.New("invalid upstream session")
-			}
-
-			if id != "" {
-				if len(upstreamIDs) == 1 && upstreamIDs[0] != upstreamID {
-					return errors.New("upstream changed MCP session")
-				}
-
-				if response.StatusCode == 404 || r.Method == http.MethodDelete && response.StatusCode >= 200 && response.StatusCode < 300 {
-					g.remove(id)
-				}
-
-				if len(upstreamIDs) == 1 {
-					response.Header.Set(sessionHeader, id)
-				}
-			} else if len(upstreamIDs) == 1 && response.StatusCode >= 200 && response.StatusCode < 300 {
-				var random [32]byte
-				if _, err := rand.Read(random[:]); err != nil {
-					return err
-				}
-
-				localID := hex.EncodeToString(random[:])
-
-				g.mu.Lock()
-				g.sessions[localID] = session{owner, upstreamIDs[0], time.Now().Add(g.config.SessionTTL)}
-				g.mu.Unlock()
-				response.Header.Set(sessionHeader, localID)
-			}
-
-			// Avoid upstream auth challenges, cookies, redirects, or accidental
-			// account-identifying response headers at this credential boundary.
-			for key := range response.Header {
-				switch http.CanonicalHeaderKey(key) {
-				case "Content-Type", "Content-Length", "Content-Encoding", "Cache-Control", "Mcp-Session-Id", "Mcp-Protocol-Version", "Retry-After", "Allow":
-				default:
-					response.Header.Del(key)
-				}
-			}
-
-			return nil
-		},
+	if response.StatusCode == http.StatusUnauthorized {
+		return errors.New("upstream MCP authentication required")
 	}
-	proxy.ServeHTTP(w, r)
+
+	upstreamIDs := response.Header.Values(sessionHeader)
+	response.Header.Del(sessionHeader)
+
+	if len(upstreamIDs) > 1 || len(upstreamIDs) == 1 && !validSessionID(upstreamIDs[0]) {
+		return errors.New("invalid upstream session")
+	}
+
+	if id != "" {
+		if len(upstreamIDs) == 1 && upstreamIDs[0] != upstreamID {
+			return errors.New("upstream changed MCP session")
+		}
+
+		if response.StatusCode == 404 || x.method == http.MethodDelete && response.StatusCode >= 200 && response.StatusCode < 300 {
+			g.remove(id)
+		}
+
+		if len(upstreamIDs) == 1 {
+			response.Header.Set(sessionHeader, id)
+		}
+	} else if len(upstreamIDs) == 1 && response.StatusCode >= 200 && response.StatusCode < 300 {
+		var random [32]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return err
+		}
+
+		localID := hex.EncodeToString(random[:])
+
+		g.mu.Lock()
+		g.sessions[localID] = session{x.owner, upstreamIDs[0], time.Now().Add(g.sessionTTL)}
+		g.mu.Unlock()
+		response.Header.Set(sessionHeader, localID)
+	}
+
+	// Avoid upstream auth challenges, cookies, redirects, or accidental
+	// account-identifying response headers at this credential boundary.
+	for key := range response.Header {
+		switch http.CanonicalHeaderKey(key) {
+		case "Content-Type", "Content-Length", "Content-Encoding", "Cache-Control", "Mcp-Session-Id", "Mcp-Protocol-Version", "Retry-After", "Allow":
+		default:
+			response.Header.Del(key)
+		}
+	}
+
+	return nil
 }
 
 func (g *Gateway) admit(id, owner string) (string, int) {
@@ -258,7 +213,7 @@ func (g *Gateway) admit(id, owner string) (string, int) {
 		return s.upstream, 0
 	}
 
-	if len(g.sessions)+g.pending >= g.config.MaxSessions {
+	if len(g.sessions)+g.pending >= g.maxSessions {
 		return "", http.StatusServiceUnavailable
 	}
 

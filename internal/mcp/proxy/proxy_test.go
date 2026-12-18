@@ -215,7 +215,9 @@ func TestTransportLimitsAndSanitizedFailures(t *testing.T) {
 		t.Fatal("invalid requests reached upstream")
 	}
 
-	g.config.Auth = func(*http.Request) error { return errors.New("secret") }
+	g = gateway(t, func(http.ResponseWriter, *http.Request) { t.Error("failed authentication reached upstream") }, func(c *Config) {
+		c.Auth = func(*http.Request) error { return errors.New("secret") }
+	})
 	if w := exchange(g, "alice", "POST", "", ""); w.Code != 502 || strings.Contains(w.Body.String(), "secret") {
 		t.Fatal("auth error leaked")
 	}
@@ -350,5 +352,98 @@ func TestNativeNonRedirectStatusAndTimeout(t *testing.T) {
 	}, func(c *Config) { c.Timeout = 20 * time.Millisecond })
 	if w := exchange(g, "alice", "POST", "", ""); w.Code != 502 {
 		t.Fatal("request deadline not enforced")
+	}
+}
+
+func TestPendingInitializationReservesSessionBeforeUpload(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	var attempts atomic.Int32
+
+	g := gateway(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(sessionHeader, "native")
+	}, func(c *Config) {
+		c.MaxSessions = 1
+		c.MaxConcurrentRequests = 2
+		c.MaxRequestBytes = 1
+		c.Auth = func(*http.Request) error {
+			if attempts.Add(1) == 1 {
+				close(started)
+				<-release
+
+				return errors.New("synthetic secret")
+			}
+
+			return nil
+		}
+	})
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+
+	go func() { done <- exchange(g, "alice", "POST", "", "a") }()
+
+	<-started
+	// An oversized upload would yield 413 if admission happened after buffering.
+	blocked := exchange(g, "bob", "POST", "", "ab")
+
+	close(release)
+
+	failed := <-done
+	if blocked.Code != 503 || failed.Code != 502 || attempts.Load() != 1 {
+		t.Fatalf("blocked=%d failed=%d attempts=%d", blocked.Code, failed.Code, attempts.Load())
+	}
+
+	if w := exchange(g, "bob", "POST", "", "ab"); w.Code != 413 || attempts.Load() != 1 {
+		t.Fatal("failed authentication retained the session reservation or oversized upload was authenticated")
+	}
+
+	if w := exchange(g, "bob", "POST", "", "b"); w.Code != 200 || w.Header().Get(sessionHeader) == "" {
+		t.Fatal("failed upload retained the session reservation")
+	}
+}
+
+func TestRejectedResponsesReleaseCapacityWithoutMapping(t *testing.T) {
+	var calls atomic.Int32
+
+	g := gateway(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(sessionHeader, "native")
+		w.Header().Set("WWW-Authenticate", "synthetic challenge")
+
+		switch calls.Add(1) {
+		case 1:
+			w.WriteHeader(http.StatusUnauthorized)
+		case 2:
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		case 3:
+			w.Header().Add(sessionHeader, "second")
+		case 4:
+			w.Header().Set("X-Reject", "yes")
+		}
+	}, func(c *Config) {
+		c.MaxSessions = 1
+		c.MaxConcurrentRequests = 1
+		c.ObserveResponse = func(r *http.Response) error {
+			if r.Header.Get("WWW-Authenticate") != "synthetic challenge" {
+				t.Error("challenge unavailable to observer")
+			}
+
+			if r.Header.Get("X-Reject") != "" {
+				return errors.New("synthetic observer failure")
+			}
+
+			return nil
+		}
+	})
+	for i := range 4 {
+		w := exchange(g, "alice", "POST", "", "")
+		if w.Code != 502 || w.Header().Get(sessionHeader) != "" || w.Header().Get("WWW-Authenticate") != "" || strings.Contains(w.Body.String(), "synthetic") {
+			t.Fatalf("response %d leaked metadata or retained capacity: %d", i, w.Code)
+		}
+	}
+
+	w := exchange(g, "alice", "POST", "", "")
+	if w.Code != 200 || w.Header().Get(sessionHeader) == "" || calls.Load() != 5 {
+		t.Fatal("rejected response retained capacity or triggered replay")
 	}
 }
