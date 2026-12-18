@@ -29,11 +29,11 @@ The intended experience is:
 
 1. **Install Alloy**, guided by an installation skill that an existing agent can follow. Installation provides an SDK, a CLI, and an Alloy MCP server; packaging details remain open.
 2. **Describe the system you need to your agent**, or write the code yourself. Server-authoring skills help agents use Alloy effectively without making agent-generated code mandatory.
-3. **Declare a server through the CLI or edit its JSON.** One versioned `server.json` defines connections, auth profiles, basic harness composition, and explicit local same-user access. Go embedding remains available; a language-specific server-declaration SDK is not required. Future custom behavior needs explicit implementation bindings, not competing Go/TypeScript/JSON definitions. Declarations reference credentials rather than contain secrets.
-4. **Bring up the local server.** Local CLI lifecycle and JSON composition run with unavailable services marked when login is missing; setup is explicit through the CLI, not surprise browser prompts during use. The installed default server has local supervision. Automatic node activation and remote execution remain proposals.
+3. **Compose a server.** Define connections, authentication, profiles and access through the Go SDK. Declare how the server obtains credentials without putting secret values in source. Use Go to supply any trusted custom code the server needs.
+4. **Bring up the local server.** Start it from your application and set up credentials explicitly. Trusted local nodes can discover it by name; isolated workers can receive scoped access. Automatic node activation and remote execution remain proposals.
 5. **Add and evolve nodes** as new needs emerge. Reuse the system's approved capabilities rather than recreate integration and deployment plumbing each time.
 
-The Go SDK supports embedding the local server and connected programs today; the CLI manages JSON-defined local daemons, node projects, inspection, and explicit [shared service setup](../cmd/alloy/README.md#resource-login-status-and-logout). An experimental TypeScript node SDK consumes the same server. An administrative Alloy MCP interface and node-visible general discovery remain proposals. Skills guide usage; they do not grant authority.
+Go embedding is the current development focus. The experimental CLI manages JSON-defined local daemons, and the experimental TypeScript node SDK consumes supported Go server features. Both may lag the public Go SDK. An administrative Alloy MCP interface and node-visible general discovery remain proposals. Skills guide usage; they do not grant authority.
 
 An **Alloy MCP server** is different from an **upstream MCP connection** configured as a capability. One lets an agent interact with Alloy; the other gives authorized participants access to tools provided elsewhere. Whether they share a process or listener is not part of this vision.
 

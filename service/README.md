@@ -114,4 +114,4 @@ Use it as inline `Auth` or a named declaration for a service supporting register
 
 For proprietary exchanges/signing, declare `service.Custom{Driver: "company"}` and inject `server.WithAuthDriver("company", factory)`. The [driver contract](../docs/sdk-reference/authentication.md#trusted-driver-dependency) provides independent request readers for signing and optional capabilities for logout, evidence comparison and MCP challenge observation. Drivers are trusted Go application code, not sandboxed plugins.
 
-Keep runtime stores and factories in Go code. The [JSON compiler](../docs/server.md#json-first-server-definition) accepts built-in declarations and references only.
+Keep runtime stores and factories in Go code. The [JSON compiler](../docs/server.md#experimental-cli-server-definition) accepts built-in declarations and references only.

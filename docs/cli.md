@@ -1,6 +1,6 @@
 # Alloy CLI
 
-The CLI manages a personal Alloy server on macOS or Linux. It gives you one place to see what is configured, which services need login and which local programs are running. A Go or TypeScript program can use the same server without running the CLI for each request.
+The experimental CLI manages a personal Alloy server on macOS or Linux. The CLI and `server.json` may lag the [Go embedding API](../server/README.md), which can build and run a server without either. It gives you one place to see what is configured, which services need login and which local programs are running. A Go or TypeScript program can use the same server without running the CLI for each request.
 
 ## From installation to the first connection
 
@@ -28,7 +28,7 @@ For an existing installation, several servers or a deliberately empty configurat
 
 ## What changes when you edit a server
 
-The CLI writes a versioned `server.json`. The server keeps its private identity, credentials and event database separately, so sharing the definition lets another user review or reproduce the configuration without receiving your accounts.
+The CLI writes a versioned `server.json`. The daemon keeps private identity, credentials and event data separately, so sharing the definition lets another user review or reproduce the configuration without receiving your accounts. The CLI administers its own daemons; it does not control embedded Go servers, even when their resources are discoverable by name.
 
 Incremental commands apply a change by restarting a running daemon. A direct file edit remains pending until you apply it. This explains how a server can be running while the overview reports an invalid definition: the process is still serving a previously accepted revision. After a restart, reconnect clients with fresh runtime settings. See [validation and recovery](server.md#validation-and-application).
 

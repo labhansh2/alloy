@@ -1,6 +1,6 @@
 # SDK reference
 
-The [SDK guide](../sdk.md) explains how the parts fit together. For setup and examples, see [Go servers](../../server/README.md), [Go nodes](../../node/README.md), [TypeScript nodes](../../sdk/typescript/README.md) and [CLI definitions](../../cmd/alloy/README.md#advanced-definition-editing).
+The [SDK guide](../sdk.md) explains how the parts fit together. For setup and examples, see [Go servers](../../server/README.md), [Go nodes](../../node/README.md), [experimental TypeScript nodes](../../sdk/typescript/README.md) and [experimental CLI definitions](../../cmd/alloy/README.md#advanced-definition-editing).
 
 ## Go server
 
