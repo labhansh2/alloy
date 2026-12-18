@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"sync"
 	"time"
@@ -546,15 +544,33 @@ func (a *app) remoteSetup(ctx context.Context, cfg config, id string, options se
 	}
 }
 
-func controlValue(ctx context.Context, root, name, method, path string, input, output any) error {
-	binding, err := localstate.Read(root, name)
-	if err != nil {
-		return err
+func readControl(root, name string) (localstate.Binding, error) {
+	if err := localstate.CheckDirectory(root); err != nil {
+		return localstate.Binding{}, err
 	}
 
-	u, err := url.Parse(binding.ControlURL)
-	if err != nil || u.Scheme != "http" || net.ParseIP(u.Hostname()) == nil || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || len(binding.ControlToken) < 32 {
-		return errors.New("invalid protected local management binding")
+	dir, err := localstate.Directory(root, name)
+	if err != nil {
+		return localstate.Binding{}, err
+	}
+
+	b, err := localstate.ReadPrivateBinding(filepath.Join(dir, "control.json"))
+	if err != nil {
+		return localstate.Binding{}, err
+	}
+
+	resource, err := localstate.Read(root, name)
+	if err != nil || b.Generation != resource.Generation || b.Token == resource.Token || b.URL == resource.URL {
+		return localstate.Binding{}, errors.New("invalid protected local management binding")
+	}
+
+	return b, nil
+}
+
+func controlValue(ctx context.Context, root, name, method, path string, input, output any) error {
+	binding, err := readControl(root, name)
+	if err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, managementTimeout(method, path))
@@ -571,12 +587,12 @@ func controlValue(ctx context.Context, root, name, method, path string, input, o
 		body = bytes.NewReader(encoded)
 	}
 
-	r, err := http.NewRequestWithContext(ctx, method, binding.ControlURL+path, body)
+	r, err := http.NewRequestWithContext(ctx, method, binding.URL+path, body)
 	if err != nil {
 		return errors.New("cannot construct management request")
 	}
 
-	r.Header.Set("Authorization", "Bearer "+binding.ControlToken)
+	r.Header.Set("Authorization", "Bearer "+binding.Token)
 	r.Header.Set("Content-Type", "application/json")
 
 	transport := &http.Transport{Proxy: nil}
