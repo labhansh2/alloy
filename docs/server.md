@@ -228,7 +228,9 @@ The provider gateway buffers bounded uploads, targets the fixed registered base 
 
 The HTTP and provider gateways reject redirects, CONNECT, upgrades/WebSockets (including upstream 101), and traversal-style paths. They suppress upstream informational responses; Alloy still handles `Expect: 100-continue` for uploads. Cookies, authentication challenges, and hop-by-hop fields are stripped from final headers and from both declared and late trailers. Supported trailers pass through. Gateway/auth transport failures use sanitized errors, while native response bodies are not secret-scrubbed. There is no automatic retry or claim of universal native SDK compatibility.
 
-Provider defaults are 1 MiB buffered requests and one minute for the complete exchange, including streams. Native clients have separate deadlines: increasing the gateway timeout does not increase the Go connection client's one-minute timeout. This extra hop adds authorization/buffering/forwarding work; no latency benchmark or fastest-path optimization is established. See [configuration defaults](sdk-reference/providers.md#config).
+Each HTTP service, provider and MCP registration has its own pool of exchange slots across all clients, even when registrations share authentication or an endpoint. Set `limits.max_concurrent_requests` to 1–1024. Omission or zero selects 32 for HTTP and providers, 64 for MCP. After authorization, a full pool returns 503 without waiting, buffering or calling upstream. A slot covers upload, authentication and streaming through completion or failure. Size each pool for expected long-lived streams and memory: concurrent uploads can retain the slot count times the upload limit plus allocation and transport overhead. Explicit verification runs separately.
+
+HTTP and provider defaults are 1 MiB buffered requests and one minute for the complete exchange, including streams. Native clients have separate deadlines: increasing the gateway timeout does not increase the Go connection client's one-minute timeout. See [configuration defaults](sdk-reference/providers.md#config).
 
 ### Native MCP connection gateway
 

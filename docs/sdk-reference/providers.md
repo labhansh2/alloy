@@ -31,6 +31,7 @@ func FromPreset(name string, options ...Option) Config
 - `RequiredRequest`: preset sanitization merged with the embedded HTTP `Request`; configured policy cannot disable it.
 - `Request` and `Verify`: common bounded request policy and optional safe upstream check.
 - `Timeout`: whole request including streamed output; zero selects one minute.
+- `MaxConcurrentRequests`: includes streams per provider; zero selects 32, maximum 1024. Excess requests receive 503.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB. Negative limits are rejected.
 
 Use `custom.Provider(service.HTTP{...})` for custom registration. Known adapters supply API-key application/setup defaults without rejecting an explicitly configured standard OAuth flow. Configuration does not assert that a vendor accepts that flow. Unsupported protocol/header combinations fail registration.
@@ -47,6 +48,7 @@ err := srv.AddProvider("internal-inference", custom.Provider(service.HTTP{
     Auth: service.APIKey{Header: "Authorization", SetupURL: "https://inference.example.com/keys"},
     Timeout: 30 * time.Second,
     MaxRequestBytes: 1 << 20,
+    MaxConcurrentRequests: 16,
 }))
 ```
 
@@ -61,7 +63,11 @@ The version 1 JSON equivalent is a provider resource with an endpoint and explic
     "apply": { "type": "header", "name": "Authorization" },
     "setup": { "url": "https://inference.example.com/keys" }
   },
-  "limits": { "timeout_seconds": 30, "max_request_bytes": 1048576 }
+  "limits": {
+    "timeout_seconds": 30,
+    "max_request_bytes": 1048576,
+    "max_concurrent_requests": 16
+  }
 }
 ```
 

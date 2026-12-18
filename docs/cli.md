@@ -112,7 +112,7 @@ alloy http add github --endpoint https://api.github.com --auth api_key --header 
 alloy mcps add notion --endpoint https://mcp.notion.com/mcp
 alloy harness-profiles add research --harness codex --provider work --mcp notion
 alloy providers update work --auth api_key --env OPENAI_WORK_API_KEY
-alloy http update github --timeout 30s --max-request-bytes 1048576
+alloy http update github --timeout 30s --max-request-bytes 1048576 --max-concurrent-requests 16
 alloy harness-profiles update research --clear-mcp
 alloy mcps remove notion
 ```
@@ -124,6 +124,8 @@ Groups `resources`, `providers`, `http`, `mcps`, `auth-profiles`, and `harness-p
 Use `alloy providers add openai --auth openai_siwc` to opt into [Sign in with ChatGPT](sdk-reference/providers.md#openai), then run `alloy login openai` on the server machine. The corresponding resource in `server.json` is `{"use":"alloy.openai","auth":{"driver":"openai_siwc"}}`. The preset defaults to a managed API key when auth is omitted. The old `"driver": "openai"` is unsupported. To replace a generic OAuth grant with SIWC on the same alias, log out under the old definition before applying the new one. A distinct alias keeps both configurations independent.
 
 For a custom native provider, give `providers add` an alias, `--endpoint`, and explicit `--auth` or `--auth-profile`. Use `--auth none` only if that upstream requires no credential. Custom providers and HTTP services use the same auth and limit flags but have independent grants. An endpoint-only MCP addition uses native negotiation.
+
+For HTTP, providers and MCP, `--max-concurrent-requests` sets `limits.max_concurrent_requests` (1–1024 including streams). Zero restores the default of 32 for HTTP and providers or 64 for MCP.
 
 Updates retain omitted settings; selecting `--auth` replaces the whole authentication variant. `--scope` and `--mcp` are repeatable replacement lists; `--clear-scopes` and `--clear-mcp` clear them. `--env` names an explicit environment variable, never its secret value. Secret values, raw JSON, and executable commands are not accepted as authoring flags. See `alloy <group> --help` for typed OAuth and native harness options. Switching harness type replaces its native options; changing options within the same type retains omitted settings.
 
@@ -260,7 +262,7 @@ alloy electrum verify openai          # explicit network action, only if configu
 alloy electrum logout notion
 ```
 
-`providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups configured categories and supported integrations; `resources inspect <name>` selects a connection across kinds. Server-level `--details` expands resource names/auth states, not every profile's options. Harness inspection shows native options/dependencies and aggregated local dependency auth state without launching a harness. Connection inspection shows declared endpoints, methods, and limits, not a live probe or tool inventory. Ordinary inspection reads local auth availability without renewal, discovery, or upstream calls; pending running definitions report `pending_apply`, and unbound auth profiles report `unbound`.
+`providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups configured categories and supported integrations; `resources inspect <name>` selects a connection across kinds. Server-level `--details` expands resource names/auth states, not every profile's options. Harness inspection shows native options/dependencies and aggregated local dependency auth state without launching a harness. Connection inspection shows declared endpoints, methods, and effective limits, not a live probe or tool inventory. Ordinary inspection reads local auth availability without renewal, discovery, or upstream calls; pending running definitions report `pending_apply`, and unbound auth profiles report `unbound`.
 
 Definitions support built-in provider adapters and gateway presets, custom providers, fixed native HTTP APIs, and Streamable HTTP MCP connections. Inline auth is the default; named profiles share compatible setup explicitly. Profiles have distinct configuration-bound credential namespaces and no implicit environment fallback. Persistence is encrypted with OS-keyring protection, never plaintext. Generic supported API-key/OAuth connections need no vendor-specific callback.
 
