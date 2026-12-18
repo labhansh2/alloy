@@ -22,7 +22,7 @@ func NewKey(store credentials.Store, header string) (*Key, error) {
 		return nil, errors.New("API key requires a credential store")
 	}
 
-	if _, err := APIKey(header, "validation"); err != nil {
+	if err := ValidateCredentialHeader(header); err != nil {
 		return nil, err
 	}
 

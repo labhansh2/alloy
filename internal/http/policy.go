@@ -21,7 +21,7 @@ func CompilePolicy(policy RequestPolicy, credentialHeader string) (RequestPolicy
 	next := RequestPolicy{SetHeaders: make(map[string]string), StripHeaders: slices.Clone(policy.StripHeaders), StripQuery: slices.Clone(policy.StripQuery)}
 	for name, value := range policy.SetHeaders {
 		canonical := http.CanonicalHeaderKey(name)
-		if _, err := APIKey(name, "validation"); err != nil || ForbiddenHeader(name) || strings.EqualFold(name, credentialHeader) {
+		if validateHeaderName(name) != nil || forbiddenStaticHeader(name) || strings.EqualFold(name, credentialHeader) {
 			return RequestPolicy{}, errors.New("request policy cannot set an invalid or authority-related header")
 		}
 
@@ -39,7 +39,7 @@ func CompilePolicy(policy RequestPolicy, credentialHeader string) (RequestPolicy
 	}
 
 	for i, name := range next.StripHeaders {
-		if _, err := APIKey(name, "validation"); err != nil {
+		if validateHeaderName(name) != nil {
 			return RequestPolicy{}, errors.New("invalid stripped header name")
 		}
 
@@ -55,13 +55,13 @@ func CompilePolicy(policy RequestPolicy, credentialHeader string) (RequestPolicy
 	return next, nil
 }
 
-func ForbiddenHeader(name string) bool {
+func forbiddenStaticHeader(name string) bool {
 	switch http.CanonicalHeaderKey(name) {
-	case "Host", "Content-Length", "Content-Type", "Connection", "Upgrade", "Transfer-Encoding", "Trailer", "Te", "Proxy-Authorization", "Proxy-Connection", "Cookie", "Set-Cookie", "Authorization", "X-Api-Key", "Api-Key", "X-Goog-Api-Key", "X-Goog-User-Project", "Forwarded":
+	case "Authorization", "X-Api-Key", "Api-Key", "X-Goog-Api-Key", "X-Goog-User-Project":
 		return true
 	}
 
-	return strings.HasPrefix(strings.ToLower(name), "x-forwarded-") || strings.HasPrefix(strings.ToLower(name), "sec-")
+	return reservedCredentialHeader(name)
 }
 
 // Apply runs after caller authority stripping and before credential injection.

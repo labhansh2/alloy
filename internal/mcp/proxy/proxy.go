@@ -19,9 +19,10 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	mcpheaders "alloy/internal/mcp"
 )
 
-const sessionHeader = "Mcp-Session-Id"
+const sessionHeader = mcpheaders.SessionHeader
 
 type session struct {
 	owner    string
@@ -157,13 +158,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string
 			p.Out.Header = make(http.Header)
 
 			p.Out.Trailer = nil
-			for _, key := range []string{"Accept", "Content-Type", "Content-Encoding", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Last-Event-Id"} {
-				p.Out.Header[key] = append([]string(nil), p.In.Header.Values(key)...)
-			}
-
 			for key, values := range p.In.Header {
-				if strings.HasPrefix(http.CanonicalHeaderKey(key), "Mcp-Param-") {
-					p.Out.Header[key] = append([]string(nil), values...)
+				if key = http.CanonicalHeaderKey(key); key != sessionHeader && mcpheaders.ProtocolHeader(key) {
+					p.Out.Header[key] = append(p.Out.Header[key], values...)
 				}
 			}
 
@@ -288,22 +285,4 @@ func validSessionID(id string) bool {
 	}
 
 	return true
-}
-
-type authTransport struct {
-	base http.RoundTripper
-	auth func(*http.Request) error
-}
-
-func (t authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	endpoint := r.URL.String()
-	if err := t.auth(r); err != nil {
-		return nil, errors.New("MCP upstream authentication unavailable")
-	}
-
-	if r.URL == nil || r.URL.String() != endpoint || (r.Host != "" && r.Host != r.URL.Host) {
-		return nil, errors.New("MCP authentication changed upstream destination")
-	}
-
-	return t.base.RoundTrip(r)
 }

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"math"
 	"net"
-	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -15,6 +14,7 @@ import (
 
 	upstream "alloy/internal/http"
 	"alloy/internal/localstate"
+	mcpheaders "alloy/internal/mcp"
 	"alloy/internal/provider/presets"
 )
 
@@ -220,6 +220,10 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 		} else if header != "" && !strings.EqualFold(header, auth.Apply.Name) {
 			return invalid(path+".auth.apply", "header is not supported by this provider adapter")
 		}
+
+		if r.Kind == "mcp" && mcpheaders.ValidateCredentialHeader(auth.Apply.Name) != nil {
+			return invalid(path+".auth.apply", "API key cannot use an MCP protocol header")
+		}
 	}
 
 	if auth.Driver == "mcp_oauth" {
@@ -329,19 +333,6 @@ func validRedirect(value string) bool {
 	return u.Scheme == "http" && ip != nil && ip.IsLoopback() && port > 0 && port <= 65535 &&
 		u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.RawPath == "" &&
 		u.Path != "" && upstream.SafePath(u.Path)
-}
-
-func validateHeader(header string) bool {
-	if _, err := upstream.APIKey(header, "validation"); err != nil {
-		return false
-	}
-
-	switch http.CanonicalHeaderKey(header) {
-	case "Host", "Content-Length", "Content-Type", "Connection", "Upgrade", "Transfer-Encoding", "Trailer", "Te", "Proxy-Authorization", "Cookie", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto":
-		return false
-	}
-
-	return header != ""
 }
 
 func validateHarness(h Harness, resources map[string]Resource, path string) error {
