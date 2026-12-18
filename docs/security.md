@@ -2,7 +2,7 @@
 
 Alloy should make capabilities easy to compose without confusing **connection, access, execution, and delegation**. This document records the essential trust boundaries and known limits, not a complete security audit or a selected remote-enrollment protocol.
 
-Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](cli.md), and [Credentials](../credentials/README.md). Future requirements below do not add guarantees to today's local prototype.
+Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](cli.md), and [Credentials](../credentials/README.md). For future requirements, see [distribution and access](plans/distribution.md).
 
 ## What is trusted
 
@@ -61,30 +61,12 @@ Keep real credentials outside definitions, `.env.example`, inspection output, an
 
 Headless unlock, external backends, backup/recovery, and credential namespace migration still need design. No particular KMS, passphrase scheme, or standalone vault service is selected. At-rest encryption cannot recall credentials already delivered to a node or guarantee erasure of all copies. See [credential storage and extensions](../credentials/README.md).
 
-## Proposed service authentication and remote provisioning
+## Setup and credential use
 
-Local JSON composition and Go declarations implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection. Embedded Go applications may supply [trusted auth drivers](sdk-reference/service.md#trusted-driver-dependency) and [explicit setup hooks](sdk-reference/service.md#setup-status-and-errors) as application code. Daemon management uses a local credential distinct from the resource-use token; CLI-mediated setup sessions expire and never log consent URLs or secret replies. Remote administration remains future work. The requirements for extending this model are:
+Local JSON composition and Go declarations implement explicit no-auth, startup-before-login, supported renewal, and local nonrenewing inspection. Embedded Go applications may supply [trusted auth drivers](sdk-reference/service.md#trusted-driver-dependency) and [explicit setup hooks](sdk-reference/service.md#setup-status-and-errors) as application code. Daemon management uses a local credential distinct from the resource-use token; CLI-mediated setup sessions expire and never log consent URLs or secret replies.
 
-- **Definitions are not executable authority:** JSON validation/inspection must not execute extensions, install dependencies, log in, refresh secrets, or change grants. Secret values remain outside the portable definition.
+- **Portable definitions:** JSON validation and inspection do not execute extensions, install dependencies, log in, refresh secrets, or change grants. Secret values remain outside the portable definition.
 - **Missing configured credentials are not anonymous fallback:** a valid server may expose an unavailable capability pending setup; its calls fail closed. Explicit no-auth still requires Alloy-side access checks. MCP-native mode permits only an initial initialize exchange before recording public access or an OAuth setup requirement; OAuth/backend failure never permits anonymous retry. This is protocol negotiation, not a public Alloy endpoint.
 - **Setup and renewal have an owner:** CLI prompting is explicit; normal traffic never opens browsers. Managed renewal coordinates rotation, preserves saved authority on transient failures, and reports genuine re-login needs. Sharing profiles must respect account, issuer, audience/resource, scopes, and credential type.
-- **Provision the consuming host:** authorized setup may eventually originate on another approved machine, but must verify the target and provisioning authority over protected transport. Keep credentials where needed rather than replicate them everywhere. Remote OAuth callback handling and any end-to-end secret-delivery protocol remain open.
-- **Agent invocation is separate from dependencies:** calling a remote agent does not hand the caller its credentials, workspace, or shell authority. Runtime dependencies and execution location remain explicit. Future server/node shell access requires separately approved authority; pairing alone grants none.
 
-The detailed service model and [agent execution](server.md#callable-agent-execution) belong in Servers; pairing and host distribution remain [architectural questions](architecture.md#distribution-and-open-decisions).
-
-### Human-authorized devices and purpose-bound workloads
-
-Future paired participants and one-purpose jobs should use their own approved identities rather than copies of a broad primary-machine credential. A user may approve broad device access without making that device an administrator of every host or server. Workloads should receive only the authority their task needs; workload federation and short-lived credential exchange remain options, not shipped support. Pairing does not require a dedicated helper process.
-
-When native compatibility requires a usable local credential, say so explicitly. Brokering an operation can keep an upstream secret remote; delivering a credential exposes it to the receiving process/user. An integration cannot promise both direct native authentication and zero credential transfer.
-
-### Proposed interactive key issuance and delegation
-
-`AddClient` registers supplied tokens; it does not issue identities. Future [interactive issuance](cli.md#proposed-interactive-key-issuance) should enforce delegation authority, approved scope/lifetime, independent revocation, and protected secret handoff. Permission to use a capability is not permission to grant it to another principal.
-
-Pairing and enrollment mechanisms remain undecided: SSH access or Tailscale-like reachability is not Alloy authorization. Independent servers do not become one administrative boundary by pairing. Certificate/CA choices, credential exchange, renewal, delegated-grant lifecycle, and disconnected-host revocation behavior need design; no immediate revocation or automatic cascading revocation is promised.
-
-### Proposed discovery authorization
-
-[Discovery](architecture.md#proposed-authenticated-discovery) should reveal only the caller's permitted metadata, never credentials or payload history. Permission to publish on a subject should not reveal other subscribers or their backlog. Discovery cannot grant invocation, repository, deployment, or administrative access; actual operations still check their own permissions.
+See [distribution and access proposals](plans/distribution.md) for open questions about remote setup, delegation and discovery.

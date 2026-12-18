@@ -10,7 +10,7 @@ For signatures, fields, defaults, and exact behavior, use the [SDK API reference
 - **Go node SDK:** resolve native HTTP, provider, and MCP connections, publish/handle events, and optionally establish a handshake session.
 - **Experimental TypeScript node SDK:** consume the same Go server through provider/MCP connections, profiles, and events. It is unpublished and requires a trusted fetch transport; see [local setup](../sdk/typescript/README.md). General HTTP resolution is currently Go-only.
 
-Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. The CLI's JSON server definitions compile into these Go registrations. Richer YAML, callable agents, and remote execution remain designs in [Servers](server.md), [Nodes](node.md), and [Architecture](architecture.md), not current SDK APIs.
+Current Go imports use the repository's module path `alloy`; examples assume this module or an appropriate module replacement. There is no Python SDK today. The CLI's JSON server definitions compile into these Go registrations. See [plans and proposals](plans/README.md) for richer YAML and remote execution.
 
 ## Embed a server
 
@@ -112,13 +112,13 @@ See [harness reference](sdk-reference/harness.md), [composition direction](serve
 
 HTTP, provider, MCP, profile, and event operations do **not** require `n.Run`. That Go method maintains an optional handshake-only session; it is not an event loop or a prerequisite for one-shot calls. Programs that use it own its context and handle disconnection themselves. See [session contract](sdk-reference/node.md#optional-handshake-session).
 
-Likewise, node YAML is optional project metadata, not permission or a mandatory lifecycle framework. Current `node.LoadDefinition` accepts only a name and optional command; richer needs/agent declarations remain [proposals](node.md#proposed-optional-node-declarations).
+Likewise, node YAML is optional project metadata, not permission or a mandatory lifecycle framework. Current `node.LoadDefinition` accepts only a name and optional command; richer needs/agent declarations remain [proposals](plans/programs.md#proposed-optional-node-declarations).
 
 ## Authentication integrations and storage
 
 New Go registrations use shared `service` declarations: inline auth by default, optional named profiles for deliberate sharing, explicit setup, and protected managed/environment sources. Known provider wrappers supply supported defaults; `mcp.Authorization` retains MCP discovery and resource-bound OAuth policy. Generic HTTP OAuth supports registered public clients and authorization code with PKCE. See the [HTTP/auth guide](../service/README.md) and [service reference](sdk-reference/service.md).
 
-Provider and MCP registration use one declarative auth choice and the shared `LoginAuth`/`AuthStatus`/`LogoutAuth` lifecycle. Callback registrations, vendor standalone managed-key helpers, and `mcp.OAuth` are removed. Existing credential files remain untouched and are not automatically imported. Check each integration's eligibility and protocol limits rather than treating vendor credentials as interchangeable.
+Use `LoginAuth` for setup, `AuthStatus` for local inspection and `LogoutAuth` for local removal. Call `VerifyAuth` for a configured safe HTTP or provider check. A successful check covers only that operation. See the [authentication lifecycle](sdk-reference/server.md#explicit-authentication).
 
 Trusted Go integrations may inject a `credentials.Store` or a lifecycle-aware authentication driver separately from declarations. The store supplies locking/persistence, not a universal token schema or grant. See [provider helpers](sdk-reference/providers.md), [OAuth settings](sdk-reference/mcp.md#upstream-oauth), and [credential reference](sdk-reference/credentials.md). CLI-owned [JSON server definitions](server.md#json-first-server-definition) compile supported built-ins; executable extensions remain future work and are not accepted as JSON commands.
 

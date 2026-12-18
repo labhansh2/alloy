@@ -23,7 +23,7 @@
 
 ### status and architectural policy
 
-- Alloy is in the research and implementation phase. Refer to current plans, implementations and proposals in @docs. Documentation index is in @docs/README.md
+- Alloy is in the research and implementation phase. Use `docs/README.md` for current guides and `docs/sdk-reference/` for shipped APIs. Keep active plans and clearly labeled proposals in `docs/plans/`. When a plan is implemented, update the owning guides and move the plan to `docs/archive/plans/` with its completion evidence.
 - Backward compatibility is not required unless explicitly specified. Breaking internal and public contracts is acceptable when justified by a clearer design.
 - Existing implementations, tests, and package boundaries are evidence of the current design, not immutable requirements.
 - Prefer evolving or consolidating existing abstractions over introducing competing ones. Establish one authoritative owner per responsibility.

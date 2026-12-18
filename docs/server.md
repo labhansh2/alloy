@@ -1,22 +1,19 @@
 # Servers
 
-The server is Alloy's shared foundation for **capabilities, authentication, access policy, and event coordination**. The personal intelligent system grows through communicating nodes—ordinary code, programs using intelligence, and future YAML agent calls—not by putting every program's behavior inside the server.
+An Alloy server authorizes clients, routes native requests to configured services and coordinates durable events. Choose how to run it, declare the resources it can reach and decide which clients may use them.
 
-This document describes how to define and compose that foundation. [Architecture](architecture.md) explains system relationships, [Nodes](node.md) covers participating programs, [CLI](cli.md) owns terminal workflows, and the [SDK reference](sdk-reference/README.md) covers exact public API contracts. Start with the [SDK guide](sdk.md) for programming concepts and small examples.
+## Choose a server model
 
-## Authoring model and current status
+- **CLI-managed:** [create a local server](cli.md#creation-names-and-locations) and edit resources incrementally. A versioned `server.json` and private local state back the daemon. The CLI uses broad same-user access. New servers include provider and harness declarations pending setup unless you choose `create --clean`.
+- **Embedded Go:** [register resources and grants](#current-go-embedding-and-integrations) in an application that owns the listener lifecycle. This mode also supports injected stores, trusted drivers and explicit MCP tunnels.
 
-- **Available today:** the CLI adds, updates, removes, and inspects resources, authentication profiles, and native harness profiles incrementally. One versioned `server.json` backs each CLI-managed server with explicit same-user access; users need not author it. CLI edits validate before saving, restart running servers to apply, and leave stopped servers stopped. Credential setup and logout do not restart the daemon.
-- **Go embedding:** applications can register HTTP/provider/MCP connections, inline auth or optional named profiles, client grants, harness profiles, and durable events. An experimental TypeScript SDK consumes provider/MCP connections and events; it does not declare servers or resolve general HTTP connections.
-- **Separate execution modes:** a CLI-managed server owns its configuration/lifecycle; a Go-embedded server belongs to its application. Do not silently merge JSON with Go/TypeScript definitions or require language-specific declaration SDKs.
+Both paths use the same Go registrations. Definitions, client permissions and upstream credentials have separate lifecycles. A server can start before login. [Nodes](node.md) own their application logic and connect when needed.
 
-New CLI servers start with explicit unauthenticated provider and harness declarations; `create --clean` opts out. See the [CLI onboarding defaults](cli.md#creation-names-and-locations) for aliases, methods, and profile defaults. These are creation-time conveniences, not hidden runtime registrations, automatic login, or upstream readiness. Existing/edited definitions are not reseeded on restart.
-
-Nodes may live in separate projects and own their lifecycle. Registering a node project does not install it, execute it, or grant access. See [local project behavior](node.md#cli-managed-local-projects).
+For runtime behavior, see [authentication](#common-service-and-setup-lifecycle), the [shared gateway](#shared-http-gateway) and [event coordination](#event-coordination-and-storage). The [SDK reference](sdk-reference/README.md) lists public types and defaults.
 
 ## JSON-first server definition
 
-JSON is the canonical backing format and an advanced/agent-editable escape hatch; [CLI authoring](cli.md#capability-authoring) is the normal interface. `alloy definition validate <file>` checks a version 1 definition without applying it; `alloy definition schema` prints its editor JSON Schema. The CLI compiles this definition into the existing Go server registrations, not a parallel runtime. Pre-release private catalog configurations are rejected with recreate guidance, not migrated or reinterpreted. Go embedding remains independent.
+Use [CLI authoring](cli.md#capability-authoring) for routine changes. Edit `server.json` directly for whole-file review or automation. `alloy definition validate <file>` checks a version 1 definition without applying it; `alloy definition schema` prints its editor JSON Schema. Both paths compile into the same Go registrations. The following example configures three resources and a harness profile:
 
 ```json
 {
@@ -71,15 +68,15 @@ Here, `deployment-control` represents an organization's deployment API: nodes co
 
 ### Definition ownership
 
-- **Authentication** describes credential acquisition/renewal, method, source, and setup requirements. Inline declarations are the default, especially in Go embedding; optional named profiles enable explicit sharing. The draft JSON above illustrates the shared form, not a requirement to name every credential. Compatibility depends on account, audience, scopes, and accepted credential type.
+- **Authentication** describes credential acquisition/renewal, method, source, and setup requirements. Inline declarations are the default, especially in Go embedding; optional named profiles enable explicit sharing. The JSON example illustrates the shared form, not a requirement to name every credential. Compatibility depends on account, audience, scopes, and accepted credential type.
 - **Resources** name typed connections, endpoints, auth references, and limits. Known adapters provide defaults and protocol policy; generic supported connections do not require a vendor-specific package.
 - **Harness profiles** compose connections and native options. A recipe does not run a harness or create invocation authority.
-- **Access policy** determines Alloy-side permissions, separately from upstream authentication. `same_user` illustrates the existing broad local trust model, not authority to export it remotely. Scoped bindings must not contain inline tokens.
+- **Access policy** determines Alloy-side permissions, separately from upstream authentication. `same_user` selects broad local authority. Embedded servers can register scoped clients separately.
 - **Private state** holds a stable random credential namespace and node registrations in `state.json`; runtime bindings, snapshots, logs, locks, and the event database remain private beside the definition. The generated `.gitignore` permits only `server.json` and `.gitignore`. Encrypted credentials live in the OS-user credential store, never in the definition. Copying only the definition does not copy identity or authority. Renaming a resource creates a different binding; changing its endpoint/method cannot silently reuse incompatible credentials.
 
 ### Validation and application
 
-CLI edits and manual edits must use the same strict validation/composition path. Offline validation now rejects unknown or duplicate fields, unsupported versions/kinds, unresolved references, unsafe endpoints, incompatible driver/method/source/application choices, null fields, input over 1 MiB, and excessive nesting. An unknown kind is not implicitly HTTP, and an older CLI must not rewrite a newer definition. The editor schema describes structure; Go validation additionally checks references, origins, and adapter compatibility.
+CLI edits and manual edits must use the same strict validation/composition path. Offline validation rejects unknown or duplicate fields, unsupported versions/kinds, unresolved references, unsafe endpoints, incompatible driver/method/source/application choices, null fields, input over 1 MiB, and excessive nesting. An unknown kind is not implicitly HTTP, and an older CLI must not rewrite a newer definition. The editor schema describes structure; Go validation additionally checks references, origins, and adapter compatibility.
 
 Loading, inspecting, or validating a definition never logs in, refreshes credentials, executes extensions, or installs dependencies. `configure` validates a complete candidate before an atomic write; CLI writers serialize with the server operation lock and reject detected concurrent edits. `apply` validates/composes before stopping the existing daemon and pins the candidate in private `launch.json` so a racing manual edit cannot change the child startup revision. Invalid candidates leave the daemon running. `status` reports pending/invalid definitions separately from liveness, and `stop` still works with an invalid authored file.
 
@@ -90,6 +87,62 @@ CLI authoring applies changes by restarting a running daemon, invalidating old l
 Server definitions, node code, and optional artifacts can live in user-owned Git repositories, together or separately. Embedded applications retain their normal deployment process. Publishing a revision does not deploy it, and observing a node does not grant source-editing or deployment authority.
 
 Source/artifact revisions, configuration, credentials, and runtime database state have different lifecycles. A source rollback does not undo delivered events, migrations, or external side effects. Keep secrets, event databases, and logs outside Git. Hosting, build/deployment automation, backup/restore, and compatibility/rollback mechanisms remain future work rather than a selected deployment framework.
+
+## Current Go embedding and integrations
+
+Construct and configure the server before `Run`; the application owns startup/shutdown and custom callbacks. Trusted embedded code shares application memory and OS privileges—it is not an isolated extension. Both application code and JSON definitions can be version-controlled; credentials/runtime state stay outside Git.
+
+### Start a server
+
+```go
+srv := server.New() // import "alloy/server"
+return srv.Run(ctx)
+```
+
+`New` has no external side effects. `Run` reports warnings for unavailable auth, opens a local listener, and blocks until cancellation/failure; it never starts browser login implicitly. Capabilities may remain unavailable pending setup without blocking unrelated capabilities. Each instance runs once. `Ready()` and `Addr()` expose startup completion/address. An empty server needs no upstream account. Detailed listener and lifecycle contracts live in the [server reference](sdk-reference/server.md).
+
+### Register HTTP services
+
+Embedding code registers native APIs with `srv.AddHTTP(name, service.HTTP{...})`, or inference connections with `custom.Provider(service.HTTP{...})` and known-provider `WithAuth` options. Inline auth is the default; `AddAuth`/`service.Use` opt into sharing. `LoginAuth`, `AuthStatus`, `LogoutAuth`, and explicit-network `VerifyAuth` coordinate setup, nonrenewing inspection, local removal, and configured upstream checks. See [HTTP/auth examples](../service/README.md) and the [server API](sdk-reference/server.md#explicit-authentication).
+
+### Register providers and grant access
+
+Configure providers and client grants separately before starting:
+
+```go
+if err := srv.AddProvider("openai", openai.Provider()); err != nil {
+    return err
+}
+if err := srv.AddClient("minimal-node", server.Client{
+    Token:     os.Getenv("ALLOY_CLIENT_TOKEN"),
+    Providers: []string{"openai"},
+}); err != nil {
+    return err
+}
+```
+
+Imports are `alloy/provider/openai`, `alloy/server`, and `os`. Use a protected random Alloy token, not a display name or upstream key. Nodes resolve the provider and configure a native client; gateway requests enforce provider-wide grants, expiry, and revocation. See [provider settings](sdk-reference/providers.md), [integration examples](../provider/README.md), and [forwarding behavior](#native-http-gateway-behavior).
+
+### Register MCP connections
+
+`srv.AddMCP(name, mcp.Config{...})` registers a fixed Streamable HTTP upstream; `server.Client.MCP` grants connection-wide access. Registration does not launch or host that upstream. `mcp.Authorization` supports explicit browser setup and managed refresh through the common lifecycle; trusted `service.Driver` dependencies handle genuinely custom authentication. See [MCP usage](../mcp/README.md), [API reference](sdk-reference/mcp.md), and [upstream OAuth](#upstream-mcp-oauth).
+
+### OpenAI login and the minimal example
+
+The alpha server configures OpenAI and Notion MCP. Perform its explicit setup, then start the server/node in separate terminals:
+
+```sh
+go run ./examples/alpha/server -login
+go run ./examples/alpha/server
+# Replace PORT with the printed server port; run in another terminal.
+go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
+```
+
+Use the examples' `.env.example` templates to set the same protected `ALLOY_CLIENT_TOKEN` on both sides. OpenAI uses an API key; setup prompts for it unless the sample is configured with `OPENAI_API_KEY` in the server environment. Notion authorization remains a browser flow. [Managed API keys](../credentials/README.md) are encrypted in the server's credential store. See the [alpha setup](../examples/alpha/README.md) for details.
+
+### Explicit public MCP tunnel
+
+`srv.EnableTunnel(ngrok.Open)` with `alloy/tunnel/ngrok` opts into MCP-only public HTTPS exposure; the alpha server provides `-tunnel`. This does not publish event/provider routes or implement remote node sessions. Grants still apply, and hosted consumers receive Alloy credentials rather than upstream secrets. Configuration, readiness, and failure/shutdown behavior live in [Tunnels](../tunnel/README.md).
 
 ## Service connections and access
 
@@ -122,8 +175,8 @@ Current resolved credentials retain the client's existing Alloy grants; they are
 `alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. JSON may select built-in policies such as the [OpenAI SIWC policy](sdk-reference/providers.md#openai); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
 
 1. **Acquisition:** API-key entry, supported browser/OAuth flows, or another supported way to obtain authority.
-2. **Source:** managed storage, an explicit environment reference, or a future external source/backend.
-3. **Application:** bearer/header auth, signing, or transport credentials supported by the adapter.
+2. **Source:** managed storage, an explicit environment reference, or a trusted Go integration.
+3. **Application:** bearer or vendor headers, or custom request signing through a trusted Go driver.
 4. **Setup metadata:** URLs and instructions that help users provision the required account/client/key.
 
 Known-service adapters supply presets and policy over this foundation. They must reject unsupported combinations rather than imply that selecting a method makes an upstream support it.
@@ -154,83 +207,61 @@ Go declarations and CLI JSON servers start even when some services lack credenti
 
 Harness profiles are lightweight composition today: registered provider/MCP dependencies plus Codex or OpenCode options. Nodes resolve them and use native clients/launchers; resolution does not execute a harness. See [implemented profiles](sdk.md#harness-profiles).
 
-Detailed per-harness optimization is deferred. Preserve useful native controls—OpenCode configuration versus Codex SDK options—rather than flatten them into a universal configuration object. Apply progressive disclosure to CLI/options/YAML composition: defaults and references first, advanced native settings when needed.
-
-Future native-format import/export belongs to the [CLI authoring direction](cli.md#future-composition-and-import), not a second server configuration model. Remote settings need host-reachable endpoints and explicit credential provisioning; generating configuration alone grants no authority or execution. These adapters are not implemented.
-
-Future YAML agent-call nodes can reference a profile; an omitted model uses the profile's model default. See [agent-call declarations](node.md#proposed-yaml-agent-call-nodes).
-
-### Callable agent execution
-
-**Future direction, not implemented by profile resolution.** A callable agent is an execution capability with a selected host, runtime identity, dependency/workspace access, and a run/session lifecycle. It should expose progress/streaming, results, cancellation, and coherent disconnection/recovery to both connected local interfaces and headless nodes. The UX goal is remote execution that feels local, not just generated launch configuration.
-
-Adapt a harness's native server/client boundary where available, including OpenCode's. For harnesses without one, use a supported SDK/process interface behind a suitable runtime/session adapter. Test native-client compatibility per adapter/version rather than promise that arbitrary clients attach unchanged. The existing local relay examples are not a general remote-agent service.
-
-Run/session identity and ownership, persistence, idempotency, time/resource limits, cancellation, reconnection, and result retention remain to be designed; no transparent migration or exactly-once execution is implied. Host-local endpoints and workspace paths refer to the execution host, not the caller's machine. A disconnected host is unavailable, not permission to silently relocate or replay work. Credentials stay where consumed unless explicitly delivered. Pairing/placement remain [architectural questions](architecture.md#pairing-direction), and invocation/dependency permissions remain [separate boundaries](security.md#proposed-service-authentication-and-remote-provisioning).
-
-### Skills and existing configuration
-
-Skills remain proposed named, versioned instruction/artifact resources that profiles can reference. Support both Alloy-managed copies and explicit local file/directory references. Local references remain host-local, not automatically available to a remote harness; storage layout, update/version semantics, and delivery remain open.
-
-During install/setup, offer discovery and user-approved import of skills and relevant nonsecret configuration from installed agents. Preview selections and conflicts; do not silently copy credentials or overwrite setup. Loading a skill does not execute its scripts or grant access. Further skill design is deferred.
-
-## Executable extensions and later resource kinds
-
-**Optional escape hatch, not implemented infrastructure.** Built-in declarations should cover ordinary headers, sources, setup URLs, and supported OAuth. Custom code is for genuinely unsupported behavior such as a company's token exchange or an organization's secret service. Prefer native MCP for custom tools rather than invent a general plugin framework.
-
-An integration may live beside `server.json`, for example under `extensions/company-auth/`, or be an installed artifact referenced explicitly. This is not an auto-loaded directory convention. Package related behavior together instead of requiring one executable per callback. A future scaffold/small SDK should hide protocol, cancellation, and error plumbing so authors implement integration behavior.
-
-The versioned invocation protocol, supported languages/packaging, process ownership, and scoped secret handoff need concrete integration tests before design is settled. Inspection must not execute code; a reference must not install dependencies or let an extension grant itself access. In Go embedding, the same custom behavior can use ordinary in-process callbacks or an injected credential `Store`, without a subprocess. See [credential backends](../credentials/README.md#proposed-sources-and-backend-extensions).
-
-Later resource kinds such as callable agents, skills, and gRPC services need their own adapters and lifecycle design, not speculative registration APIs here. Connecting an existing local model endpoint is distinct from managing the model process. Placement and provisioning remain [architectural questions](architecture.md#distribution-and-open-decisions).
-
-### Future host capabilities
-
-Nodes should eventually be able to request explicitly approved shell access on a selected server or node machine. That is separate from an ordinary program's direct OS access and is not granted by pairing or an agent profile. The execution/approval/isolation mechanism remains open.
-
-Service-specific CLI operations are also deferred. Shared account setup does not make HTTP, MCP, and CLI tokens interchangeable. Any implementation must identify the execution host and credential ownership, preserve the user's existing configuration, and distinguish narrow supported operations from general shell authority. No CLI adapter catalog or execution protocol is selected.
-
 ## Current server request processing
 
-These sections explain the implemented local gateways and event broker, not the proposed JSON loader or remote runtime. Exact exported settings/defaults are in the [API reference](sdk-reference/README.md); the security interpretation is in [Security](security.md).
+### Shared HTTP gateway
 
-### Provider access and request path
-
-Resolving a provider makes an independent Alloy access check. The node then constructs native client settings; it does not receive an upstream key. Every later gateway request is authorized again, so previously resolved settings do not bypass revocation.
+One engine serves HTTP, provider and MCP traffic. Connection resolution checks whether the client may use the named resource. Every native request goes through a second authorization check, including requests made with settings resolved before revocation. The client keeps its Alloy credential; upstream credentials stay on the server.
 
 ```mermaid
 sequenceDiagram
-    participant N as Node / native SDK
-    participant S as Alloy gateway
-    participant A as Server auth adapter
-    participant C as Credential source / store
-    participant U as Fixed upstream provider
-    N->>S: Resolve named connection with Alloy token
-    S-->>N: Access allowed
-    Note over N: Construct native client using Alloy endpoint settings
-    N->>S: Native request with Alloy token
-    Note over S: Check grants, expiry, revocation, path and body limit
-    Note over S: Strip caller authentication and ambient headers
-    S->>A: Apply upstream authentication
-    A->>C: Load / refresh if required
-    C-->>A: Upstream authority
-    A-->>S: Authenticate server-owned request
-    S->>U: Native request with upstream credential
-    U-->>S: Native response / stream
-    S-->>N: Native response / stream
+    participant N as Native client
+    participant S as Alloy server
+    participant G as Shared gateway
+    participant A as Auth adapter
+    participant U as Registered upstream
+    N->>S: Request with Alloy token
+    S->>S: Check grant, expiry and revocation
+    S->>G: Authorized request and resource
+    alt Resource at capacity
+        G-->>N: 503 before upload or authentication
+    else Slot available
+        G->>G: Admit session if needed and bound upload
+        G->>G: Route, remove caller authority and apply policy
+        G->>A: Prepared request and independent body reader
+        A-->>G: Apply credentials or report failure
+        G->>G: Verify destination, method and protected fields
+        G->>U: Send native request
+        U-->>G: Status, metadata and body
+        G->>G: Observe auth result and filter metadata
+        G-->>N: Stream supported response
+        G->>G: Release capacity
+    end
 ```
 
-The auth adapter owns account/issuer/entitlement policy; it may use an explicitly selected environment key, managed record, or trusted custom driver. An auth failure does not trigger browser login or automatically replay the upstream operation. Model execution remains upstream; node application code and tools remain on the node.
+The server rejects unauthorized or ungranted requests before admission. Each registration has its own slots across all clients, including when two registrations use the same auth profile. A slot covers upload, authentication and streaming. Completion, failure and cancellation release it. The gateway buffers only the bounded upload and flushes streamed output incrementally.
+
+**Defaults per registration**
+
+- HTTP and providers: 32 concurrent exchanges, 1 MiB per upload, one minute for the entire exchange.
+- MCP: 64 concurrent exchanges, 1 MiB per upload, five minutes per exchange, plus separate session limits.
+- Set `limits.max_concurrent_requests` in JSON or `MaxConcurrentRequests` in Go to 1–1024. Zero or omission selects the default. Allow memory for concurrent buffered uploads and transport overhead. Long streams hold slots until they finish.
+
+**Request preparation.** The gateway strips caller authority and discards request trailers. Resource policy runs before credential application. The adapter can read the bounded body independently of forwarding. The engine checks the method, destination and framing after authentication; MCP also protects its exact URL and protocol metadata. An authentication failure prevents forwarding. Ordinary traffic never prompts, opens a browser or triggers an application-level replay.
+
+**Responses.** The gateway suppresses upstream informational headers, rejects protocol switches and redirects, and filters response metadata before exposing it to clients. It handles downstream `Expect: 100-continue` during upload. Gateway and transport errors are sanitized. Native response bodies are opaque and can contain sensitive data.
 
 ### Native HTTP gateway behavior
 
-The provider gateway buffers bounded uploads, targets the fixed registered base URL, removes caller auth, cookies, common key headers, and forwarding identity, then invokes server-owned authentication. The forwarding headers stripped from callers (including `Forwarded`, `X-Forwarded-*`, and alternate client-IP headers such as `X-Real-IP`) are also reserved from static header settings and API-key placement. Service-specific query/header restrictions belong in the adapter. Supported native bodies, queries subject to adapter policy, statuses/errors, and response streams are preserved; stream output is flushed incrementally.
+The server routes a safe client path beneath the configured base URL. CONNECT, upgrades, browser-origin requests and traversal-style paths are rejected. Supported bodies, queries, status codes and streams retain their native meaning. Generic HTTP strips common credentials, cookies and forwarding identity. Declare vendor-specific restrictions explicitly: for example, Google removes `key`, `access_token` and the caller's billing-project header. Preset restrictions survive operator overrides.
 
-The HTTP and provider gateways reject redirects, CONNECT, upgrades/WebSockets (including upstream 101), and traversal-style paths. They suppress upstream informational responses; Alloy still handles `Expect: 100-continue` for uploads. Cookies, authentication challenges, and hop-by-hop fields are stripped from final headers and from both declared and late trailers. Supported trailers pass through. Gateway/auth transport failures use sanitized errors, while native response bodies are not secret-scrubbed. There is no automatic retry or claim of universal native SDK compatibility.
+HTTP and provider adapters may apply signed queries. Response cookies, challenges and hop-by-hop fields are removed from final headers and declared or late trailers. Supported trailers pass through. A native client's own timeout may end a stream earlier: the [Go provider client](sdk-reference/providers.md#connection) has a one-minute limit.
 
-Each HTTP service, provider and MCP registration has its own pool of exchange slots across all clients, even when registrations share authentication or an endpoint. Set `limits.max_concurrent_requests` to 1–1024. Omission or zero selects 32 for HTTP and providers, 64 for MCP. After authorization, a full pool returns 503 without waiting, buffering or calling upstream. A slot covers upload, authentication and streaming through completion or failure. Size each pool for expected long-lived streams and memory: concurrent uploads can retain the slot count times the upload limit plus allocation and transport overhead. Explicit verification runs separately.
+### Verification and inspection
 
-HTTP and provider defaults are 1 MiB buffered requests and one minute for the complete exchange, including streams. Native clients have separate deadlines: increasing the gateway timeout does not increase the Go connection client's one-minute timeout. See [configuration defaults](sdk-reference/providers.md#config).
+`AuthStatus` inspects local credential availability. `VerifyAuth` performs a separate, explicit GET or HEAD for one configured HTTP or provider resource. It shares request preparation, authentication and destination enforcement with forwarding. It has a ten-second deadline, no redirects and no gateway slot. Only the status contributes upstream evidence.
+
+Successful setup also checks configured operations. A candidate managed key must pass every affected check before replacing a shared key. Probe failure cannot roll back an OAuth refresh. Ordinary 401 and 403 responses can update evidence without retrying the request. Evidence belongs to the resource and effective credential, even when setup is shared. See [verification states](sdk-reference/service.md#request-policy-and-verification).
 
 ### Native MCP connection gateway
 
@@ -242,7 +273,7 @@ flowchart LR
     Hosted[Hosted consumer] -->|Published HTTPS URL and Alloy credential| Tunnel[Explicit MCP-only tunnel]
     Tunnel --> Gateway
     Gateway --> Access[Check connection grant and client-bound session]
-    Access --> Auth[Apply upstream auth; map session ID]
+    Access --> Auth[Map session ID and apply upstream auth]
     Auth --> Upstream[Fixed MCP upstream]
     Upstream -->|Native JSON / SSE responses| Gateway
 ```
@@ -263,7 +294,7 @@ Per-tool grants, content filtering, output-size caps, fairness/rate/spending quo
 
 Explicit login uses a public client, dynamic registration or configured client ID, S256 PKCE, random state, and a one-use host-checked loopback callback with a five-minute login deadline. The setup caller owns browser opening; consent URLs are not daemon log or inspection fields. Registration and its exact callback are persisted before consent for reuse. Upstream identity fields are assertions, not verified OIDC identities.
 
-Records bind the resource/account to issuer/client/scope settings; incompatible settings fail rather than overwrite authority. Startup/requests load or refresh under the store lock and save rotations before use. A terminal invalid grant clears dead token authority while retaining registration for explicit login; transient/malformed upstream failures preserve saved tokens. There is no request-driven browser or automatic operation replay. Optional introspection is an explicit-login check. See [OAuth fields](sdk-reference/mcp.md#upstream-oauth) for supported configuration and lifetime constraints.
+Records bind the resource/account to issuer/client/scope settings; incompatible settings fail rather than overwrite authority. Startup inspects local state without refreshing. Requests load or refresh under the store lock and save rotations before use. A terminal invalid grant clears dead token authority while retaining registration for explicit login; transient/malformed upstream failures preserve saved tokens. There is no request-driven browser or automatic operation replay. Optional introspection is an explicit-login check. See [OAuth fields](sdk-reference/mcp.md#upstream-oauth) for supported configuration and lifetime constraints.
 
 Notion is [alpha configuration](../examples/alpha/README.md#notion-hosted-mcp), not a separate public vendor package. Historical live Notion validation exercised the earlier vendor-specific flow; current generic discovery/registration flows are covered by mock OAuth tests. Legacy records are not silently migrated into the resource-bound format.
 
@@ -309,64 +340,7 @@ The server leases deliveries and records acknowledgments/failures; unfinished le
 
 ### Internal implementation boundaries
 
-The [shared HTTP gateway specification and phased plan](http-gateway.md) describes the agreed changes to forwarding and upstream authentication. The boundaries below describe the current implementation.
-
-Public packages expose configuration and native connection values; internal engines receive smaller explicit settings, not SDK facades. Each HTTP service or provider has its own gateway and verification evidence in `server/http_connection.go`. Both use `internal/http/gateway` for forwarding and share request policy, authentication and destination checks with explicit probes in `internal/http`. MCP uses the same forwarding engine in exact-endpoint mode. `internal/mcp/proxy` controls method and header allowlists, client-bound session admission and translation, and MCP response policy. The engine enforces exchange capacity separately from session reservations and checks protected metadata after authentication. `internal/wire` describes private node/server routes. The server checks grants independently for each resource.
-
-`internal/http` shares outbound transports, header/credential helpers, managed-key and OAuth/OIDC mechanics, including optional policy capabilities for dynamic public-client registration, host/identity binding, token/request restrictions, and registration-retaining logout, without owning vendor policy or grants. Shared built-in preset metadata and OpenAI SIWC policy values live in `internal/provider/presets`; provider adapters only declare policy. `internal/provider` retains native OpenAI-compatible SDK setup, and `internal/mcp/auth` owns MCP discovery and OAuth policy. `internal/credentialstore` handles encrypted persistence/locking, `internal/events` handles delivery storage, and `internal/nodesession` handles the optional handshake. The public `credentials` contract remains the injection boundary; no public OAuth framework or dependency on removed prototype packages is introduced. `internal/architecture` tests guard these dependency boundaries.
-
-## Current Go embedding and integrations
-
-Embedding is an existing, application-owned alternative to the CLI-managed definition. Construct and configure the server before `Run`; the application owns startup/shutdown and custom callbacks. Trusted embedded code shares application memory and OS privileges—it is not an isolated extension. Both application code and JSON definitions can be version-controlled; credentials/runtime state stay outside Git.
-
-### Implemented first slice
-
-```go
-srv := server.New() // import "alloy/server"
-return srv.Run(ctx)
-```
-
-`New` has no external side effects. `Run` reports warnings for unavailable auth, opens a local listener, and blocks until cancellation/failure; it never starts browser login implicitly. Capabilities may remain unavailable pending setup without blocking unrelated capabilities. Each instance runs once. `Ready()` and `Addr()` expose startup completion/address. An empty server needs no upstream account. Detailed listener and lifecycle contracts live in the [server reference](sdk-reference/server.md).
-
-### Implemented HTTP and auth declarations
-
-Embedding code registers native APIs with `srv.AddHTTP(name, service.HTTP{...})`, or inference connections with `custom.Provider(service.HTTP{...})` and known-provider `WithAuth` options. Inline auth is the default; `AddAuth`/`service.Use` opt into sharing. `LoginAuth`, `AuthStatus`, `LogoutAuth`, and explicit-network `VerifyAuth` coordinate setup, nonrenewing inspection, local removal, and configured upstream checks. See [HTTP/auth examples](../service/README.md) and the [server API](sdk-reference/server.md#explicit-authentication).
-
-### Implemented provider connections
-
-Configure providers and client grants separately before starting:
-
-```go
-if err := srv.AddProvider("openai", openai.Provider()); err != nil {
-    return err
-}
-if err := srv.AddClient("minimal-node", server.Client{
-    Token:     os.Getenv("ALLOY_CLIENT_TOKEN"),
-    Providers: []string{"openai"},
-}); err != nil {
-    return err
-}
-```
-
-Imports are `alloy/provider/openai`, `alloy/server`, and `os`. Use a protected random Alloy token, not a display name or upstream key. Nodes resolve the provider and configure a native client; gateway requests enforce provider-wide grants, expiry, and revocation. See [provider settings](sdk-reference/providers.md), [integration examples](../provider/README.md), and [forwarding behavior](#native-http-gateway-behavior).
-
-### Implemented MCP connections
-
-`srv.AddMCP(name, mcp.Config{...})` registers a fixed Streamable HTTP upstream; `server.Client.MCP` grants connection-wide access. Registration does not launch or host that upstream. `mcp.Authorization` supports explicit browser setup and managed refresh through the common lifecycle; trusted `service.Driver` dependencies handle genuinely custom authentication. See [MCP usage](../mcp/README.md), [API reference](sdk-reference/mcp.md), and [upstream OAuth](#upstream-mcp-oauth).
-
-### OpenAI login and the minimal example
-
-The alpha server configures OpenAI and Notion MCP. Perform its explicit setup, then start the server/node in separate terminals:
-
-```sh
-go run ./examples/alpha/server -login
-go run ./examples/alpha/server
-# Replace PORT with the printed server port; run in another terminal.
-go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
-```
-
-Use the examples' `.env.example` templates to set the same protected `ALLOY_CLIENT_TOKEN` on both sides. OpenAI uses an API key; setup prompts for it unless the sample is configured with `OPENAI_API_KEY` in the server environment. Notion authorization remains a browser flow. [Managed API keys](../credentials/README.md) are encrypted in the server's credential store. See the [alpha setup](../examples/alpha/README.md) for details.
-
-### Explicit public MCP tunnel
-
-`srv.EnableTunnel(ngrok.Open)` with `alloy/tunnel/ngrok` opts into MCP-only public HTTPS exposure; the alpha server provides `-tunnel`. This does not publish event/provider routes or implement remote node sessions. Grants still apply, and hosted consumers receive Alloy credentials rather than upstream secrets. Configuration, readiness, and failure/shutdown behavior live in [Tunnels](../tunnel/README.md).
+- `server/` resolves grants, binds authentication profiles and coordinates setup. `auth_binding.go` validates every consumer before reuse; `auth_methods.go` constructs the driver. `http_connection.go` registers HTTP and provider connections and keeps per-resource evidence.
+- `internal/http/gateway` runs one exchange engine. `internal/http` supplies outbound transports, shared request preparation, key and OAuth/OIDC mechanics and probes. `internal/provider/presets` supplies provider defaults and policy, including OpenAI SIWC.
+- `internal/mcp/proxy` owns MCP method and metadata policy, session admission and translation. `internal/mcp/auth` owns discovery, resource-bound authorization and native negotiation.
+- `credentials` exposes locked records. `internal/credentialstore` provides encrypted persistence. `internal/events` coordinates deliveries, `internal/nodesession` handles the optional handshake and `internal/wire` defines the private protocol. Dependency checks live in `internal/architecture`.

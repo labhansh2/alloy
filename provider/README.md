@@ -104,7 +104,7 @@ The application chooses `model` from those available to its upstream account and
 - Anthropic's SDK sends the Alloy bearer token and its normal API-version header; the gateway replaces authentication with the server's `x-api-key`.
 - HTTP retries are disabled for the demonstrated Gemini Models and Anthropic Messages methods. Callers still own cancellation, streaming cleanup, and application retry policy. Other native SDK services have not been compatibility-tested.
 - This is not Vertex AI, Google ADC/workload identity, Claude subscription OAuth, or a Claude Code/Antigravity harness integration. Gemini Live/WebSocket sessions and resumable upload compatibility are not implemented or promised.
-- Existing gateway limits still apply: provider-wide grants, bounded request bodies and stream duration, no protocol upgrades or redirects. See [server structure](../docs/server.md#implemented-provider-connections).
+- Existing gateway limits still apply: provider-wide grants, bounded request bodies and stream duration, no protocol upgrades or redirects. See [server structure](../docs/server.md#register-providers-and-grant-access).
 
 ## Custom API-key services
 

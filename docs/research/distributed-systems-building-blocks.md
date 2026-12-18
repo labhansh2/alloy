@@ -172,4 +172,4 @@ Primary project documentation and repositories reviewed on 2026-12-07. Service p
 - [Syncthing repository](https://github.com/syncthing/syncthing) — continuous file synchronization and MPL-2.0 license.
 - [gVisor documentation](https://gvisor.dev/docs/) and [repository](https://github.com/google/gvisor) — application-kernel container isolation, Linux constraints, Apache-2.0 license.
 - [Firecracker project](https://firecracker-microvm.github.io/) — open-source microVM, Linux/KVM requirements, Apache-2.0 and separate managed AWS offering.
-- [Alloy architecture](../architecture.md#distribution-and-open-decisions), [messaging contract](../architecture.md#proposed-messaging-contract), and [security boundaries](../security.md#network-and-transport) — current implementation and unresolved Alloy requirements.
+- [Alloy architecture](../plans/distribution.md#distribution-and-open-decisions), [messaging contract](../architecture.md#communication-and-event-delivery), and [security boundaries](../security.md#network-and-transport) — current implementation and unresolved Alloy requirements.

@@ -1,12 +1,14 @@
 # CLI
 
-**Status: implemented local macOS/Linux CLI; future workflows are marked below.** Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See the [SDK reference](sdk-reference/README.md) for API contracts and [alpha examples](../examples/alpha/README.md) for application code.
+Manage local Alloy servers and node projects on macOS and Linux. Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. The application and tests live in `cmd/alloy`; public SDK packages stay at the module root. See the [SDK reference](sdk-reference/README.md) for API contracts and [alpha examples](../examples/alpha/README.md) for application code.
 
-## Responsibilities and interaction
+## How to use this guide
+
+Start with [installation](#installation-and-startup), then [configure resources](#capability-authoring), [set up credentials](#resource-login-status-and-logout) and [run a node](#foreground-node-execution). For scripted use, see [JSON output](#json-and-automation).
 
 The CLI separates project definitions, server registrations, running processes, connected sessions, and resource authentication. None of those alone proves application health. Creation, registration, authentication, and execution are deliberate, separate operations. The interface uses progressive disclosure: overview → group → named item → details. JSON output provides the same inspection data without terminal interaction.
 
-## Implemented: personal local servers
+## Personal local servers
 
 ### Installation and startup
 
@@ -294,37 +296,3 @@ All JSON commands return one versioned document:
 ```
 
 This replaces the earlier raw-array/raw-object format. JSON mode never launches terminal prompts or the live overview. Non-TTY text uses static grouped output; explicit arguments resolve all selection ambiguities. Standard failures return `kind: "error"` with `error.code` and `error.message`, including `server_not_found`, `server_unreachable`, `server_selection_required`, `node_not_found`, `node_reference_ambiguous`, and `definition_invalid`. Batch-login partial failures instead return their single result document (`data.ok: false`) and nonzero exit status. JSON contains no runtime credentials. Known sensitive keys, credential-like strings, endpoint user-info/query values, and sensitive launch flags are redacted; secrets should never be authored into metadata or command strings in the first place.
-
-## Future composition and import
-
-During install/setup, offer to discover skills and relevant nonsecret configuration from agents already installed on the device and import the user's approved selection into Alloy. Preview the source, selected items, and conflicts before changing anything; allow skipping import, and never silently copy credentials or overwrite existing setup. Detection, supported formats, storage, and translation between harnesses remain future design work.
-
-Apply progressive disclosure to authoring as well as inspection: start a profile or agent-call node with a small set of choices and useful defaults, then expose model overrides, skill references, and advanced harness-specific options as needed. CLI-guided composition and direct YAML/options/config editing should describe the same choices, not competing models. Profiles remain composition today; full per-harness configuration coverage and [YAML agent-call nodes](node.md#proposed-yaml-agent-call-nodes) are proposals.
-
-The implemented [definition and setup workflows](#resource-login-status-and-logout) do not include a generic resource-authoring wizard, `--login` aliases, automatic `.env.example` generation, native-format imports/exports, or executable extensions. Future adapters should support reviewed Claude-compatible MCP and Pi provider formats and power internal harness settings through the same translation layer. Runtime dialects are not a universal MCP configuration standard; unsupported transports/options must be reported, not silently dropped. Imports must never execute stdio commands or copy secrets into definitions.
-
-Remote setup remains future work: identify the consuming host/profile, verify administrative permission, and provision authority securely. Remote callback forwarding, secret delivery, distributed hosts, callable agents, skills, gRPC, and server-side CLI access are not delivered by local JSON composition. See [architectural boundaries](architecture.md#architectural-boundaries) and [agent execution direction](server.md#callable-agent-execution).
-
-## Proposed scaffolding and discovery
-
-Capability/schema discovery is not implemented. Future authoring can use an [authenticated discovery protocol](architecture.md#proposed-authenticated-discovery) to learn permitted resources/subjects and payload contracts before generating code. Discovery, repository access, grants, installation, and execution remain distinct.
-
-## Proposed editing and deployments
-
-Keep source in user-owned version control. Agents may propose reviewed diffs; seeing a node or its events does not imply permission to read/edit its source or deploy it. See [source and deployment state](server.md#source-and-deployment-state).
-
-## Proposed server and node workflows
-
-Background node stop/restart, managed environments, persistent external client registries, and live configuration reload remain future slices. Current foreground launches are not a promise of those features. SDK-authored servers remain first-class; running arbitrary server source would require explicit consent. See [node lifecycle ownership](node.md#lifecycle-and-execution-ownership) and the [implemented daemon lifecycle](#lifetime-and-deletion).
-
-## Proposed interactive key issuance
-
-Portable credential issuance is not implemented by `AddClient` or local project registration. A future workflow selects configured accounts/capabilities, reviews enforceable grants and lifetime, and deliberately hands a distinct revocable credential off through protected input/output. Provider-wide access must not be advertised as model-, operation-, or budget-limited. See [delegation policy](security.md#proposed-interactive-key-issuance-and-delegation).
-
-## Proposed pairing
-
-Pairing is the proposed direction for connecting the system across machines. Its open design questions and security boundaries live in [Architecture](architecture.md#pairing-direction); this CLI has no pairing command.
-
-## Proposed diagnostics and maintenance
-
-Explicit upstream tests, richer doctor/log/event inspection, credential rotation, backup/restore, and release upgrade/migration remain operational work. They must preserve [credential lifecycle boundaries](security.md#vault-and-key-lifecycle) and distinguish configured, observed, authenticated, and usable states. The implemented [per-user startup integration](#installation-and-startup) is not a release updater or system-wide boot daemon.
