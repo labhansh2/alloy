@@ -8,7 +8,8 @@ import (
 
 // APIKey applies a server-owned key in the given HTTP header. Use BearerToken
 // for Authorization: Bearer credentials instead. The key must be nonempty
-// printable ASCII without whitespace. Header names must be valid HTTP tokens.
+// printable ASCII without whitespace. Header names must be valid HTTP tokens
+// and cannot use reserved transport, cookie, or forwarding headers.
 // It neither obtains nor persists credentials, and does not implement login.
 func APIKey(header, key string) (Authenticator, error) {
 	auth, err := upstream.APIKey(header, key)

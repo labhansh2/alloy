@@ -16,6 +16,7 @@ import (
 
 	"alloy/credentials"
 	upstream "alloy/internal/http"
+	mcpheaders "alloy/internal/mcp"
 	mcpauth "alloy/internal/mcp/auth"
 	"alloy/internal/nodesession"
 	serviceidentity "alloy/internal/service"
@@ -107,7 +108,7 @@ func cloneAuth(auth service.Auth) (service.Auth, error) {
 		}
 
 		if a.Header != "" {
-			if _, err := upstream.APIKey(a.Header, "validation"); err != nil {
+			if err := upstream.ValidateCredentialHeader(a.Header); err != nil {
 				return nil, err
 			}
 		}
@@ -260,9 +261,10 @@ func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, polic
 			return nil, "", errors.New("generic API-key authentication requires an explicit header")
 		}
 
-		switch key.Header {
-		case "Host", "Content-Length", "Content-Type", "Connection", "Upgrade", "Transfer-Encoding", "Trailer", "Te", "Proxy-Authorization", "Cookie", "Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto":
-			return nil, "", errors.New("API key cannot use a transport, cookie, or forwarding header")
+		if strings.HasPrefix(originalID, "mcp/") {
+			if err := mcpheaders.ValidateCredentialHeader(key.Header); err != nil {
+				return nil, "", err
+			}
 		}
 
 		if key.SetupURL == "" {

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	upstream "alloy/internal/http"
 	"alloy/internal/provider/presets"
 )
 
@@ -65,7 +66,7 @@ func normalizeAuth(a *Auth, path string) error {
 	}
 
 	if a.Apply != nil {
-		if a.Apply.Type != "header" || !validateHeader(a.Apply.Name) {
+		if a.Apply.Type != "header" || upstream.ValidateCredentialHeader(a.Apply.Name) != nil {
 			return invalid(path+".apply", "expected a supported credential header")
 		}
 

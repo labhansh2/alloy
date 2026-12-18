@@ -17,7 +17,7 @@ type Config struct {
 ```
 
 - `URL`: fixed HTTPS or literal-loopback HTTP endpoint, without userinfo/query/fragment. Registration does not host its process or grant access.
-- `Auth`: required API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration; generic `service.OAuth` is not MCP authorization. Use `service.NoAuth{}` for explicitly unauthenticated endpoints.
+- `Auth`: required API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration; generic `service.OAuth` is not MCP authorization. Use `service.NoAuth{}` for explicitly unauthenticated endpoints. API keys, including resolved named applications, cannot use the MCP session, negotiation, method, name, parameter, or resumption headers. See [MCP request forwarding](../server.md#native-mcp-connection-gateway) for the same boundary on custom authentication.
 - `Timeout`: entire exchange including SSE; zero selects five minutes.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB.
 - `MaxConcurrentRequests`: includes streams; zero selects 64, excess receives 503.

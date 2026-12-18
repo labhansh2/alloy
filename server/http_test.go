@@ -894,6 +894,10 @@ func TestDeclarativeGoogleRetainsVendorPolicy(t *testing.T) {
 		if r.Header.Get("X-Goog-Api-Key") != "explicit-google-key" || r.Header.Get("X-Goog-User-Project") != "" || r.Header.Get("Authorization") != "" || r.URL.Query().Has("key") || r.URL.Query().Has("access_token") || r.URL.Query().Get("alt") != "sse" {
 			t.Error("declarative Google auth lost vendor authority policy")
 		}
+
+		if r.Header.Get("X-Forwarded-Port") != "" || r.Header.Get("X-Real-IP") != "" || r.Header.Get("X-Request-Id") != "request-id" {
+			t.Error("gateway stripped the wrong caller headers")
+		}
 	}))
 	defer upstream.Close()
 
@@ -920,8 +924,12 @@ func TestDeclarativeGoogleRetainsVendorPolicy(t *testing.T) {
 	req, _ := http.NewRequestWithContext(t.Context(), "GET", conn.BaseURL()+"models?key=caller&access_token=caller&alt=sse", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Goog-User-Project", "caller-project")
+	req.Header.Set("X-Forwarded-Port", "9000")
+	req.Header.Set("X-Real-IP", "192.0.2.1")
+	req.Header.Set("X-Request-Id", "request-id")
 
-	resp, err := conn.HTTPClient().Do(req)
+	// Send caller headers directly to the server, bypassing SDK-side stripping.
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
