@@ -154,7 +154,7 @@ func TestLocalEventOwnersDoNotCollapse(t *testing.T) {
 		r.Header.Set("X-Alloy-Node", name)
 
 		identity, ok := srv.authenticate(r)
-		if !ok || identity != name {
+		if !ok || identity.name != name {
 			t.Fatal("local node event owner lost")
 		}
 	}

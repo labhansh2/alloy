@@ -44,8 +44,8 @@ func TestProviderAndClientRegistration(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer "+client.Token)
 
-	name, ok := srv.authenticate(r)
-	if !ok || name != "client" {
+	who, ok := srv.authenticate(r)
+	if !ok || who.name != "client" {
 		t.Fatal("registered client was not authenticated")
 	}
 
@@ -56,7 +56,7 @@ func TestProviderAndClientRegistration(t *testing.T) {
 	srv.mu.Lock()
 
 	for digest, binding := range srv.clients {
-		if !binding.providers["test"] || binding.providers["changed"] {
+		if !binding.allowsProvider("test") || binding.allowsProvider("changed") {
 			t.Error("grants alias caller memory")
 		}
 

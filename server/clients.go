@@ -41,16 +41,21 @@ func (c Client) GoString() string {
 	return c.String()
 }
 
-type clientBinding struct {
-	local           bool
-	name            string
+// A principal snapshots identity and immutable grants at request admission.
+type principal struct {
+	name      string
+	expiresAt time.Time
+	grants    clientGrants
+}
+
+type clientGrants struct {
+	all             bool
 	providers       map[string]bool
 	http            map[string]bool
 	mcp             map[string]bool
 	harnessProfiles map[string]bool
 	publishEvents   map[string]bool
 	subscribeEvents map[string]bool
-	expiresAt       time.Time
 }
 
 // AddClient registers a named client and its resource and event grants before Run.
@@ -92,7 +97,7 @@ func (s *Server) AddClient(name string, config Client) error {
 		}
 	}
 
-	grants := make(map[string]bool, len(config.Providers))
+	providerGrants := make(map[string]bool, len(config.Providers))
 
 	httpGrants := make(map[string]bool, len(config.HTTP))
 	for _, name := range config.HTTP {
@@ -108,7 +113,7 @@ func (s *Server) AddClient(name string, config Client) error {
 			return errors.New("client requests an unregistered provider")
 		}
 
-		grants[name] = true
+		providerGrants[name] = true
 	}
 
 	mcpGrants := make(map[string]bool, len(config.MCP))
@@ -140,18 +145,26 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	if s.clients == nil {
-		s.clients = make(map[[32]byte]clientBinding)
+		s.clients = make(map[[32]byte]principal)
 	}
 
-	s.clients[digest] = clientBinding{
-		name: name, providers: grants, http: httpGrants, mcp: mcpGrants, harnessProfiles: profiles, expiresAt: config.ExpiresAt,
-		publishEvents: publishEvents, subscribeEvents: subscribeEvents,
+	s.clients[digest] = principal{
+		name:      name,
+		expiresAt: config.ExpiresAt,
+		grants: clientGrants{
+			providers:       providerGrants,
+			http:            httpGrants,
+			mcp:             mcpGrants,
+			harnessProfiles: profiles,
+			publishEvents:   publishEvents,
+			subscribeEvents: subscribeEvents,
+		},
 	}
 
 	return nil
 }
 
-// RevokeClient prevents new authenticated sessions and provider, MCP, harness profile, or event requests.
+// RevokeClient prevents new authenticated sessions and resource or event requests.
 // It does not undo or cancel requests already admitted, or disconnect the
 // handshake-only session, which grants no resource or event access.
 func (s *Server) RevokeClient(name string) bool {
@@ -168,19 +181,17 @@ func (s *Server) RevokeClient(name string) bool {
 	return false
 }
 
-func (s *Server) authenticate(r *http.Request) (string, bool) {
+func (s *Server) authenticate(r *http.Request) (principal, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	client, ok := s.clientLocked(r)
-
-	return client.name, ok
+	return s.authenticateLocked(r)
 }
 
-func (s *Server) clientLocked(r *http.Request) (clientBinding, bool) {
+func (s *Server) authenticateLocked(r *http.Request) (principal, bool) {
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, "Bearer ") {
-		return clientBinding{}, false
+		return principal{}, false
 	}
 
 	digest := sha256.Sum256([]byte(strings.TrimPrefix(header, "Bearer ")))
@@ -191,16 +202,58 @@ func (s *Server) clientLocked(r *http.Request) (clientBinding, bool) {
 		}
 
 		if nodesession.ValidateName(name) != nil {
-			return clientBinding{}, false
+			return principal{}, false
 		}
 
-		return clientBinding{name: name, local: true}, true
+		return principal{name: name, grants: clientGrants{all: true}}, true
 	}
 
 	client, ok := s.clients[digest]
 	if !ok || (!client.expiresAt.IsZero() && !time.Now().Before(client.expiresAt)) {
-		return clientBinding{}, false
+		return principal{}, false
 	}
 
 	return client, true
+}
+
+func (p principal) allowsHTTP(name string) bool {
+	return p.grants.all || p.grants.http[name]
+}
+
+func (p principal) allowsProvider(name string) bool {
+	return p.grants.all || p.grants.providers[name]
+}
+
+func (p principal) allowsMCP(name string) bool {
+	return p.grants.all || p.grants.mcp[name]
+}
+
+func (p principal) allowsProfile(name string, profile harnessProfile) bool {
+	if !(p.grants.all || p.grants.harnessProfiles[name]) || !p.allowsProvider(profile.provider) {
+		return false
+	}
+
+	for _, dependency := range profile.mcp {
+		if !p.allowsMCP(dependency) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (p principal) allowsPublish(subject string) bool {
+	return p.grants.all || p.grants.publishEvents[subject]
+}
+
+func (p principal) allowsSubscribe(subject string) bool {
+	return p.grants.all || p.grants.subscribeEvents[subject]
+}
+
+func (p principal) pollDeadline(deadline time.Time) time.Time {
+	if !p.expiresAt.IsZero() && p.expiresAt.Before(deadline) {
+		return p.expiresAt
+	}
+
+	return deadline
 }

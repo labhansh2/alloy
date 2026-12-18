@@ -43,7 +43,7 @@ type Server struct {
 	resourceAuth     map[string]string
 	authStores       map[string]credentials.Store
 	authDrivers      map[string]service.DriverFactory
-	clients          map[[32]byte]clientBinding
+	clients          map[[32]byte]principal
 	mcps             map[string]*mcpproxy.Gateway
 	httpConnections  map[string]*httpConnection
 	tunnel           tunnel.Opener
@@ -154,7 +154,10 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 	sessions := nodesession.NewHandler(ctx)
 
-	sessions.Authenticate = s.authenticate
+	sessions.Authenticate = func(r *http.Request) (string, bool) {
+		client, ok := s.authenticate(r)
+		return client.name, ok
+	}
 
 	sessions.OnConnect = s.trackNode
 	defer sessions.Close()

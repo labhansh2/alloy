@@ -77,7 +77,7 @@ func (s *Server) harnessProfileHandler(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("profile")
 
 	s.mu.Lock()
-	client, ok := s.clientLocked(r)
+	client, ok := s.authenticateLocked(r)
 	profile := s.harnessProfiles[name]
 	s.mu.Unlock()
 
@@ -86,16 +86,9 @@ func (s *Server) harnessProfileHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if profile.body == nil || (!client.local && (!client.harnessProfiles[name] || !client.providers[profile.provider])) {
+	if profile.body == nil || !client.allowsProfile(name, profile) {
 		http.Error(w, "harness profile access denied", http.StatusForbidden)
 		return
-	}
-
-	for _, name := range profile.mcp {
-		if !client.local && !client.mcp[name] {
-			http.Error(w, "harness profile access denied", http.StatusForbidden)
-			return
-		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

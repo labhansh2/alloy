@@ -68,8 +68,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("mcp")
 
 	s.mu.Lock()
-	client, ok := s.clientLocked(r)
-	allowed := client.local || client.mcp[name]
+	client, ok := s.authenticateLocked(r)
 	gateway := s.mcps[name]
 	s.mu.Unlock()
 
@@ -78,7 +77,7 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !allowed || gateway == nil {
+	if !client.allowsMCP(name) || gateway == nil {
 		http.Error(w, "MCP access denied", http.StatusForbidden)
 		return
 	}
