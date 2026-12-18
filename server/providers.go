@@ -51,8 +51,7 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("provider")
 
 	s.mu.Lock()
-	client, ok := s.clientLocked(r)
-	allowed := client.local || client.providers[name]
+	client, ok := s.authenticateLocked(r)
 	connection := s.httpConnections["provider/"+name]
 	s.mu.Unlock()
 
@@ -61,7 +60,7 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !allowed || connection == nil {
+	if !client.allowsProvider(name) || connection == nil {
 		http.Error(w, "provider access denied", http.StatusForbidden)
 		return
 	}

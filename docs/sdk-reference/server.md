@@ -53,6 +53,10 @@ type EventGrants struct {
 
 `AddClient` requires a unique name and a unique token. Empty lists grant nothing. List exact subjects independently under `Publish` and `Subscribe`. Resource names use 1–128 ASCII letters, digits, dots, underscores or hyphens; standalone `.` and `..` are invalid resource names.
 
+Each request uses its own bearer token. A scoped token selects the registered client name even if the caller supplies a different `X-Alloy-Node`. A local token selects the validated header value or defaults to `local`. These names also identify event inboxes and MCP sessions, so avoid overlapping names across the two modes.
+
+HTTP and provider grants are independent even for identical names. A harness profile requires grants for the profile, its provider and every referenced MCP connection. Subscribe permission covers subscription creation, claim and finish. A waiting claim caps its poll at client expiry and reauthenticates after each wait before checking for a delivery.
+
 Tokens require 32–4096 printable non-whitespace ASCII characters; generate them randomly. The registry stores hashes, not plaintext. Expiry must be in the future if set; zero lasts until revocation/process exit. `Client.String()` and `GoString()` redact the token, which is also excluded from JSON; ordinary application configuration/logging is still sensitive.
 
 ### Revocation, local access and connected nodes

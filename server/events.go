@@ -66,15 +66,13 @@ func (s *Server) SetEventStorePath(path string) error {
 	return nil
 }
 
-func (s *Server) eventClient(w http.ResponseWriter, r *http.Request) (clientBinding, bool) {
+func (s *Server) eventClient(w http.ResponseWriter, r *http.Request) (principal, bool) {
 	if r.Header.Get("Origin") != "" {
 		http.Error(w, "browser event access is not supported", http.StatusForbidden)
-		return clientBinding{}, false
+		return principal{}, false
 	}
 
-	s.mu.Lock()
-	client, ok := s.clientLocked(r)
-	s.mu.Unlock()
+	client, ok := s.authenticate(r)
 
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -101,7 +99,7 @@ func (s *Server) publishEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !client.local && !client.publishEvents[request.Subject] {
+	if !client.allowsPublish(request.Subject) {
 		http.Error(w, "event publish denied", http.StatusForbidden)
 		return
 	}
@@ -181,10 +179,7 @@ func (s *Server) claimEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deadline := time.Now().Add(wire.PollDuration)
-	if !client.expiresAt.IsZero() && client.expiresAt.Before(deadline) {
-		deadline = client.expiresAt
-	}
+	deadline := client.pollDeadline(time.Now().Add(wire.PollDuration))
 
 	for ctx.Err() == nil {
 		// Take the notification channel before checking the queue so a
@@ -266,13 +261,13 @@ func (s *Server) finishEvent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func allowSubscription(w http.ResponseWriter, client clientBinding, sub wire.Subscription) bool {
+func allowSubscription(w http.ResponseWriter, client principal, sub wire.Subscription) bool {
 	if !wire.ValidEventName(sub.Name) || !wire.ValidEventName(sub.Subject) {
 		http.Error(w, "invalid event subscription name or subject", http.StatusBadRequest)
 		return false
 	}
 
-	if !client.local && !client.subscribeEvents[sub.Subject] {
+	if !client.allowsSubscribe(sub.Subject) {
 		http.Error(w, "event subscription denied", http.StatusForbidden)
 		return false
 	}

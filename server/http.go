@@ -44,8 +44,7 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("service")
 
 	s.mu.Lock()
-	client, ok := s.clientLocked(r)
-	allowed := client.local || client.http[name]
+	client, ok := s.authenticateLocked(r)
 	connection := s.httpConnections["http/"+name]
 	s.mu.Unlock()
 
@@ -54,7 +53,7 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !allowed || connection == nil {
+	if !client.allowsHTTP(name) || connection == nil {
 		http.Error(w, "HTTP access denied", http.StatusForbidden)
 		return
 	}
