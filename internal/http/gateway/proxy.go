@@ -8,64 +8,202 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
+	"slices"
 	"time"
 
 	upstream "alloy/internal/http"
 )
 
-type Gateway struct {
-	proxy     *httputil.ReverseProxy
+type Gateway struct{ *engine }
+
+// Exact serves one registered URL with protocol-owned session metadata.
+type Exact struct{ *engine }
+
+// Session is scoped to one authorized exchange. Admit runs after request
+// capacity is acquired and before reading the body. A nonzero status rejects
+// admission. Release runs on every exit following successful admission.
+type Session interface {
+	Admit() (status int, message string)
+	Release()
+	RequestHeaders() http.Header
+	FilterResponse(*http.Response) error
+}
+
+var discardLog = log.New(io.Discard, "", 0)
+
+type engine struct {
+	target    *url.URL
 	transport *http.Transport
+	outbound  upstream.ResponseTransport
+	observe   func(*http.Response) error
 	timeout   time.Duration
 	maxBytes  int64
+	slots     chan struct{}
+	protocol  string
+	failure   string
 }
 
 func New(config Config) (*Gateway, error) {
-	u, err := upstream.URL(config.BaseURL)
-	if err != nil {
-		return nil, err
-	}
-
-	if !upstream.SafePath(u.Path) || config.Auth == nil || config.Timeout < 0 || config.MaxRequestBytes < 0 {
-		return nil, errors.New("invalid HTTP path, authentication, or limits")
-	}
-
-	if config.Timeout == 0 {
-		config.Timeout = time.Minute
-	}
-
-	if config.MaxRequestBytes == 0 {
-		config.MaxRequestBytes = 1 << 20
-	}
-
-	transport := upstream.Transport(config.Timeout)
-
 	policy, err := upstream.CompilePolicy(config.Request, "")
 	if err != nil {
 		return nil, err
 	}
 
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.Out.URL.Path = "/" + r.In.PathValue("path")
-			r.Out.URL.RawPath = ""
-			r.SetURL(u)
+	g, err := newEngine(config.BaseURL, config.Timeout, config.MaxRequestBytes, authenticatedTransport{auth: config.Auth, policy: policy})
+	if err != nil {
+		return nil, err
+	}
+
+	g.protocol = "HTTP"
+
+	g.failure = "upstream HTTP request failed"
+	if config.ObserveResponse != nil {
+		g.observe = func(response *http.Response) error {
+			config.ObserveResponse(response)
+			return nil
+		}
+	}
+
+	return &Gateway{g}, nil
+}
+
+func NewExact(config ExactConfig) (*Exact, error) {
+	if config.ProtectedHeader == nil || config.MaxConcurrentRequests <= 0 {
+		return nil, errors.New("invalid exact endpoint policy or capacity")
+	}
+
+	g, err := newEngine(config.URL, config.Timeout, config.MaxRequestBytes, authenticatedTransport{auth: config.Auth, protected: config.ProtectedHeader})
+	if err != nil {
+		return nil, err
+	}
+
+	g.protocol = config.Protocol
+	g.failure = config.Protocol + " upstream request failed"
+	g.observe = config.ObserveResponse
+	g.slots = make(chan struct{}, config.MaxConcurrentRequests)
+
+	return &Exact{g}, nil
+}
+
+func newEngine(base string, timeout time.Duration, maxBytes int64, auth authenticatedTransport) (*engine, error) {
+	u, err := upstream.URL(base)
+	if err != nil {
+		return nil, err
+	}
+
+	if !upstream.SafePath(u.Path) || auth.auth == nil || timeout < 0 || maxBytes < 0 {
+		return nil, errors.New("invalid HTTP path, authentication, or limits")
+	}
+
+	if timeout == 0 {
+		timeout = time.Minute
+	}
+
+	if maxBytes == 0 {
+		maxBytes = 1 << 20
+	}
+
+	transport := upstream.Transport(timeout)
+	auth.base = transport
+
+	return &engine{
+		target:    u,
+		transport: transport,
+		timeout:   timeout,
+		maxBytes:  maxBytes,
+		outbound:  upstream.ResponseTransport{Base: auth, ForwardTrailers: auth.protected == nil},
+	}, nil
+}
+
+func (g *engine) Close() { g.transport.CloseIdleConnections() }
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" || !upstream.SafePath(r.PathValue("path")) {
+		http.Error(w, "unsupported HTTP request", http.StatusBadRequest)
+		return
+	}
+
+	g.serve(w, r, nil)
+}
+
+func (g *Exact) Serve(w http.ResponseWriter, r *http.Request, session Session) {
+	if session == nil || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		http.Error(w, "unsupported "+g.protocol+" transport request", http.StatusBadRequest)
+		return
+	}
+
+	g.serve(w, r, session)
+}
+
+func (g *engine) serve(w http.ResponseWriter, r *http.Request, session Session) {
+	if g.slots != nil {
+		select {
+		case g.slots <- struct{}{}:
+			defer func() { <-g.slots }()
+		default:
+			http.Error(w, g.protocol+" connection busy", http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	if session != nil {
+		if status, message := session.Admit(); status != 0 {
+			http.Error(w, message, status)
+			return
+		}
+		defer session.Release()
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), g.timeout)
+	defer cancel()
+
+	// Override the server write timeout so streams can use the full exchange deadline.
+	deadline, _ := ctx.Deadline()
+	_ = http.NewResponseController(w).SetReadDeadline(deadline)
+	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, g.maxBytes))
+	if err != nil {
+		http.Error(w, g.protocol+" request body is invalid or too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	r = r.Clone(ctx)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+
+	proxy := httputil.ReverseProxy{
+		Rewrite: func(p *httputil.ProxyRequest) {
+			if session != nil {
+				u := *g.target
+				p.Out.URL = &u
+				p.Out.Host = u.Host
+				p.Out.Header = session.RequestHeaders()
+				p.Out.Trailer = nil
+
+				return
+			}
+
+			p.Out.URL.Path = "/" + p.In.PathValue("path")
+			p.Out.URL.RawPath = ""
+			p.SetURL(g.target)
 		},
-		Transport: upstream.ResponseTransport{
-			Base:            authenticatedTransport{base: transport, auth: config.Auth, policy: policy},
-			ForwardTrailers: true,
-		},
+		Transport:     g.outbound,
 		FlushInterval: -1,
-		ErrorLog:      log.New(io.Discard, "", 0),
+		ErrorLog:      discardLog,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			// Authenticator/transport errors may contain secrets. Do not echo them.
-			http.Error(w, "upstream HTTP request failed", http.StatusBadGateway)
+			// Authentication and transport errors can contain credentials.
+			http.Error(w, g.failure, http.StatusBadGateway)
 		},
 		ModifyResponse: func(response *http.Response) error {
-			if config.ObserveResponse != nil {
-				config.ObserveResponse(response)
+			if g.observe != nil {
+				if err := g.observe(response); err != nil {
+					return err
+				}
 			}
 
 			if err := upstream.ValidateResponseStatus(response.StatusCode); err != nil {
@@ -74,54 +212,73 @@ func New(config Config) (*Gateway, error) {
 
 			upstream.StripResponseCredentials(response.Header)
 
+			if session != nil {
+				return session.FilterResponse(response)
+			}
+
 			return nil
 		},
 	}
-
-	return &Gateway{proxy: proxy, transport: transport, timeout: config.Timeout, maxBytes: config.MaxRequestBytes}, nil
-}
-
-func (g *Gateway) Close() {
-	g.transport.CloseIdleConnections()
-}
-
-func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" || !upstream.SafePath(r.PathValue("path")) {
-		http.Error(w, "unsupported HTTP request", http.StatusBadRequest)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), g.timeout)
-	defer cancel()
-
-	deadline := time.Now().Add(g.timeout)
-	_ = http.NewResponseController(w).SetReadDeadline(deadline)
-	_ = http.NewResponseController(w).SetWriteDeadline(deadline)
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, g.maxBytes))
-	if err != nil {
-		http.Error(w, "HTTP request body is invalid or too large", http.StatusRequestEntityTooLarge)
-		return
-	}
-
-	r = r.Clone(ctx)
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	// Permit streaming up to the explicit request deadline, rather than the
-	// server's shorter default write timeout. Client cancellation still applies.
-	g.proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(w, r)
 }
 
 type authenticatedTransport struct {
-	base   http.RoundTripper
-	auth   func(*http.Request) error
-	policy upstream.RequestPolicy
+	base      http.RoundTripper
+	protected func(string) bool
+	auth      func(*http.Request) error
+	policy    upstream.RequestPolicy
 }
 
 func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if err := upstream.PrepareRequest(r, t.policy, t.auth); err != nil {
+	if t.protected != nil {
+		if err := t.authenticateExact(r); err != nil {
+			return nil, err
+		}
+	} else if err := upstream.PrepareRequest(r, t.policy, t.auth); err != nil {
 		return nil, upstream.ErrUnavailable
 	}
 
 	return t.base.RoundTrip(r)
+}
+
+// Exact endpoints also forbid signed queries and changes to protocol metadata.
+func (t authenticatedTransport) authenticateExact(r *http.Request) error {
+	endpoint, host, method := *r.URL, r.Host, r.Method
+	length, encoding := r.ContentLength, slices.Clone(r.TransferEncoding)
+	protected := t.protocolHeaders(r.Header).Clone()
+
+	if err := upstream.PrepareRequest(r, t.policy, t.auth); err != nil {
+		return upstream.ErrUnavailable
+	}
+
+	if r.URL == nil || *r.URL != endpoint || r.Host != host {
+		return upstream.ErrUnavailable
+	}
+
+	if r.Method != method || r.ContentLength != length || !slices.Equal(r.TransferEncoding, encoding) ||
+		len(r.Trailer) != 0 || !maps.EqualFunc(protected, t.protocolHeaders(r.Header), slices.Equal) {
+		return upstream.ErrUnavailable
+	}
+
+	for name := range r.Header {
+		if !t.protected(name) && upstream.ValidateCredentialHeader(name) != nil {
+			return upstream.ErrUnavailable
+		}
+	}
+
+	return nil
+}
+
+func (t authenticatedTransport) protocolHeaders(header http.Header) http.Header {
+	protected := make(http.Header)
+
+	for name, values := range header {
+		if t.protected(name) {
+			// Compare raw map keys so alternate casing cannot insert a
+			// duplicate or hide a change from canonical Header accessors.
+			protected[name] = values
+		}
+	}
+
+	return protected
 }
