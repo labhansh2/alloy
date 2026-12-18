@@ -10,6 +10,7 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	"alloy/internal/http/gateway"
 	"alloy/service"
 )
 
@@ -19,35 +20,46 @@ type verificationKey struct{}
 // evidence is per resource and per effective credential, never per shared profile.
 type httpConnection struct {
 	config   service.HTTP
-	policy   service.RequestPolicy
+	gateway  *gateway.Gateway
 	runtime  *authRuntime
 	mu       sync.Mutex
 	evidence *service.VerificationResult
 	digest   [32]byte
 }
 
-func (s *Server) compileHTTP(config service.HTTP, runtime *authRuntime) (*httpConnection, error) {
+func (s *Server) registerHTTPLocked(resource string, config service.HTTP, authID string, runtime *authRuntime) error {
 	policy, err := upstream.CompilePolicy(config.Request, runtime.header)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	verify, err := upstream.CompileVerification(config.Verify)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	config.Request, config.Verify = policy, verify
 
-	return &httpConnection{config: config, policy: policy, runtime: runtime}, nil
-}
+	c := &httpConnection{config: config, runtime: runtime}
 
-func (s *Server) commitHTTP(resource string, c *httpConnection) {
+	c.gateway, err = gateway.New(gateway.Config{
+		BaseURL: config.BaseURL, Auth: c.authenticate,
+		Request: config.Request, ObserveResponse: c.observe,
+		Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes,
+	})
+	if err != nil {
+		return err
+	}
+
+	s.commitAuthLocked(authID, resource, runtime)
+
 	if s.httpConnections == nil {
 		s.httpConnections = make(map[string]*httpConnection)
 	}
 
 	s.httpConnections[resource] = c
+
+	return nil
 }
 
 func (c *httpConnection) credentialDigest(value string) [32]byte {
@@ -56,7 +68,7 @@ func (c *httpConnection) credentialDigest(value string) [32]byte {
 		Policy     service.RequestPolicy
 		Verify     *service.Verification
 		Credential string
-	}{c.config.BaseURL, c.policy, c.config.Verify, value})
+	}{c.config.BaseURL, c.config.Request, c.config.Verify, value})
 
 	return sha256.Sum256(data)
 }
@@ -128,7 +140,7 @@ func (c *httpConnection) probe(ctx context.Context, authenticate func(*http.Requ
 	}
 
 	digest := c.credentialDigest("")
-	status, err := upstream.Probe(ctx, c.config.BaseURL, *c.config.Verify, c.policy, func(r *http.Request) error {
+	status, err := upstream.Probe(ctx, c.config.BaseURL, *c.config.Verify, c.config.Request, func(r *http.Request) error {
 		if err := authenticate(r); err != nil {
 			return err
 		}

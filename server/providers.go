@@ -6,7 +6,6 @@ import (
 
 	upstream "alloy/internal/http"
 	"alloy/internal/nodesession"
-	providerproxy "alloy/internal/provider/proxy"
 	"alloy/internal/wire"
 	"alloy/provider"
 )
@@ -25,11 +24,12 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 		return errors.New("providers must be registered before Run")
 	}
 
-	if s.providers[name] != nil {
+	resource := "provider/" + name
+	if s.httpConnections[resource] != nil {
 		return errors.New("provider already registered")
 	}
 
-	runtime, authID, err := s.compileAuthLocked("provider/"+name, config.BaseURL, config.Auth, config.AuthPolicy)
+	runtime, authID, err := s.compileAuthLocked(resource, config.BaseURL, config.Auth, config.AuthPolicy)
 	if err != nil {
 		return err
 	}
@@ -39,29 +39,7 @@ func (s *Server) AddProvider(name string, config provider.Config) error {
 		return err
 	}
 
-	connection, err := s.compileHTTP(config.HTTP, runtime)
-	if err != nil {
-		return err
-	}
-
-	gateway, err := providerproxy.New(providerproxy.Config{
-		BaseURL: config.BaseURL, Auth: connection.authenticate,
-		Request: connection.policy, ObserveResponse: connection.observe,
-		Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes,
-	})
-	if err != nil {
-		return err
-	}
-
-	if s.providers == nil {
-		s.providers = make(map[string]*providerproxy.Gateway)
-	}
-
-	s.providers[name] = gateway
-	s.commitAuthLocked(authID, "provider/"+name, runtime)
-	s.commitHTTP("provider/"+name, connection)
-
-	return nil
+	return s.registerHTTPLocked(resource, config.HTTP, authID, runtime)
 }
 
 func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +53,7 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	client, ok := s.clientLocked(r)
 	allowed := client.local || client.providers[name]
-	gateway := s.providers[name]
+	connection := s.httpConnections["provider/"+name]
 	s.mu.Unlock()
 
 	if !ok {
@@ -83,7 +61,7 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !allowed || gateway == nil {
+	if !allowed || connection == nil {
 		http.Error(w, "provider access denied", http.StatusForbidden)
 		return
 	}
@@ -95,5 +73,5 @@ func (s *Server) providerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gateway.ServeHTTP(w, r)
+	connection.gateway.ServeHTTP(w, r)
 }

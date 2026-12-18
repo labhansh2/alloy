@@ -1,4 +1,4 @@
-package proxy
+package gateway
 
 import (
 	"context"
@@ -259,5 +259,58 @@ func TestCallerGoogleKeyIsNotForwarded(t *testing.T) {
 
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("unexpected status: %d", response.Code)
+	}
+}
+
+func TestForwardingAndProbeRejectDestinationChanges(t *testing.T) {
+	var calls atomic.Int32
+
+	remote := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		calls.Add(1)
+	}))
+	defer remote.Close()
+
+	for name, mutate := range map[string]func(*http.Request){
+		"host":         func(r *http.Request) { r.Host = "other.example" },
+		"path":         func(r *http.Request) { r.URL.Path = "/other" },
+		"encoded path": func(r *http.Request) { r.URL.RawPath = "/v1/%63heck" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			auth := func(r *http.Request) error {
+				if r.URL.Path != "/v1/check" || r.Header.Get("X-Feature") != "on" {
+					t.Error("authentication ran before routing and policy")
+				}
+
+				mutate(r)
+
+				return nil
+			}
+			config := Config{BaseURL: remote.URL + "/v1", Auth: auth, Request: httpx.RequestPolicy{SetHeaders: map[string]string{"X-Feature": "on"}}}
+
+			gateway, err := New(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer gateway.Close()
+
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.SetPathValue("path", "check")
+
+			w := httptest.NewRecorder()
+			gateway.ServeHTTP(w, r)
+
+			if w.Code != http.StatusBadGateway {
+				t.Fatalf("forward status = %d", w.Code)
+			}
+
+			probe := httpx.Verification{Method: http.MethodHead, Path: "check"}
+			if status, err := httpx.Probe(t.Context(), config.BaseURL, probe, config.Request, auth); err == nil || status != 0 {
+				t.Fatalf("probe status = %d, error = %v", status, err)
+			}
+		})
+	}
+
+	if calls.Load() != 0 {
+		t.Fatal("mutated request reached upstream")
 	}
 }

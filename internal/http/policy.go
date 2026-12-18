@@ -64,6 +64,27 @@ func forbiddenStaticHeader(name string) bool {
 	return reservedCredentialHeader(name)
 }
 
+// PrepareRequest applies HTTP/provider policy to the routed request, then
+// allows authentication to sign the query without changing the destination.
+func PrepareRequest(r *http.Request, policy RequestPolicy, authenticate func(*http.Request) error) error {
+	before := *r.URL
+	StripCallerAuthority(r.Header)
+
+	if err := policy.Apply(r); err != nil {
+		return ErrUnavailable
+	}
+
+	if err := authenticate(r); err != nil {
+		return err
+	}
+
+	if !SameDestination(r, before) {
+		return ErrUnavailable
+	}
+
+	return nil
+}
+
 // Apply runs after caller authority stripping and before credential injection.
 func (p RequestPolicy) Apply(r *http.Request) error {
 	if len(p.StripQuery) > 0 {

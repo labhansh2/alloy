@@ -17,11 +17,9 @@ import (
 	"alloy/internal/events"
 	"alloy/internal/wire"
 
-	httpgateway "alloy/internal/http/gateway"
 	mcpproxy "alloy/internal/mcp/proxy"
 
 	"alloy/internal/nodesession"
-	providerproxy "alloy/internal/provider/proxy"
 
 	"alloy/service"
 	"alloy/tunnel"
@@ -39,8 +37,6 @@ type Server struct {
 	loggingIn        bool
 	addr             string
 	ready            chan struct{}
-	providers        map[string]*providerproxy.Gateway
-	httpServices     map[string]*httpgateway.Gateway
 	authNamespace    string
 	authProfiles     map[string]service.Auth
 	authRuntimes     map[string]*authRuntime
@@ -266,12 +262,8 @@ func (s *Server) closeGateways() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, gateway := range s.httpServices {
-		gateway.Close()
-	}
-
-	for _, gateway := range s.providers {
-		gateway.Close()
+	for _, connection := range s.httpConnections {
+		connection.gateway.Close()
 	}
 
 	for _, gateway := range s.mcps {

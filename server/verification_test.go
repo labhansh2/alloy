@@ -69,14 +69,24 @@ func TestVerificationIsExplicitAndCredentialBound(t *testing.T) {
 
 func TestCandidateFailureDoesNotReplaceCredentialOrEvidence(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer good-key" {
+		if r.URL.Path == "/models" && r.Header.Get("Authorization") != "Bearer good-key" {
 			w.WriteHeader(http.StatusUnauthorized)
 		}
 	}))
 	defer upstream.Close()
 
-	srv := server.New(server.WithCredentialStore("http/api", &authMemoryStore{}))
-	if err := srv.AddHTTP("api", service.HTTP{BaseURL: upstream.URL, Auth: service.APIKey{Header: "Authorization"}, Verify: &service.Verification{Path: "check"}}); err != nil {
+	srv := server.New(server.WithCredentialStore("shared", &authMemoryStore{}))
+	if err := srv.AddAuth("shared", service.APIKey{}); err != nil {
+		t.Fatal(err)
+	}
+
+	config := service.HTTP{BaseURL: upstream.URL, Auth: service.Use("shared", service.Bearer()), Verify: &service.Verification{Path: "check"}}
+	if err := srv.AddHTTP("api", config); err != nil {
+		t.Fatal(err)
+	}
+
+	config.Verify = &service.Verification{Path: "models"}
+	if err := srv.AddProvider("api", custom.Provider(config)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,7 +98,7 @@ func TestCandidateFailureDoesNotReplaceCredentialOrEvidence(t *testing.T) {
 	}
 
 	before, err := srv.AuthStatus(t.Context(), "http/api")
-	if err != nil || before.Verification.State != "verified" {
+	if err != nil || before.Verification.State != "verified" || before.Verification.Path != "check" {
 		t.Fatal(before, err)
 	}
 
@@ -101,7 +111,7 @@ func TestCandidateFailureDoesNotReplaceCredentialOrEvidence(t *testing.T) {
 		t.Fatal("failed candidate changed active evidence", before, after, err)
 	}
 
-	if result, err := srv.VerifyAuth(t.Context(), "http/api"); err != nil || result.State != "verified" {
+	if result, err := srv.VerifyAuth(t.Context(), "provider/api"); err != nil || result.State != "verified" || result.Path != "models" {
 		t.Fatal("failed candidate changed saved key", result, err)
 	}
 }

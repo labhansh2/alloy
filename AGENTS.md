@@ -41,7 +41,7 @@
 
 Alloy is still taking shape. This map describes the current stage, not a rigid or final architecture. Package layout and responsibility boundaries are provisional and may change when a clearer design emerges. Do not preserve a boundary merely because it is listed here; update this guidance and the owning docs when the design changes. Structural flexibility does not weaken authorization or credential-safety requirements.
 
-- `server/`: capability registration, client grants, request authorization/routing, and shared authentication lifecycle coordination.
+- `server/`: capability registration, client grants, request authorization/routing, and shared authentication lifecycle coordination. `http_connection.go` registers HTTP and provider gateways and tracks verification evidence per resource.
 - `node/`: client-side capability resolution, native connection settings, and event operations; nodes do not receive upstream credentials.
 - `provider/`, `service/`, `mcp/`: public connection/auth declarations and protocol adapters. Provider packages supply defaults, declarative policy, and native SDK configuration; shared preset metadata and policy values live in `internal/provider/presets/`. MCP retains its protocol-specific authorization and session policy.
 - `internal/wire/`: shared server/node routes, messages, and protocol limits. Older revisions use `internal/*/wire`; consolidate those contracts here rather than add more per-resource wire packages. Wire contracts do not implement forwarding or grant access.

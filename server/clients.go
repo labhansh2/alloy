@@ -96,7 +96,7 @@ func (s *Server) AddClient(name string, config Client) error {
 
 	httpGrants := make(map[string]bool, len(config.HTTP))
 	for _, name := range config.HTTP {
-		if s.httpServices[name] == nil {
+		if s.httpConnections["http/"+name] == nil {
 			return errors.New("client requests an unregistered HTTP service")
 		}
 
@@ -104,7 +104,7 @@ func (s *Server) AddClient(name string, config Client) error {
 	}
 
 	for _, name := range config.Providers {
-		if s.providers[name] == nil {
+		if s.httpConnections["provider/"+name] == nil {
 			return errors.New("client requests an unregistered provider")
 		}
 
