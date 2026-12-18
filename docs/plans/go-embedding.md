@@ -1,6 +1,17 @@
 # Go embedding, local discovery and access: architecture and delivery plan
 
-**Status:** proposed implementation sequence after [#23](https://github.com/labhansh2/alloy/pull/23). Reviewed against `6e7e025`. PR numbers below are work units, not GitHub issue numbers. No phase has shipped.
+**Status:** implemented and verified on the review branches, pending merge. The original review below describes the baseline at `6e7e025`. Phase numbers below refer to the [delivery plan](https://github.com/labhansh2/alloy/pull/24).
+
+- Phase 1: [authorization #26](https://github.com/labhansh2/alloy/pull/26). Phase 2: [discovery #25](https://github.com/labhansh2/alloy/pull/25).
+- Phase 3: [ownership #27](https://github.com/labhansh2/alloy/pull/27). Phase 4: [storage #29](https://github.com/labhansh2/alloy/pull/29).
+- Phase 5: [server lifecycle #30](https://github.com/labhansh2/alloy/pull/30). Phase 6: [isolated client #28](https://github.com/labhansh2/alloy/pull/28).
+- Phase 7: [workflow and guides #31](https://github.com/labhansh2/alloy/pull/31).
+
+### Review evidence
+
+On macOS arm64, `go test -race ./server ./cmd/alloy ./internal/localstate ./node` covered grants, migration, discovery, lifecycle and CLI control isolation. The [process suite](../../examples/go-embedding/README.md) passed twice with `go test -race -count=2 ./examples/go-embedding`, including graceful and forced restarts. The [Docker suite](../../examples/isolated-client/README.md) passed with `DOCKER_CONTEXT=colima-alloy-alpha ALLOY_TEST_DOCKER=1 go test -race -count=1 ./examples/isolated-client` against Linux arm64. Selected server and discovery tests also passed inside Linux. Upstreams were synthetic and the harness check rendered configuration only. Windows was cross-built; discovery requires Linux or macOS with cgo on macOS.
+
+The review found an unbounded wait on the storage ownership lock. Phase 4 now bounds registration waits and honors startup cancellation. Legacy inbox ownership requires explicit attribution. See the [server reference](../sdk-reference/server.md) for the resulting contracts. Keep this plan active until the changes land, then record merge commits and archive it.
 
 ## Outcome
 
@@ -148,13 +159,13 @@ Ship a runnable Go example and process-level regression suite. Keep commands and
 
 **Milestone acceptance:** record commands, platforms and observed results for each item. Earlier PR tests count where indicated; rerun them together.
 
-- [ ] Construct and run the server entirely in Go, with one same-user option and no CLI or `server.json` (5, 7).
-- [ ] Register resources, an auth profile and a trusted custom driver. Verify offline inspection and explicit setup with synthetic upstreams (7).
-- [ ] Launch independent applications by server name without project enrollment. Exercise HTTP, provider, native MCP session, harness configuration and durable event delivery (5, 7).
-- [ ] Run the isolated scoped worker concurrently with broad local clients. Prove allowed work succeeds, denied work fails and explicit credentials never fall back to discovery (1, 6, 7).
-- [ ] Preserve credentials, inboxes and queued work across graceful restart and crash. Rotate runtime secrets, recover stale names and reject conflicting publishers (2–5, 7).
-- [ ] Prove session and subscription separation and verify handlers are independent of authentication mechanism (1, 3).
-- [ ] Verify retained CLI consumers use shared core primitives and cannot control embedded servers. Record any retired behavior; secondary parity is not a release gate (2, 5).
+- [x] Construct and run the server entirely in Go, with one same-user option and no CLI or `server.json` (5, 7).
+- [x] Register resources, an auth profile and a trusted custom driver. Verify offline inspection and explicit setup with synthetic upstreams (7).
+- [x] Launch independent applications by server name without project enrollment. Exercise HTTP, provider, native MCP session, harness configuration and durable event delivery (5, 7).
+- [x] Run the isolated scoped worker concurrently with broad local clients. Prove allowed work succeeds, denied work fails and explicit credentials never fall back to discovery (1, 6, 7).
+- [x] Preserve credentials, inboxes and queued work across graceful restart and crash. Rotate runtime secrets, recover stale names and reject conflicting publishers (2–5, 7).
+- [x] Prove session and subscription separation and verify handlers are independent of authentication mechanism (1, 3).
+- [x] Verify retained CLI consumers use shared core primitives and cannot control embedded servers. Record any retired behavior; secondary parity is not a release gate (2, 5).
 
 ## Common merge gate
 

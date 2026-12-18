@@ -5,18 +5,24 @@
     <br>
     alloy
   </h1>
-  <p>buid distributed persistent intelligent systems</p>
+  <p>build distributed persistent intelligent systems</p>
 </div>
 
 ### current status
 
 **Research and prototyping — not production ready.**
 
-Implemented: a Go server, local CLI, experimental TypeScript node SDK, durable events, native HTTP/provider/MCP connections, harness profiles, and encrypted credential storage. Distributed capability hosts, skills, and callable agents remain future work.
+**Go embedding is the development focus.** Build a capability server and its clients directly in Go, with durable events, native HTTP/provider/MCP connections, harness profiles, and encrypted credential storage. The public Go SDK and core runtime are the source of truth. Distributed capability hosts, skills, and callable agents remain future work.
 
-### install
+### start with go
 
-From this checkout on macOS/Linux, with Go installed:
+[Embed a server](server/README.md) and [connect a Go node](node/README.md). Trusted programs can connect by server name; give isolated workers their own credentials and grants. No CLI, project manifest, or `server.json` is required.
+
+### experimental cli
+
+The CLI, `server.json` and [TypeScript node SDK](sdk/typescript/README.md) are experimental. They may lag the Go SDK and are not guaranteed feature parity.
+
+To try the CLI from this checkout on macOS/Linux with Go installed:
 
 ```sh
 ./scripts/install.sh
@@ -24,4 +30,4 @@ From this checkout on macOS/Linux, with Go installed:
 
 Installs Alloy, starts the default local server, and enables startup and crash recovery. Then run `alloy login` to connect your accounts.
 
-[Documentation](docs/README.md) · [CLI](docs/cli.md) · [SDK](docs/sdk.md) · [Examples](examples/README.md) · [Vision](docs/vision.md)
+[Documentation](docs/README.md) · [CLI](docs/cli.md) · [Go SDK](docs/sdk.md) · [Examples](examples/README.md) · [Vision](docs/vision.md)

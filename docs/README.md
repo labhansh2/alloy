@@ -2,8 +2,8 @@
 
 Choose a starting point:
 
-- **Run a local server:** [CLI overview](cli.md), [install the CLI](../cmd/alloy/README.md#installation-and-startup), [configure connections](../cmd/alloy/README.md#capability-authoring) and [set up credentials](../cmd/alloy/README.md#resource-login-status-and-logout).
-- **Build an application:** [Go server](../server/README.md), [Go node](../node/README.md), [TypeScript node](../sdk/typescript/README.md), [API reference](sdk-reference/README.md) and [runnable examples](../examples/README.md).
+- **Build an application in Go:** [embed a server](../server/README.md), [connect a node](../node/README.md), consult the [API reference](sdk-reference/README.md) or run the [examples](../examples/README.md).
+- **Try an experimental interface:** [CLI and `server.json`](cli.md) for local daemon management, or the [TypeScript node SDK](../sdk/typescript/README.md) for consuming a Go server. These interfaces may lag the Go SDK.
 - **Understand the system:** [architecture](architecture.md), [SDK guide](sdk.md), [server behavior](server.md), [nodes](node.md) and [security](security.md).
 
 ## Integration guides

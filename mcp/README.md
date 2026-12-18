@@ -4,7 +4,7 @@ Register an existing Streamable HTTP endpoint and let authorized clients use its
 
 ## Choose upstream authentication
 
-Set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#json-first-server-definition), a URL-only MCP resource selects native negotiation.
+Set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#experimental-cli-server-definition), a URL-only MCP resource selects native negotiation.
 
 - **Negotiate:** `mcp.NativeAuthorization{}` allows an initial `initialize` request to determine whether the server is public or requires OAuth setup. A challenge never starts a browser or replays the request.
 - **Require OAuth:** use [mcp.Authorization](#register-an-oauth-protected-mcp-endpoint) for discovery, issuer approval and tokens bound to the exact resource. A generic HTTP OAuth declaration cannot substitute for MCP authorization.

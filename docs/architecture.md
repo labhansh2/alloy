@@ -4,11 +4,11 @@ An Alloy server gives programs on the same machine a shared place to configure u
 
 ## System structure
 
-CLI-managed servers read a versioned JSON definition. Embedded applications register capabilities directly in Go. Both use the same server registration and authorization logic.
+Embedded applications register capabilities directly in Go, Alloy's primary interface. The experimental CLI compiles supported declarations from `server.json` into the same core registration and authorization logic.
 
 ```mermaid
 flowchart TB
-    CLI["CLI · server.json"] --> Registry
+    CLI["Experimental CLI · server.json"] --> Registry
     Go["Go application"] --> Registry
     subgraph Server["Alloy server"]
         Registry["Resources, profiles and grants"] --> Access["Authorize the operation"]
@@ -51,7 +51,7 @@ Delivery is at least once. Handle duplicates and keep side effects idempotent: p
 
 ## Deployment boundary
 
-The default server listens on loopback. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. [Same-user access](sdk-reference/server.md#same-user-access) cannot coexist with a public tunnel.
+The default server listens on loopback. An embedded application's `Run` owns the lifetime of its opt-in same-user binding. The binding is local resource authority; only a CLI-managed daemon has the separate CLI control listener. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. [Same-user access](sdk-reference/server.md#same-user-access) cannot coexist with a public tunnel.
 
 ## Proposed communication and discovery
 

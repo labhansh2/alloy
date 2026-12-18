@@ -1,6 +1,6 @@
 # Embed an Alloy server in Go
 
-Use `alloy/server` when your application owns startup, shutdown and client grants. For a personal server managed by the CLI, follow the [CLI guide](../cmd/alloy/README.md). The examples use the repository's `alloy` module and assume a caller context `ctx`.
+Use `alloy/server` to run a capability server in your Go application. Define its resources and access policy in code, then run it under your application's context. You do not need a CLI daemon or `server.json`. The examples use the repository's `alloy` module and assume a caller context `ctx`.
 
 ## Register a resource and a client
 
@@ -22,7 +22,7 @@ if err := srv.AddClient("worker", server.Client{
 return srv.Run(ctx)
 ```
 
-`WithName` selects a stable namespace for managed credentials. To provision the key, use a separate setup path after registration and before `Run`:
+`WithName` provides the default durable namespace. It grants no access and does not publish the server. To provision the key, use a separate setup path after registration and before `Run`:
 
 ```go
 // Additional import: "alloy/service".
@@ -30,6 +30,19 @@ return srv.LoginAuth(ctx, service.LoginOptions{}, "provider/openai")
 ```
 
 A successful setup saves the managed credential for future starts. For other methods, see [authentication setup](../service/README.md#explicit-setup-and-inspection). Keep the upstream key on the server.
+
+## Let trusted local programs connect by name
+
+To use the same provider from applications running under your OS account, construct the server with:
+
+```go
+srv := server.New(
+    server.WithName("example"),
+    server.WithAccess(server.SameUser()),
+)
+```
+
+Register the provider and call `srv.Run(ctx)` as above. A [local Go program](../node/README.md#discover-a-same-user-server) can use `ServerName: "example"` after readiness. It does not need `AddClient` or a copy of the bearer token. Same-user access covers every configured resource and event subject. Keep the private binding on this machine and use a separate scoped token for each worker that cannot read it. `AddClient` and named discovery can coexist. See [same-user access](../docs/security.md#same-user-access) for filesystem requirements and the trust boundary.
 
 ## Compose resources
 
@@ -70,9 +83,9 @@ Grant the producer permission to publish requests and the result consumer permis
 
 ## Choose durable storage
 
-Restart with the same name, OS user config directory and `ALLOY_HOME` to reopen your credentials and events. If another project also uses the alias `example`, give that project its own stable namespace, for example `server.New(server.WithName("example"), server.WithStorageNamespace("lab.example"))`. Changing the namespace also selects different managed credentials. A namespace already bound to another alias or Alloy home fails registration or startup.
+Restart with the same alias, namespace, OS user config directory and `ALLOY_HOME` to reopen your managed credentials and events. The default named SQLite file lives at `alloy/servers/<sha256-of-namespace>/events.sqlite` under the OS user config directory. Managed credentials are stored separately in the encrypted credential store. If a different project also uses the alias `example`, give it its own stable namespace, for example `server.New(server.WithName("example"), server.WithStorageNamespace("lab.example"))`. Changing the namespace selects different managed credentials as well as a different default event file; it does not move existing data. A namespace already bound to another alias or Alloy home fails registration or startup. Distinct namespaces do not allow two same-user publishers with the same name in one Alloy home.
 
-Older Go servers shared one default event file. If it exists and this server has no named database yet, `Run` returns an error requiring an explicit choice. To keep the existing managed credentials and start isolated events, set `server.WithStorageNamespace("example")` alongside `server.WithName("example")`. To keep using the old history, first verify which server owns it, stop other users of the file and configure its path before every start:
+Older Go servers shared one default event file. If it exists and this server has no named database yet, implicit selection fails before readiness. To keep the existing managed credentials and start isolated events, set `server.WithStorageNamespace("example")` alongside `server.WithName("example")`. To keep using the old history, first verify which server owns it, stop other users of the file and configure its path before every start:
 
 ```go
 // Additional imports: "os", "path/filepath".
@@ -96,11 +109,11 @@ return server.MigrateEventStore(ctx, path, map[server.LegacySubscription]string{
 })
 ```
 
-The [upgrade](../docs/sdk-reference/server.md#legacy-event-recovery) keeps producers and delivery history intact. Running work returns to pending with its old lease invalidated. If the transaction failed and the version remains 0, correct the mapping or storage issue and retry. At version 1, restart with the same path and the intended grants. Older binaries cannot use the upgraded store.
+The [upgrade](../docs/sdk-reference/server.md#legacy-event-recovery) keeps producers and delivery history intact. Running work returns to pending with its old lease invalidated. If migration returns an error, check `PRAGMA user_version` before retrying: it can report a close error after commit. If the version is still 0, correct the mapping or storage issue and retry. At version 1, restart with the same path and intended grants. Older binaries cannot use the upgraded store.
 
 ## Run and stop
 
-`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After readiness, pass `"http://" + srv.Addr()` to scoped clients. To use same-user discovery, add `server.WithAccess(server.SameUser())` alongside `WithName` and configure trusted local nodes with `node.Config.ServerName`. The private binding is available at readiness; clients must resolve it again after restart. See [same-user access](../docs/sdk-reference/server.md#same-user-access).
+`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After readiness, pass `"http://" + srv.Addr()` to scoped clients. If same-user access is enabled, the private resource binding is available at readiness. On graceful shutdown the server withdraws it before closing resources and releases its name last. A stale record after a crash does not resolve. After either kind of restart, create a fresh node and discard any old resolved native clients. See [lifecycle guarantees](../docs/sdk-reference/server.md#running-the-server).
 
 An optional [MCP tunnel](../tunnel/README.md) has separate readiness and requires scoped access. Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.
 

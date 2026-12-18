@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"alloy/internal/localstate"
+	"alloy/node"
 	"alloy/server"
 	"alloy/service"
 )
@@ -25,27 +28,61 @@ func TestIsolatedClient(t *testing.T) {
 		t.Skip("set ALLOY_TEST_DOCKER=1 to run Docker isolation checks")
 	}
 
-	runIsolatedClient(t, server.New())
+	runIsolatedClient(t, server.New(), "")
 }
 
-// Pass a configured, unstarted server to exercise the same boundary with local discovery enabled.
-func runIsolatedClient(t *testing.T, srv *server.Server) {
+func TestIsolatedClientWithSameUserAccess(t *testing.T) {
+	if os.Getenv("ALLOY_TEST_DOCKER") != "1" {
+		t.Skip("set ALLOY_TEST_DOCKER=1 to run Docker isolation checks")
+	}
+
+	const alias = "isolated"
+
+	t.Setenv("ALLOY_HOME", filepath.Join(t.TempDir(), ".alloy"))
+
+	// Keep the real home for Docker's config and VM bind mounts. Only this
+	// server's randomly named metadata directory touches user config.
+	namespace := "isolated-" + strings.ToLower(rand.Text())
+	state, err := localstate.BindStorage(t.Context(), alias, namespace)
+	check(t, err)
+	t.Cleanup(func() { check(t, os.RemoveAll(state)) })
+
+	srv := server.New(server.WithName(alias), server.WithStorageNamespace(namespace), server.WithAccess(server.SameUser()))
+	runIsolatedClient(t, srv, alias)
+}
+
+// Exercise the same container against either an explicit-only or a same-user server.
+func runIsolatedClient(t *testing.T, srv *server.Server, alias string) {
 	image := buildConsumer(t)
 	key, owner, short, long := rand.Text(), rand.Text()+rand.Text(), rand.Text()+rand.Text(), rand.Text()+rand.Text()
 	secrets := []string{key, owner, short, long}
 	t.Setenv("ISOLATED_UPSTREAM_KEY", key)
 
-	var calls atomic.Int32
+	var reportCalls, privateCalls atomic.Int32
 
-	for _, name := range []string{"reports", "private"} {
+	for name, body := range map[string]string{"reports": "daily report", "private": "daily private"} {
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			calls.Add(1)
-
-			if name != "reports" || r.URL.Path != "/daily" || r.Header.Get("X-Key") != key || r.Header.Get("Authorization") != "" {
+			if r.URL.Path != "/daily" || r.Header.Get("X-Key") != key || r.Header.Get("Authorization") != "" {
 				t.Error("unexpected upstream access")
 			}
 
-			_, _ = io.WriteString(w, "daily report")
+			switch name {
+			case "reports":
+				// Run the broad host operation while the first scoped
+				// container request is still in flight.
+				if reportCalls.Add(1) == 1 && alias != "" {
+					if err := checkSameUserClient(r.Context(), srv, alias, long); err != nil {
+						t.Error(err)
+						http.Error(w, "host discovery check failed", http.StatusBadGateway)
+
+						return
+					}
+				}
+			case "private":
+				privateCalls.Add(1)
+			}
+
+			_, _ = io.WriteString(w, body)
 		}))
 		t.Cleanup(upstream.Close)
 		check(t, srv.AddHTTP(name, service.HTTP{
@@ -77,7 +114,7 @@ func runIsolatedClient(t *testing.T, srv *server.Server) {
 			t.Fatalf("expected %s access", want)
 		}
 
-		if got := calls.Load(); got != count {
+		if got := reportCalls.Load(); got != count {
 			t.Fatalf("upstream calls: got %d, want %d", got, count)
 		}
 	}
@@ -94,6 +131,71 @@ func runIsolatedClient(t *testing.T, srv *server.Server) {
 	run(revocable, "inactive", 2)
 	time.Sleep(time.Until(expiry))
 	run(expiring, "inactive", 2)
+
+	var wantPrivate int32
+
+	if alias != "" {
+		check(t, checkSameUserClient(t.Context(), srv, alias, long))
+
+		wantPrivate = 2
+	}
+
+	if got := privateCalls.Load(); got != wantPrivate {
+		t.Fatalf("private upstream calls: got %d, want %d", got, wantPrivate)
+	}
+}
+
+func checkSameUserClient(ctx context.Context, srv *server.Server, alias, token string) error {
+	// The container uses the same display label; discovery, not the label,
+	// gives this host client broad authority.
+	n, err := node.New(node.Config{Name: label, ServerName: alias})
+	if err != nil {
+		return err
+	}
+
+	private, err := n.HTTP(ctx, "private")
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, private.BaseURL()+"daily", nil)
+	if err != nil {
+		return err
+	}
+
+	resp, err := private.HTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	if resp.StatusCode != http.StatusOK || string(body) != "daily private" {
+		return errors.New("named host client could not reach the private upstream")
+	}
+
+	if _, err := n.Publish(ctx, "private.read", true); err != nil {
+		return err
+	}
+
+	// This process can see the live local binding. Explicit configuration
+	// must preserve the scoped decision even here.
+	for _, explicit := range []string{token, token + "x", ""} {
+		client, err := node.New(node.Config{Name: label, ServerURL: "http://" + srv.Addr(), ClientToken: explicit})
+		if err != nil {
+			return err
+		}
+
+		if _, err := client.HTTP(ctx, "private"); err == nil {
+			return errors.New("explicit client resolved private access through local discovery")
+		}
+	}
+
+	return nil
 }
 
 func startServer(t *testing.T, srv *server.Server) string {

@@ -6,11 +6,13 @@ From the repository root, with Go and a trusted local Linux Docker engine:
 DOCKER_CONTEXT=colima-alloy-alpha ALLOY_TEST_DOCKER=1 go test -race -count=1 -v ./examples/isolated-client
 ```
 
-Select your own Docker context if its name differs. Without the opt-in the test skips. Check for `PASS` on `TestIsolatedClient`; `-count=1` prevents a cached result.
+Select your own Docker context if its name differs. Without the opt-in the test skips. Check for `PASS` on `TestIsolatedClient` and `TestIsolatedClientWithSameUserAccess`; `-count=1` prevents a cached result.
 
 The host starts two fake HTTP services and an embedded Alloy server on `127.0.0.1`. It cross-compiles [the consumer](main.go) for the daemon architecture and builds a scratch image from just that binary and a Dockerfile. Each non-root container receives the endpoint as an argument and a single read-only token file. The host creates each file in a private `0700` directory under `~/.cache` so the VM can mount it. Only the file is mounted; its `0444` mode lets the container's distinct UID read it.
 
 The consumer checks that named lookup of `isolated` fails, reads a report and publishes `reports.read`. Direct requests with the `owner` label must still get 403 for the private resource and subject, and 401 for altered or absent credentials. The host restarts the same containers after revocation and expiry, expects 401, and checks that only the two authorized reads reached the upstreams. It inspects Docker settings and scans captured output for the generated credentials.
+
+The second test runs the same consumer against a host with `server.SameUser()` enabled. While the container's report request is in flight, a host node resolves `ServerName: "isolated"` and uses the private gateway and subject the container cannot access. The host can still do that work after the scoped credentials expire or are revoked. Explicit host clients with scoped, incorrect or missing tokens cannot inherit the discoverable authority. The host uses temporary discovery and event paths and its own disposable storage namespace; Docker and the bind mount still use the real home directory.
 
 ## Networking and cleanup
 

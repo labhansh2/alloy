@@ -8,7 +8,7 @@ Imagine a script that reads a research question from a file and asks a model for
 
 Later, a watcher could submit questions whenever a document changes. The same summarization function can run inside a subscription handler. Now there is a reason to keep the process running: it is waiting for work. A separate program can subscribe to the summaries and build a daily briefing without knowing how the questions were collected.
 
-The Go SDK supports both versions, including general HTTP services, inference providers, MCP and harness profiles. The experimental TypeScript SDK supports providers, MCP, profiles and events with a caller-supplied `fetch`. See [the SDK guide](sdk.md) for how each client connects and [the event flow](#event-delivery-flow) for what survives downtime.
+The Go SDK supports both versions, including general HTTP services, inference providers, MCP and harness profiles. The experimental TypeScript SDK supports providers, MCP, profiles and events with a caller-supplied `fetch` and explicit endpoint and token. It does not resolve a Go server by name. See [the SDK guide](sdk.md) for how each client connects and [the event flow](#event-delivery-flow) for what survives downtime.
 
 ## Identity and access
 
@@ -18,7 +18,7 @@ There are three independent facts about a local program:
 - **Its binding** identifies the server and supplies an Alloy credential. The server authorizes operations through that credential. Two processes with different names can share the same authority.
 - **Its execution state** records whether an application or the CLI has started a process. A registered project may be stopped, and an unregistered process may use the SDK.
 
-An explicit client binding can carry scoped grants. A same-user binding trusts readers of the protected binding with the server's full local resource authority. The server rotates the runtime credential at restart, so previously constructed nodes need a fresh binding. See [access modes](security.md#current-access-modes).
+Use an explicit URL and token for a scoped client. For a trusted Go program, supply `ServerName` to discover a server that opted into same-user access. Lookup reads a protected binding in the same Alloy home, without contacting the server or consulting CLI project registration. The binding grants full local resource authority; an isolated worker must have no access to it. Recreate the node and any resolved native clients after a server restart. A failed name lookup or an explicit credential rejection does not fall back to another binding. See [access modes](security.md#current-access-modes).
 
 ## Connection resolution
 
@@ -54,7 +54,7 @@ return inbox.Run(ctx, func(ctx context.Context, event node.Event) error {
 
 Here `summarize` is application code. It validates the request and calls the selected model. The worker's client needs permission to subscribe to `research.requested.v1` and publish to `research.completed.v1`. The watcher needs its own publish grant. A briefing program would open a separate inbox on the completion subject.
 
-Returning `nil` acknowledges the request. Returning an error reports a failed attempt. The same node and handler context carry the request's lineage into the completion event, which makes it possible to trace a summary back to the question that produced it.
+For a scoped worker, the registered client owns its inbox regardless of the node's display name. In same-user mode, reuse the same node name to reopen its inbox. Those namespaces are separate, so a local worker with the same display name as a scoped client does not inherit that client's inbox. Returning `nil` acknowledges the request. Returning an error reports a failed attempt. The same node and handler context carry the request's lineage into the completion event, which makes it possible to trace a summary back to the question that produced it.
 
 ### Event delivery flow
 
@@ -85,7 +85,7 @@ The consumer executes handlers serially within a subscription object. Cancellati
 
 A durable inbox can accumulate work while its consumer is offline. Neither the arrival of work nor a project registration starts the consumer. The application or its operator owns startup, dependencies, supervision and cleanup.
 
-The CLI can launch a local command in the foreground and track its process. The optional Go handshake uses a separate WebSocket to record a connected session. A session carries neither capability calls nor events. An anonymous handshake is possible, so a session alone proves neither application health nor authority. Removing a registration leaves source files and running processes untouched.
+The CLI can launch a local command in the foreground and track its process. The optional Go handshake uses a separate WebSocket to record a connected session. A session carries neither capability calls nor events. An anonymous handshake is possible, so a session alone proves neither application health nor authority. Embedded servers can read live handshakes with `ConnectedNodes`; the application owns any decisions based on those observations. Removing a registration leaves source files and running processes untouched.
 
 For practical setup see [Go nodes](../node/README.md), [TypeScript nodes](../sdk/typescript/README.md) and [local projects](../cmd/alloy/README.md#local-node-projects-and-yaml-definitions).
 
