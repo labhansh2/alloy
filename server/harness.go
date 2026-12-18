@@ -49,7 +49,7 @@ func (s *Server) AddHarnessProfile(name string, profile harness.Profile) error {
 		return errors.New("harness profile already registered")
 	}
 
-	if s.providers[profile.Provider] == nil {
+	if s.httpConnections["provider/"+profile.Provider] == nil {
 		return errors.New("harness profile references an unregistered provider")
 	}
 

@@ -4,10 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	gateway "alloy/internal/http/gateway"
 	"alloy/internal/nodesession"
 	"alloy/internal/wire"
-
 	"alloy/service"
 )
 
@@ -24,34 +22,17 @@ func (s *Server) AddHTTP(name string, config service.HTTP) error {
 		return errors.New("HTTP services must be registered before Run")
 	}
 
-	if s.httpServices[name] != nil {
+	resource := "http/" + name
+	if s.httpConnections[resource] != nil {
 		return errors.New("HTTP service already registered")
 	}
 
-	runtime, id, err := s.compileAuthLocked("http/"+name, config.BaseURL, config.Auth, service.Policy{})
+	runtime, id, err := s.compileAuthLocked(resource, config.BaseURL, config.Auth, service.Policy{})
 	if err != nil {
 		return err
 	}
 
-	connection, err := s.compileHTTP(config, runtime)
-	if err != nil {
-		return err
-	}
-
-	proxy, err := gateway.New(gateway.Config{BaseURL: config.BaseURL, Auth: connection.authenticate, Request: connection.policy, ObserveResponse: connection.observe, Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes})
-	if err != nil {
-		return err
-	}
-
-	if s.httpServices == nil {
-		s.httpServices = make(map[string]*gateway.Gateway)
-	}
-
-	s.httpServices[name] = proxy
-	s.commitAuthLocked(id, "http/"+name, runtime)
-	s.commitHTTP("http/"+name, connection)
-
-	return nil
+	return s.registerHTTPLocked(resource, config, id, runtime)
 }
 
 func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +46,7 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	client, ok := s.clientLocked(r)
 	allowed := client.local || client.http[name]
-	proxy := s.httpServices[name]
+	connection := s.httpConnections["http/"+name]
 	s.mu.Unlock()
 
 	if !ok {
@@ -73,7 +54,7 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !allowed || proxy == nil {
+	if !allowed || connection == nil {
 		http.Error(w, "HTTP access denied", http.StatusForbidden)
 		return
 	}
@@ -85,5 +66,5 @@ func (s *Server) httpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proxy.ServeHTTP(w, r)
+	connection.gateway.ServeHTTP(w, r)
 }

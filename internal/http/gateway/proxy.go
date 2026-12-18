@@ -8,10 +8,8 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
 	"time"
 
 	upstream "alloy/internal/http"
@@ -25,14 +23,9 @@ type Gateway struct {
 }
 
 func New(config Config) (*Gateway, error) {
-	u, err := url.Parse(config.BaseURL)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("invalid upstream HTTP base URL")
-	}
-
-	ip := net.ParseIP(u.Hostname())
-	if u.Scheme != "https" && !(u.Scheme == "http" && ip != nil && ip.IsLoopback()) {
-		return nil, errors.New("upstream HTTP requires HTTPS or explicit loopback HTTP")
+	u, err := upstream.URL(config.BaseURL)
+	if err != nil {
+		return nil, err
 	}
 
 	if !upstream.SafePath(u.Path) || config.Auth == nil || config.Timeout < 0 || config.MaxRequestBytes < 0 {
@@ -59,11 +52,6 @@ func New(config Config) (*Gateway, error) {
 			r.Out.URL.Path = "/" + r.In.PathValue("path")
 			r.Out.URL.RawPath = ""
 			r.SetURL(u)
-
-			// Remove Alloy authority, ambient cookies, forwarding identity, and
-			// common auth headers before the server authenticator runs. Native
-			// service-specific policy belongs in the registered authenticator.
-			upstream.StripCallerAuthority(r.Out.Header)
 		},
 		Transport: upstream.ResponseTransport{
 			Base:            authenticatedTransport{base: transport, auth: config.Auth, policy: policy},
@@ -131,17 +119,8 @@ type authenticatedTransport struct {
 }
 
 func (t authenticatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	before := *r.URL
-	if err := t.policy.Apply(r); err != nil {
-		return nil, err
-	}
-
-	if err := t.auth(r); err != nil {
-		return nil, errors.New("upstream authentication unavailable")
-	}
-
-	if !upstream.SameDestination(r, before) {
-		return nil, errors.New("authentication changed upstream destination")
+	if err := upstream.PrepareRequest(r, t.policy, t.auth); err != nil {
+		return nil, upstream.ErrUnavailable
 	}
 
 	return t.base.RoundTrip(r)

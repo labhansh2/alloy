@@ -56,17 +56,8 @@ func Probe(ctx context.Context, endpoint string, config Verification, policy Req
 		return 0, ErrUnavailable
 	}
 
-	if err := policy.Apply(r); err != nil {
-		return 0, ErrUnavailable
-	}
-
-	before := *r.URL
-	if err := authenticate(r); err != nil {
+	if err := PrepareRequest(r, policy, authenticate); err != nil {
 		return 0, err
-	}
-
-	if !SameDestination(r, before) {
-		return 0, ErrUnavailable
 	}
 
 	client := &http.Client{Transport: Origins(nativeTransport, Origin(u)), CheckRedirect: RejectRedirect}

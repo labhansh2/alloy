@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"alloy/internal/wire"
 	"alloy/mcp"
 	"alloy/provider"
 	"alloy/service"
@@ -19,6 +21,7 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 	const (
 		token   = "gateway-config-test-token-0123456789abcdef"
 		timeout = 2 * time.Minute
+		payload = "\x00\xff\x01a"
 	)
 
 	var calls atomic.Int32
@@ -30,13 +33,26 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 			t.Error("authentication mapping lost")
 		}
 
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != payload {
+			t.Error("binary upload changed")
+		}
+
 		if r.URL.Path == "/mcp" {
 			w.Header().Set("Mcp-Session-Id", "upstream-session")
+		} else if r.URL.RequestURI() != "/v1/responses?keep=a%2Fb" {
+			t.Errorf("unexpected target: %s", r.URL.RequestURI())
 		}
 	}))
 	defer upstream.Close()
 
 	auth := func(r *http.Request) error {
+		for _, name := range []string{"Cookie", "X-Api-Key", "Authorization", "X-Forwarded-Host"} {
+			if r.Header.Get(name) != "" {
+				t.Errorf("caller %s reached authenticator", name)
+			}
+		}
+
 		deadline, ok := r.Context().Deadline()
 
 		remaining := time.Until(deadline)
@@ -52,9 +68,12 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 	declaration := registerTestDriver(t, srv, callbackDriver{auth: auth})
 	t.Cleanup(srv.closeGateways)
 
-	if err := srv.AddProvider("models", provider.Config{
-		HTTP: service.HTTP{BaseURL: upstream.URL + "/v1", Auth: declaration, Timeout: timeout, MaxRequestBytes: 4},
-	}); err != nil {
+	config := service.HTTP{BaseURL: upstream.URL + "/v1/", Auth: declaration, Timeout: timeout, MaxRequestBytes: 4}
+	if err := srv.AddHTTP("models", config); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.AddProvider("models", provider.Config{HTTP: config}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,7 +84,7 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddClient("app", Client{Token: token, Providers: []string{"models"}, MCP: []string{"notes"}}); err != nil {
+	if err := srv.AddClient("app", Client{Token: token, HTTP: []string{"models"}, Providers: []string{"models"}, MCP: []string{"notes"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,37 +93,45 @@ func TestGatewayRegistrationMapsTransportSettings(t *testing.T) {
 
 		r := httptest.NewRequest("POST", path, strings.NewReader(body))
 		r.SetPathValue(kind, name)
+		r.Header.Set("Cookie", "key=caller")
+		r.Header.Set("X-Api-Key", "caller")
+		r.Header.Set("X-Forwarded-Host", "caller.example")
 		r.Header.Set("Authorization", "Bearer "+token)
 
 		w := httptest.NewRecorder()
 
-		if kind == "provider" {
-			r.SetPathValue("path", "responses")
+		r.SetPathValue("path", "responses")
+
+		switch kind {
+		case "service":
+			srv.httpHandler(w, r)
+		case "provider":
 			srv.providerHandler(w, r)
-		} else {
+		case "mcp":
 			srv.mcpHandler(w, r)
 		}
 
 		return w
 	}
 	for _, test := range []struct{ kind, name, path string }{
-		{"provider", "models", "/alloy/providers/models/http/responses"},
-		{"mcp", "notes", "/v1/mcp/notes/http"},
+		{"service", "models", wire.HTTPGatewayPath("models") + "/responses?keep=a%2Fb"},
+		{"provider", "models", wire.ProviderGatewayPath("models") + "/responses?keep=a%2Fb"},
+		{"mcp", "notes", wire.MCPGatewayPath("notes")},
 	} {
 		if w := request(test.kind, test.name, test.path, "12345"); w.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("%s request limit lost: HTTP %d", test.kind, w.Code)
 		}
 
-		if w := request(test.kind, test.name, test.path, "1234"); w.Code != http.StatusOK {
+		if w := request(test.kind, test.name, test.path, payload); w.Code != http.StatusOK {
 			t.Fatalf("%s valid request failed: HTTP %d", test.kind, w.Code)
 		}
 	}
 
-	if calls.Load() != 2 {
+	if calls.Load() != 3 {
 		t.Fatal("oversized requests reached upstream")
 	}
 
-	if w := request("mcp", "notes", "/v1/mcp/notes/http", ""); w.Code != http.StatusServiceUnavailable {
+	if w := request("mcp", "notes", wire.MCPGatewayPath("notes"), ""); w.Code != http.StatusServiceUnavailable {
 		t.Fatal("MCP session limit mapping lost")
 	}
 }

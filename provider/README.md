@@ -18,7 +18,7 @@ The CLI's [JSON-first server definition](../docs/server.md#json-first-server-def
 - `internal/credentialstore`: shared encryption, atomic file I/O, and cross-process locking.
 - `internal/http`: shared transports, HTTP authentication, managed keys, and the browser OAuth/OIDC policy engine used by declarative HTTP and provider resources.
 - `internal/provider/presets`: shared built-in endpoint/header metadata and OpenAI SIWC declarative OAuth policy values used by public adapters and CLI configuration.
-- `internal/http/gateway`: shared fixed-upstream HTTP/provider forwarding; `internal/provider/proxy` retains the provider compatibility boundary. Routes and message contracts are in `internal/wire`; the gateways enforce separate grants.
+- `internal/http/gateway`: shared fixed-upstream HTTP/provider forwarding. Routes and message contracts are in `internal/wire`; the server enforces separate grants.
 
 All providers use the server-managed key lifecycle or an explicit environment source. Inject stores through `server.WithCredentialStore`; use `LoginAuth` and `LogoutAuth` for setup/removal.
 
