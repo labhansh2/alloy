@@ -4,6 +4,7 @@ These are standalone programs, not a shipped Alloy CLI.
 
 The Codex event relay uses the experimental [TypeScript node SDK](../sdk/typescript/README.md) directly; its native harness runner is application-owned. Other Go executables continue using the Go module below.
 
+- [Go embedding](go-embedding/README.md): same-user discovery, native HTTP/provider/MCP calls and durable events across restart, without the CLI.
 - [Alpha](alpha/README.md): current Go SDK examples for provider and MCP access, plus durable node-to-node events.
 - [Native connections](native-connections/README.md): a small server declaring GitHub HTTP, AgentMail/Notion/local MCPs, and OpenAI/Gemini providers; three ordinary nodes share selected connections under separate grants.
 - [CLI auth smoke](cli-auth-smoke/README.md): a CLI-composed server with OpenAI OAuth, Notion/AgentMail/browser MCP, GitHub HTTP, and minimal live-check nodes; no Go-embedded server.
