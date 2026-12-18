@@ -92,68 +92,57 @@ Source/artifact revisions, configuration, credentials, and runtime database stat
 
 Construct and configure the server before `Run`; the application owns startup/shutdown and custom callbacks. Trusted embedded code shares application memory and OS privileges—it is not an isolated extension. Both application code and JSON definitions can be version-controlled; credentials/runtime state stay outside Git.
 
-### Start a server
+### Construct the server
 
 ```go
-srv := server.New() // import "alloy/server"
-return srv.Run(ctx)
+srv := server.New(server.WithName("example")) // import "alloy/server"
 ```
 
-`New` has no external side effects. `Run` reports warnings for unavailable auth, opens a local listener, and blocks until cancellation/failure; it never starts browser login implicitly. Capabilities may remain unavailable pending setup without blocking unrelated capabilities. Each instance runs once. `Ready()` and `Addr()` expose startup completion/address. An empty server needs no upstream account. Detailed listener and lifecycle contracts live in the [server reference](sdk-reference/server.md).
+`New` performs no I/O. `WithName` selects a stable namespace for managed credentials. Register any [shared authentication profiles](sdk-reference/authentication.md#optional-named-sharing-and-adapter-policy) before the resources that use them.
 
-### Register HTTP services
+### Register resources and grant access
 
-Embedding code registers native APIs with `srv.AddHTTP(name, service.HTTP{...})`, or inference connections with `custom.Provider(service.HTTP{...})` and known-provider `WithAuth` options. Inline auth is the default; `AddAuth`/`service.Use` opt into sharing. `LoginAuth`, `AuthStatus`, `LogoutAuth`, and explicit-network `VerifyAuth` coordinate setup, nonrenewing inspection, local removal, and configured upstream checks. See [HTTP/auth examples](../service/README.md) and the [server API](sdk-reference/server.md#explicit-authentication).
+Choose a registration by the interface the client uses. Each resource has its own name, authentication policy and capacity. The corresponding field on `server.Client` lists the names the client can resolve and use.
 
-### Register providers and grant access
+- **HTTP API:** `AddHTTP` → `Client.HTTP` → `n.HTTP`. Use a [fixed API base URL](../service/README.md#register-and-use-an-http-api) with a compatible HTTP client.
+- **Inference provider:** `AddProvider` → `Client.Providers` → `n.Provider`. Choose a [preset or custom endpoint](../provider/README.md) for a native inference SDK.
+- **Streamable HTTP MCP:** `AddMCP` → `Client.MCP` → `n.MCP`. Register an [existing server endpoint](../mcp/README.md#server-registration). Its operator owns the upstream process. A grant covers all tools on the connection, including future additions.
 
-Use a stable namespace for managed keys. This example starts with a new server and grants one client access to the OpenAI registration:
+The [native connections example](../examples/native-connections/server/main.go) illustrates how to share resources without giving every program the same access. After registering the resources, it grants the inbox reviewer and the daily briefing program access to the same two MCP connections. Only the reviewer can use Gemini; only the briefing program can use GitHub.
 
 ```go
-srv := server.New(server.WithName("example"))
-if err := srv.AddProvider("openai", openai.Provider()); err != nil {
+// Imports: "alloy/server", "os". The resources are already registered.
+if err := srv.AddClient("inbox-review", server.Client{
+    Token:     os.Getenv("ALLOY_INBOX_TOKEN"),
+    MCP:       []string{"agentmail", "notion"},
+    Providers: []string{"google"},
+}); err != nil {
     return err
 }
-if err := srv.AddClient("minimal-node", server.Client{
-    Token:     os.Getenv("ALLOY_CLIENT_TOKEN"),
-    Providers: []string{"openai"},
+if err := srv.AddClient("daily-brief", server.Client{
+    Token: os.Getenv("ALLOY_BRIEF_TOKEN"),
+    HTTP:  []string{"github"},
+    MCP:   []string{"agentmail", "notion"},
 }); err != nil {
     return err
 }
 ```
 
-Imports are `alloy/provider/openai`, `alloy/server`, and `os`. Use a protected random Alloy token, not a display name or upstream key. Nodes resolve the provider and configure a native client; gateway requests enforce provider-wide grants, expiry, and revocation. See [provider settings](sdk-reference/providers.md), [integration examples](../provider/README.md), and [forwarding behavior](#native-http-gateway-behavior).
+Generate a distinct [Alloy token](sdk-reference/server.md#client-permissions) for each client. The server checks grants at resolution and again on every request. Sharing a named authentication profile changes which resources use the same upstream credential. It leaves client grants independent.
 
-### Register MCP connections
+### Start the listener
 
-`srv.AddMCP(name, mcp.Config{...})` registers a fixed Streamable HTTP upstream; `server.Client.MCP` grants connection-wide access. Registration does not launch or host that upstream. `mcp.Authorization` supports explicit browser setup and managed refresh through the common lifecycle; trusted `service.Driver` dependencies handle genuinely custom authentication. See [MCP usage](../mcp/README.md), [API reference](sdk-reference/mcp.md), and [upstream OAuth](#upstream-mcp-oauth).
+After registering resources, grants and any [tunnel](#explicit-public-mcp-tunnel), call `srv.Run(ctx)` once. It reports local credential warnings, opens the listener and blocks until cancellation or failure. Startup never prompts for login. Missing credentials affect only the resources that require them.
 
-### OpenAI login and the minimal example
+Monitor both `srv.Ready()` and the result of `Run` so a startup failure cannot leave the caller waiting. Read `srv.Addr()` after local readiness. See the [listener lifecycle](sdk-reference/server.md#running-the-server).
 
-The alpha server configures OpenAI and Notion MCP. Perform its explicit setup, then start the server/node in separate terminals:
-
-```sh
-go run ./examples/alpha/server -login
-go run ./examples/alpha/server
-# Replace PORT with the printed server port; run in another terminal.
-go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
-```
-
-Use the examples' `.env.example` templates to set the same protected `ALLOY_CLIENT_TOKEN` on both sides. OpenAI uses an API key; setup prompts for it unless the sample is configured with `OPENAI_API_KEY` in the server environment. Notion authorization remains a browser flow. [Managed API keys](../credentials/README.md) are encrypted in the server's credential store. See the [alpha setup](../examples/alpha/README.md) for details.
+For a complete setup, [configure the Alpha server](../examples/alpha/README.md#configure-the-client-token), authorize its OpenAI and Notion connections, then [run the minimal node](../examples/alpha/README.md#run).
 
 ### Explicit public MCP tunnel
 
 `srv.EnableTunnel(ngrok.Open)` with `alloy/tunnel/ngrok` opts into MCP-only public HTTPS exposure; the alpha server provides `-tunnel`. This does not publish event/provider routes or implement remote node sessions. Grants still apply, and hosted consumers receive Alloy credentials rather than upstream secrets. Configuration, readiness, and failure/shutdown behavior live in [Tunnels](../tunnel/README.md).
 
 ## Service connections and access
-
-Providers, general HTTP services, and HTTP MCP share connection/auth foundations but retain their own adapters and access permissions:
-
-- **Provider:** native inference/service access with known-provider defaults and compatibility rules, not a universal model router.
-- **HTTP service:** an approved API connection usable through compatible HTTP/native SDK clients. Go `AddHTTP`, `node.HTTP`, independent HTTP grants, and JSON authoring are implemented.
-- **MCP:** a native MCP connection with its discovery, resource-bound authorization, sessions, and protocol behavior intact.
-
-Keep protocol adaptation, named account/auth selection, and client access grants distinct. Sharing an auth profile does not grant access to every resource that uses it. A vendor's REST, MCP, and harness credentials are not automatically interchangeable.
 
 ### Explicit no-auth upstreams
 
@@ -301,7 +290,7 @@ Records bind the resource/account to issuer/client/scope settings; incompatible 
 
 Notion is [alpha configuration](../examples/alpha/README.md#notion-hosted-mcp), not a separate public vendor package. Historical live Notion validation exercised the earlier vendor-specific flow; current generic discovery/registration flows are covered by mock OAuth tests. Legacy records are not silently migrated into the resource-bound format.
 
-### Event coordination and storage
+## Event coordination and storage
 
 The server authenticates exact-subject publication/subscription independently of node sessions. It stores each accepted event and deliveries for subscriptions that exist at acceptance in one SQLite transaction. Event history is separate from delivery state: a publish receipt means accepted, not processed, and new subscriptions do not backfill history.
 
@@ -341,7 +330,7 @@ The default database is `alloy/events/events.sqlite` beneath the OS user config 
 
 The server leases deliveries and records acknowledgments/failures; unfinished leases become eligible for redelivery after expiry/restart. The consuming program runs handlers and owns external side effects. See [node-side delivery flow](node.md#event-delivery-flow) and [exact lease/retry contracts](sdk-reference/node.md#durable-events). Retention, replay tooling, keyed sharding, and managed worker activation remain future design.
 
-### Internal implementation boundaries
+## Internal implementation boundaries
 
 - `server/` resolves grants, binds authentication profiles and coordinates setup. `auth_binding.go` validates every consumer before reuse; `auth_methods.go` constructs the driver. `http_connection.go` registers HTTP and provider connections and keeps per-resource evidence.
 - `internal/http/gateway` runs one exchange engine. `internal/http` supplies outbound transports, shared request preparation, key and OAuth/OIDC mechanics and probes. `internal/provider/presets` supplies provider defaults and policy, including OpenAI SIWC.

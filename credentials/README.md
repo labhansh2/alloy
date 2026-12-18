@@ -1,10 +1,16 @@
 # Credential storage
 
-`credentials.Delete(ctx, store)` removes an account record from the default encrypted store under its cross-process lock; custom stores may implement `Delete(context.Context) error` or fail as unsupported. It preserves other records and the shared encryption key. This is local logout, not upstream revocation.
+A store coordinates access to one opaque record. The authentication driver interprets its contents and decides when to renew credentials. The default backend encrypts records on disk and keeps the encryption key in the OS credential store.
 
-`alloy/credentials` is a small public contract for **Alloy-owned** credentials. It stores opaque bytes; it does not know whether a record holds an API key, OAuth tokens, or another integration's credential schema.
+## Store selection and renewal
 
-`internal/credentialstore` implements the default encrypted file/keyring backend. Integration-specific login, refresh, entitlement checks, and account identity rules stay with the integration.
+- **Managed credentials:** pass a stable `server.WithName(name)` when creating the server. Provider presets default to managed keys. Use [explicit setup](../docs/sdk-reference/server.md#explicit-authentication) to provision credentials.
+- **Injected store:** use `server.WithCredentialStore(id, store)` for a [named profile or inline binding](../docs/sdk-reference/credentials.md#use-a-store-with-a-server). The same mechanism works across HTTP, provider and MCP registrations.
+- **Environment key:** select `service.Environment(name)` explicitly. The server reads that variable without creating a managed key record.
+
+Records are bound to the declaration and target. Alloy leaves legacy raw keys and OpenAI account files untouched. Run explicit setup for a new managed key. For existing OAuth records, see the [upgrade guidance](../docs/security.md#vault-and-key-lifecycle).
+
+A managed OAuth driver loads, validates, renews and saves under the record lock. Transient failures preserve the saved record. Withdrawn consent or expired refresh authority can require explicit login. See [login and renewal](../docs/server.md#alloy-owned-renewal-and-availability) for browser consent and locking.
 
 ## Use from a custom integration
 
@@ -64,18 +70,10 @@ The backend uses:
 
 Credential reads reject symlinks, nonregular files, and permissive modes. Lock files and final credential directories must also be regular/private as appropriate; saves replace the destination atomically without following a destination symlink. This is not a hostile-code sandbox, a remotely accessible vault, or protection against same-user/administrator compromise or filesystem races by such an attacker. Plaintext returned to callers remains their responsibility; secure memory erasure is not promised.
 
-## Provider credentials
+## Logout and deletion
 
-All built-in provider presets use the server's shared managed API-key lifecycle and namespace by default. Explicit environment sources are also supported. OpenAI's old account and browser-login implementation has been removed. Its existing encrypted account files and keyring entries are left untouched, but are not read, migrated, or imported. Set up an API key through the server login flow.
+Use `srv.LogoutAuth` for registered resources. It reports affected consumers of a shared profile and lets the driver retain required registration metadata. Local logout cannot revoke upstream authority or recall credentials already used in flight.
 
-Google and Anthropic also retain helpers for explicitly injected managed stores. CLI-managed keys retain their raw-key records and existing namespaces. Shared HTTP authentication mechanics live in `internal/http` and do not change encrypted storage formats. Future node CLI utility authentication and credential handoff remain separate design work.
+`credentials.Delete(ctx, store)` removes an account record from the default encrypted store under its cross-process lock; custom stores may implement `Delete(context.Context) error` or fail as unsupported. It preserves other records and the shared encryption key.
 
-Encryption-key rotation, backup/import tooling, and alternate headless unlock sources are not implemented by this store. Local deletion/logout is supported as described above; remote revocation remains integration-specific.
-
-## Store selection and renewal
-
-Use [service declarations](../docs/sdk-reference/service.md) for managed records or explicitly selected environment variables. `server.WithName` supplies the managed namespace. `server.WithCredentialStore` injects a Go store for a specific binding. Record compatibility depends on the declaration and target. Alloy does not silently import legacy raw keys or OpenAI records.
-
-One owner must coordinate refresh rotation. A managed OAuth driver loads, validates, renews and saves under the record lock. A transient failure preserves the saved record; withdrawn consent or expired refresh authority can require explicit login. Shared-profile logout reports affected consumers and cannot recall credentials already used in flight.
-
-See [login and renewal](../docs/server.md#alloy-owned-renewal-and-availability) for browser consent and locking, and [backend proposals](../docs/plans/integrations.md#credential-sources-and-backend-extensions) for possible extensions.
+The default store has no encryption-key rotation, backup/import tooling or alternate headless unlock source. See [backend proposals](../docs/plans/integrations.md#credential-sources-and-backend-extensions) for possible extensions.

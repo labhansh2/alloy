@@ -107,11 +107,11 @@ err = srv.AddMCP("notion", mcp.Config{
 })
 ```
 
-Imports are `alloy/provider/openai`, `alloy/provider/custom`, and `alloy/mcp`. Anthropic and Google also offer `WithAuth`; adapters supply API-key header/setup defaults without excluding explicitly configured standard OAuth. Google's query-key/billing sanitization remains intact. Custom providers accept the same HTTP declaration, policy, verification, and limits without becoming a model router.
+The examples use `alloy/provider/openai`, `alloy/provider/custom` and `alloy/mcp`. Choose authentication according to the adapter:
 
-MCP accepts common auth through `Auth`; MCP OAuth uses `mcp.Authorization`, **not** generic `service.OAuth`. `mcp.NativeAuthorization{}` enables protocol-native negotiation without treating missing credentials as anonymous fallback. Resource discovery, issuer approval, registration, and sessions remain MCP-owned. See [MCP declaration limits](../docs/sdk-reference/mcp.md#declarative-mcp-authorization), including explicit logout/setup for replacement and caller-owned browser callbacks.
-
-Vendor `Provider()` constructors default to shared managed API-key declarations, with explicit environment selection through `WithAuth`. Use `LoginAuth` to set up a credential, `AuthStatus` to inspect it locally and `LogoutAuth` to remove local authority. HTTP/provider declarations optionally support bounded nonsecret request policy and safe upstream verification; see the [reference](../docs/sdk-reference/service.md#request-policy-and-verification). Inspection never probes.
+- **Provider preset:** every [preset package](../docs/sdk-reference/providers.md#provider-presets) offers `WithAuth`. Omit the option to use the default managed key. The preset supplies header and setup defaults and enforces its required request policy.
+- **Custom provider:** pass a `service.HTTP` declaration to `custom.Provider`. It supports the same request policy, upload and concurrency limits, and [verification checks](../docs/sdk-reference/service.md#request-policy-and-verification) as a general HTTP service.
+- **MCP:** use `mcp.Authorization{}` for resource-bound OAuth or `mcp.NativeAuthorization{}` to negotiate. See [MCP authentication modes](../docs/sdk-reference/mcp.md#declarative-mcp-authorization) for keys, public endpoints and trusted Go drivers.
 
 ## Generic OAuth without custom code
 

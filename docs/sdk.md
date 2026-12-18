@@ -72,7 +72,16 @@ Resolving settings checks access; it is not an upstream health probe or a new lo
 
 ## Durable events between Go nodes
 
-Events let independently useful programs build on one another's work. The server authorizes publish/subscribe directions separately; handlers run inside the consuming program.
+The worker below consumes requests and publishes results. To extend the earlier provider example, add this field to the worker's `server.Client` before registration:
+
+```go
+Events: server.EventGrants{
+    Subscribe: []string{"research.requested.v1"},
+    Publish:   []string{"research.completed.v1"},
+},
+```
+
+Give the producer permission to publish requests. Grant result consumers permission to subscribe to the completion subject. Inside the worker, use the handler context to link each result to its request:
 
 ```go
 inbox, err := n.Subscribe(ctx, "research", "research.requested.v1")
@@ -94,19 +103,21 @@ See [node event usage](node.md#publish-and-subscribe-to-events), [delivery/API d
 
 ## Harness profiles
 
-A harness profile is a composition recipe, not a running agent:
+To let the worker run a harness using the existing OpenAI provider, register a profile before adding the client. This example uses only the provider. Add an `MCP` list if the harness also needs tools.
 
 ```go
-err := srv.AddHarnessProfile("research", harness.Profile{
+// Import "alloy/harness".
+if err := srv.AddHarnessProfile("research", harness.Profile{
     Provider: "openai",
-    MCP:      []string{"notes"},
     Codex:    &harness.CodexOptions{Model: "selected-model"},
-})
+}); err != nil {
+    return err
+}
 ```
 
-Register dependencies first and grant the client both profile access and the independent provider/MCP permissions. `n.HarnessProfile(ctx, "research")` resolves native settings; the application still runs the harness and owns its workspace/sessions. Codex and OpenCode composition are implemented; full harness-specific configuration coverage is later work. `harness/opencode.Config` renders native JSON without writing files or launching anything.
+Add `HarnessProfiles: []string{"research"}` to the worker’s `server.Client` alongside the existing `Providers` grant. Grant any MCP dependencies separately. `n.HarnessProfile(ctx, "research")` resolves native settings; the application still runs the harness and owns its workspace/sessions. For OpenCode, supply `OpenCodeOptions` in place of `CodexOptions` and use `harness/opencode.Config` to render native JSON.
 
-See [harness reference](sdk-reference/harness.md), [composition direction](server.md#harness-options-compose-approved-capabilities), and the [native relay example](../examples/alpha/events.md#run-the-codexopencode-event-relay).
+See [harness reference](sdk-reference/harness.md), [profile grants](server.md#harness-options-compose-approved-capabilities), and the [native relay example](../examples/alpha/events.md#run-the-codexopencode-event-relay).
 
 ## Node configuration and optional session
 

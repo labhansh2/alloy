@@ -1,4 +1,4 @@
-# Packages `tunnel` and `tunnel/ngrok`
+# Public MCP tunnels
 
 A tunnel exposes authenticated MCP routes over HTTPS. All other Alloy routes stay local. The tunnel operator terminates TLS and must be trusted. See [tunnel usage and exposure](../../tunnel/README.md).
 

@@ -165,7 +165,7 @@ Each managed auth profile holds one selected ChatGPT registration. The policy pe
 
 Use SIWC for the authenticated user's own Alloy application on a runtime they control. The policy supports `GET /v1/models` and `POST /v1/responses`. Pick a model from the ChatGPT catalog and use streaming Responses with `store: false`. Availability depends on OpenAI's preview and the selected account or workspace.
 
-For the CLI-composed SIWC login and node flow, see the [CLI auth smoke example](../../examples/cli-auth-smoke/README.md). The server guide's [OpenAI example](../server.md#openai-login-and-the-minimal-example) uses an API key, not SIWC.
+For the CLI-composed SIWC login and node flow, see the [CLI auth smoke example](../../examples/cli-auth-smoke/README.md). The [Alpha server](../../examples/alpha/README.md#openai) uses an OpenAI API key.
 
 ## Authentication helpers
 

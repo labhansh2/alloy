@@ -1,4 +1,4 @@
-# Packages `harness` and `harness/opencode`
+# Harness profiles
 
 Import `alloy/harness` to describe a Codex or OpenCode configuration. Register dependencies first, then call `srv.AddHarnessProfile`. Grant `Client.HarnessProfiles` and each referenced provider and MCP connection. Resolve with `n.HarnessProfile(ctx, name)`. The caller owns workspace creation, launch and sessions. See [profile composition](../server.md#harness-options-compose-approved-capabilities).
 
@@ -13,6 +13,8 @@ type Profile struct {
 }
 func (p Profile) Validate() error
 ```
+
+Select exactly one options object. `Validate` checks the profile structure locally. It requires a valid provider name and unique, valid MCP names. Server registration checks that each dependency exists.
 
 ### Codex and OpenCode options
 
@@ -33,9 +35,7 @@ const OpenAIResponses OpenCodeAPI = "openai-responses"
 const OpenAIChatCompletions OpenCodeAPI = "openai-chat-completions"
 ```
 
-Exactly one of `Codex`/`OpenCode` is required. Provider/MCP names reference existing server registrations; MCP names must be unique, and Codex MCP names cannot contain dots. `Validate` checks structure without connecting/running anything; server registration separately resolves dependencies.
-
-- **Codex:** fields supply optional native defaults. The server does not enforce process restrictions.
+- **Codex:** MCP names cannot contain dots. Omitted fields leave the native SDK defaults in effect. The server does not enforce process restrictions.
 - **OpenCode:** supply a nonempty trimmed upstream model ID and one of the two API constants.
 
 ## Resolved connection
@@ -50,7 +50,11 @@ type Connection struct {
 
 Connection values retain the existing Alloy token/grants, not upstream credentials; the provider/MCP fields are excluded from JSON. Resolution checks profile access plus every dependency, but does not establish a workspace, thread, or process.
 
-## OpenCode rendering
+### Codex handoff
+
+Pass `conn.Profile.Codex` and the resolved connections to the application's native Codex runner. Serializing `conn` alone omits the connections. The [Alpha runner](../../examples/alpha/inference.md#run-codex-with-notion-mcp) explicitly passes settings over stdin to a JavaScript process. Keep that input out of logs.
+
+### OpenCode rendering
 
 Import `alloy/harness/opencode`:
 
@@ -59,4 +63,4 @@ const TokenEnv = "ALLOY_CLIENT_TOKEN"
 func Config(connection harness.Connection) ([]byte, error)
 ```
 
-Renders native OpenCode V2 JSON for the resolved model/protocol, provider, and remote MCP settings. Credential references use the environment variable, not an embedded token value. Writes no files and launches nothing; the caller owns workspace setup and lifecycle. See the [alpha relay](../../examples/alpha/events.md#run-the-codexopencode-event-relay).
+`Config` returns OpenCode V2 JSON for the selected model, provider protocol and MCP endpoints. It rejects a non-OpenCode profile or missing connection URLs. The caller writes the configuration and supplies `conn.Provider.Token()` as `ALLOY_CLIENT_TOKEN` to the native process. The JSON contains environment references only. See the [alpha relay](../../examples/alpha/events.md#run-the-codexopencode-event-relay).

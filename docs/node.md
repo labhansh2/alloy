@@ -29,33 +29,29 @@ if err != nil {
 
 Today, self-managed programs supply explicit connection settings and an operator-provisioned Alloy credential, or use the Go same-user CLI binding described below. A display name is metadata, not authenticated identity. The Alloy credential is not an upstream provider key; the server checks its grants separately for each capability/event operation.
 
-### Use a registered HTTP API
+## Resolve a connection
 
-`n.HTTP(ctx, "deployment-control")` returns an Alloy gateway base URL and authenticated native `http.Client`. Use ordinary `net/http` or a compatible SDK; upstream credentials stay on the server. HTTP grants are independent of provider/MCP permissions. See the [HTTP usage guide](../service/README.md) and [connection reference](sdk-reference/service.md#http-declaration-and-connection).
+Use the name the server registered. Resolution checks the client's grants and returns Alloy settings. It neither checks upstream health nor issues a narrower token. Each gateway request checks authorization again, even inside a long-lived MCP session. Keep resolved settings private and set deadlines for native calls.
 
-### Use a registered provider
+### HTTP API
 
-`n.Provider(ctx, "openai")` resolves native `BaseURL()` and `Token()` settings after checking access. The helper `openai.Client(connection)` from `alloy/provider/openai` configures the native OpenAI SDK. A one-shot inference call needs neither `n.Run` nor lifecycle goroutines.
+Call `n.HTTP(ctx, "deployment-control")`. Build a request under `conn.BaseURL()` and send it with `conn.HTTPClient()`. The client attaches the Alloy token within that gateway path. See the [HTTP request example](../service/README.md#register-and-use-an-http-api).
 
-Requests still pass through Alloy, which applies upstream authentication and rechecks authorization. Connection settings retain the client's existing Alloy grants, rather than minting narrower authority. Upstream credentials stay server-side; native requests, streams, and cleanup remain application-owned. Provider compatibility does not imply Codex compatibility or permission to execute shell tools. See [provider setup](server.md#openai-login-and-the-minimal-example) and [harness composition](server.md#harness-options-compose-approved-capabilities).
+### Inference provider
 
-Run the minimal examples in separate terminals:
+Call `n.Provider(ctx, "router")`. For an OpenRouter registration, `openrouter.Client(conn)` configures the OpenAI SDK with the Alloy endpoint and token. If configuring an SDK yourself, supply both `conn.BaseURL()` and `conn.Token()`: the provider's `HTTPClient()` leaves authentication to the SDK. See [native client examples](../provider/README.md#use-native-sdks-on-a-node).
 
-```sh
-go run ./examples/alpha/server
-# Use the URL printed by the server, replacing PORT below.
-go run ./examples/alpha/nodes/minimal-node -server http://127.0.0.1:PORT
-```
+### MCP server
 
-Both examples read `ALLOY_CLIENT_TOKEN`; use their `.env.example` templates to configure the same protected random token. Complete the alpha server's OpenAI login first. The node makes one inference call and exits.
+Call `n.MCP(ctx, "notes-work")`, then `mcp.Connect(ctx, conn)` to open a native session. Close the session when finished. `n.PublicMCP` resolves the HTTPS endpoint of an explicitly enabled tunnel under the same grant. See the [Go MCP client](../mcp/README.md#native-go-client).
 
-### Use a registered MCP connection
+### Harness profile
 
-`n.MCP(ctx, "notes-work")` returns `URL()`, `Token()`, and `HTTPClient()` for an ordinary MCP Streamable HTTP client. Use native tools, resources, and prompts directly; there is no Alloy tool-call API. Every new HTTP exchange checks grants and expiry/revocation, including exchanges in an existing MCP session. Resolving a connection does not assert upstream readiness.
+Call `n.HarnessProfile(ctx, "research")` to resolve a provider, optional MCP connections and native Codex or OpenCode options together. The server checks the profile and each dependency. Your program chooses a workspace and starts the harness. See [using resolved settings](sdk-reference/harness.md#resolved-connection).
 
-Existing harnesses can use supported gateway settings without a node handshake. Browser-origin/OAuth-only onboarding, stdio bridging, and legacy HTTP+SSE are not implemented. See [native MCP usage](../mcp/README.md) and the [gateway behavior](server.md#native-mcp-connection-gateway).
+### Run an example
 
-Harness profiles similarly supply composition/settings, not execution: `n.HarnessProfile(ctx, name)` resolves a recipe and checks its dependencies without launching a harness. See [harness profiles](sdk.md#harness-profiles).
+The [Alpha minimal node](../examples/alpha/README.md#run) first lists Notion tools, then streams an OpenAI response. [Configure the client token](../examples/alpha/README.md#configure-the-client-token) and [authenticate both services](../examples/alpha/README.md#authenticate-the-server) before running it. For an inference-only call, use the [OpenAI smoke test](../examples/native-connections/README.md#nodes-and-shared-resources).
 
 ## Publish and subscribe to events
 

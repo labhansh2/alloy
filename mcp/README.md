@@ -1,12 +1,17 @@
 # Native MCP connections
 
-The CLI's [JSON-first service model](../docs/server.md#json-first-server-definition) compiles into shared Go declarations. URL-only MCP entries select native negotiation (`NativeAuthorization{}` in Go); explicit key/OAuth/no-auth overrides remain available. MCP discovery still approves the protecting authorization server and binds tokens to the specific resource. A REST/API token or another MCP audience is not automatically interchangeable. Cross-language tools may use native MCP; managed stdio ownership and executable auth extensions remain proposals.
+Register an existing Streamable HTTP endpoint and let authorized clients use its tools, prompts and resources through their ordinary MCP SDK. The server holds upstream credentials. The client authenticates to Alloy with its own token. A grant covers the **entire connection**, including tools added later.
 
-Alloy shares a named MCP connection, not an Alloy-maintained list of tools. Use your ordinary MCP SDK or harness against its Streamable HTTP gateway. Upstream authentication stays on the server; the consumer uses a separately provisioned Alloy token.
+## Choose upstream authentication
 
-## Shared declarative authentication
+Set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#json-first-server-definition), a URL-only MCP resource selects native negotiation.
 
-`mcp.Config.Auth` accepts common inline/named auth declarations. Use `mcp.Authorization{...}` for MCP-specific OAuth, not generic HTTP OAuth; discovery, issuer/resource binding, and sessions remain MCP-owned. See the [HTTP/auth guide](../service/README.md) for setup. Callback registration and the standalone `mcp.OAuth` API are removed.
+- **Negotiate:** `mcp.NativeAuthorization{}` allows an initial `initialize` request to determine whether the server is public or requires OAuth setup. A challenge never starts a browser or replays the request.
+- **Require OAuth:** use [mcp.Authorization](#register-an-oauth-protected-mcp-endpoint) for discovery, issuer approval and tokens bound to the exact resource. A generic HTTP OAuth declaration cannot substitute for MCP authorization.
+- **Use a fixed key:** set `service.APIKey` with the header the endpoint expects, as shown below.
+- **Skip negotiation for a public endpoint:** select `service.NoAuth{}`. Clients still need an Alloy grant.
+
+See [MCP authorization](../docs/sdk-reference/mcp.md#declarative-mcp-authorization) for named profiles, protected fields and trusted Go drivers.
 
 ## Server registration
 
@@ -29,11 +34,7 @@ if err := srv.AddClient("research-app", server.Client{
 return srv.Run(ctx)
 ```
 
-The URL is an operator-selected endpoint, not a requirement to host your own server. It can point to a Vercel deployment, another existing HTTPS MCP server, or an explicitly configured literal-loopback HTTP service. Alloy hosts the gateway endpoint only; the upstream's operator still owns its deployment and process. No source code, tool wrappers, or server launch configuration is required to forward to a remote endpoint.
-
-The upstream token must be supported by that service; Alloy does not copy another application's login. Trusted custom authentication uses a `service.Driver` dependency. Use the authorization declaration below for supported upstream OAuth servers and `service.NoAuth{}` for explicitly unauthenticated endpoints. Setup uses `LoginAuth`, never ordinary requests. Do not store real tokens in source or command arguments.
-
-Registration and grants are separate. A grant covers the **entire connection, including tools/features added later**, not just selected tools. Provider grants and MCP grants are independent.
+Replace the example URL with the approved HTTPS endpoint or a literal-loopback HTTP URL. The upstream operator owns its deployment. Provision `NOTES_MCP_TOKEN` in the server environment and use a separate random [Alloy client token](../docs/sdk-reference/server.md#client-permissions) for the application. Keep both out of source files and command arguments.
 
 ## Register an OAuth-protected MCP endpoint
 
@@ -48,7 +49,7 @@ if err := srv.AddMCP("notes-work", config); err != nil {
 }
 ```
 
-Grant `"notes-work"` separately with `server.Client.MCP`. Run `srv.LoginAuth(ctx, service.LoginOptions{}, "mcp/notes-work")` explicitly to authorize; regular startup and requests reuse or refresh saved credentials without opening a browser. Use a separate profile/record for each resource and account.
+Grant `"notes-work"` separately with `server.Client.MCP`. Run `srv.LoginAuth(ctx, service.LoginOptions{}, "mcp/notes-work")` explicitly to authorize; startup inspects local state. Requests can reuse or renew saved credentials without opening a browser. Use a separate profile/record for each resource and account.
 
 - **Discovery:** Alloy reads path-based protected-resource metadata and verifies the resource URL. Set `ResourceMetadataURL` if metadata lives elsewhere on that origin. A single same-origin advertised issuer needs no extra configuration. For an external or ambiguous issuer, explicitly set `Issuer` to the approved advertised URL.
 - **Public clients:** Alloy can register a public client dynamically when the issuer supports it. Alternatively, set `ClientID` and the exact registered `RedirectURL`, for example `http://127.0.0.1:8765/oauth/callback`. Authorization requires advertised S256 PKCE. Confidential clients, client-ID metadata documents, and arbitrary discovery redirects are outside this flow.

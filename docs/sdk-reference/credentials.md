@@ -1,4 +1,4 @@
-# Package `credentials`
+# Credential stores
 
 Import `alloy/credentials`. A store coordinates access to one opaque record. The [authentication driver](authentication.md#trusted-driver-dependency) interprets that record and owns renewal. See the [storage guide](../../credentials/README.md) for an example.
 
