@@ -40,3 +40,47 @@ func TestAuthBindingFixtures(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedKeyRuntimeRequiresCompatibleConsumer(t *testing.T) {
+	srv := New()
+	if err := srv.AddAuth("shared", service.APIKey{Source: service.Environment("TEST_SHARED_KEY")}); err != nil {
+		t.Fatal(err)
+	}
+
+	const endpoint = "https://example.com/v1"
+
+	ref := service.Use("shared", service.Header("X-Key"))
+	policy := service.Policy{Account: "work"}
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+
+	first, id, err := srv.compileAuthLocked("http/first", endpoint, ref, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv.commitAuthLocked(id, "http/first", first)
+
+	for _, tc := range []struct {
+		name   string
+		ref    service.Reference
+		policy service.Policy
+	}{
+		{"application", service.Use("shared", service.Bearer()), policy},
+		{"account", ref, service.Policy{Account: "other"}},
+		{"method restriction", ref, service.Policy{Account: "work", Methods: []string{"oauth"}}},
+		{"header restriction", ref, service.Policy{Account: "work", APIKeyHeader: "Authorization"}},
+	} {
+		if _, _, err := srv.compileAuthLocked("provider/next", endpoint, tc.ref, tc.policy); err == nil {
+			t.Errorf("accepted conflicting %s", tc.name)
+		}
+	}
+
+	policy.APIKeyHeader = "x-key"
+
+	next, _, err := srv.compileAuthLocked("provider/next", endpoint, service.Use("shared"), policy)
+	if err != nil || next != first {
+		t.Fatal("compatible default did not reuse runtime", err)
+	}
+}

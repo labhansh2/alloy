@@ -2,25 +2,16 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
-	"os"
-	"regexp"
 	"slices"
-	"strings"
 
 	"alloy/credentials"
 	upstream "alloy/internal/http"
-	mcpheaders "alloy/internal/mcp"
 	mcpauth "alloy/internal/mcp/auth"
 	"alloy/internal/nodesession"
 	serviceidentity "alloy/internal/service"
-	"alloy/mcp"
 	"alloy/service"
 )
 
@@ -96,408 +87,82 @@ func (s *Server) AddAuth(name string, declaration service.Auth) error {
 	return nil
 }
 
-func cloneAuth(auth service.Auth) (service.Auth, error) {
-	switch a := auth.(type) {
-	case service.APIKey:
-		if a.Source == (service.Source{}) {
-			a.Source = service.Managed()
-		}
-
-		if err := validateSource(a.Source); err != nil {
-			return nil, err
-		}
-
-		if a.Header != "" {
-			if err := upstream.ValidateCredentialHeader(a.Header); err != nil {
-				return nil, err
-			}
-		}
-
-		if a.SetupURL != "" {
-			if _, err := upstream.URL(a.SetupURL); err != nil {
-				return nil, errors.New("invalid setup URL")
-			}
-		}
-
-		return a, nil
-	case service.OAuth:
-		if a.Source == (service.Source{}) {
-			a.Source = service.Managed()
-		}
-
-		if a.Source.Type != "managed" || a.Source.Env != "" {
-			return nil, errors.New("OAuth requires a managed credential source")
-		}
-
-		a.Scopes = slices.Clone(a.Scopes)
-		a.Policy = upstream.CloneOAuthPolicy(a.Policy)
-
-		return a, nil
-	case service.NoAuth:
-		return a, nil
-	case mcp.NativeAuthorization:
-		return a, nil
-	case service.Reference:
-		if err := nodesession.ValidateName(a.Profile); err != nil {
-			return nil, errors.New("invalid auth reference")
-		}
-
-		if len(a.Apply) > 1 {
-			return nil, errors.New("select at most one authentication application")
-		}
-
-		a.Apply = slices.Clone(a.Apply)
-
-		return a, nil
-	case service.Custom:
-		if err := nodesession.ValidateName(a.Driver); err != nil {
-			return nil, errors.New("invalid auth driver reference")
-		}
-
-		return a, nil
-	case mcp.Authorization:
-		a.Scopes = slices.Clone(a.Scopes)
-		a.IdentityFields = slices.Clone(a.IdentityFields)
-
-		return a, nil
-	default:
-		return nil, errors.New("explicit supported authentication is required; use service.NoAuth for public upstreams")
-	}
-}
-
-var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-func validateSource(source service.Source) error {
-	switch source.Type {
-	case "managed":
-		if source.Env == "" {
-			return nil
-		}
-	case "environment":
-		if environmentName.MatchString(source.Env) {
-			return nil
-		}
-	}
-
-	return errors.New("invalid credential source")
-}
-
 // compileAuthLocked prepares but does not commit a runtime until the connection
 // itself validates. It never calls any driver method or reads credentials.
-func (s *Server) compileAuthLocked(id, endpoint string, auth service.Auth, policy service.Policy) (*authRuntime, string, error) {
-	if policy.Account != "" {
-		if err := nodesession.ValidateName(policy.Account); err != nil || policy.Account == "." || policy.Account == ".." {
-			return nil, "", errors.New("invalid authentication account slot")
-		}
-	}
-
-	originalID := id
-
-	if ref, ok := auth.(service.Reference); ok {
-		if len(ref.Apply) > 1 {
-			return nil, "", errors.New("select at most one authentication application")
-		}
-
-		declaration := s.authProfiles[ref.Profile]
-		if declaration == nil {
-			return nil, "", errors.New("unknown auth profile")
-		}
-
-		id = ref.Profile
-		auth = declaration
-
-		if len(ref.Apply) == 1 {
-			header := ref.Apply[0].Header
-
-			key, ok := auth.(service.APIKey)
-			if header == "" || !ok || (key.Header != "" && !strings.EqualFold(key.Header, header)) {
-				return nil, "", errors.New("incompatible auth application")
-			}
-
-			key.Header = header
-			auth = key
-		}
-	}
-
-	declaration, err := cloneAuth(auth)
+func (s *Server) compileAuthLocked(resource, endpoint string, auth service.Auth, policy service.Policy) (*authRuntime, string, error) {
+	profile, err := s.resolveAuthLocked(resource, endpoint, auth, policy)
 	if err != nil {
 		return nil, "", err
 	}
 
-	method := declaration.AuthMethod()
-	if len(policy.Methods) > 0 && !slices.Contains(policy.Methods, method) {
-		return nil, "", errors.New("authentication method is not supported by this adapter")
-	}
+	id := profile.id
 
-	// Validate the consuming protocol on every binding, including a reference
-	// to a profile whose runtime has already been constructed by another kind.
-	switch method {
-	case "mcp_oauth", "mcp_native":
-		if !strings.HasPrefix(originalID, "mcp/") {
-			return nil, "", errors.New("MCP authorization may only authenticate an MCP resource")
-		}
-	case "oauth":
-		if strings.HasPrefix(originalID, "mcp/") {
-			return nil, "", errors.New("MCP requires mcp.Authorization, not generic OAuth")
-		}
-	}
-
-	u, err := upstream.URL(endpoint)
-	if err != nil || !upstream.SafePath(u.Path) {
-		return nil, "", errors.New("invalid service endpoint")
-	}
-
-	if key, ok := declaration.(service.APIKey); ok {
-		if key.Header != "" && policy.APIKeyHeader != "" && !strings.EqualFold(key.Header, policy.APIKeyHeader) {
-			return nil, "", errors.New("API-key application is not supported by this adapter")
-		}
-
-		if key.Header == "" {
-			key.Header = policy.APIKeyHeader
-		}
-
-		key.Header = http.CanonicalHeaderKey(key.Header)
-		if key.Header == "" {
-			return nil, "", errors.New("generic API-key authentication requires an explicit header")
-		}
-
-		if strings.HasPrefix(originalID, "mcp/") {
-			if err := mcpheaders.ValidateCredentialHeader(key.Header); err != nil {
-				return nil, "", err
-			}
-		}
-
-		if key.SetupURL == "" {
-			key.SetupURL = policy.SetupURL
-		}
-
-		declaration, err = cloneAuth(key)
-		if err != nil {
-			return nil, "", err
-		}
-	}
-	// Named sharing is intentionally conservative: API keys may share only the
-	// same origin/application. Resource-bound OAuth/MCP/custom drivers also bind
-	// the exact endpoint. No credential sharing is inferred across audiences.
-	target := upstream.Origin(u)
-	if method != "api_key" && method != "none" {
-		target = endpoint
-	}
-
-	boundDeclaration := declaration
-	if key, ok := declaration.(service.APIKey); ok {
-		// Setup guidance is not authority: fixing a documentation URL must not
-		// invalidate the credential or prevent otherwise compatible sharing.
-		key.SetupURL = ""
-		boundDeclaration = key
-	}
-	// New marker-only declarations would otherwise encode like NoAuth ({}).
-	// Preserve existing non-marker binding encodings for Go SDK consumers.
-	bindingMethod := ""
-	if method == "mcp_native" {
-		bindingMethod = method
-	}
-
-	encoded, err := json.Marshal(struct {
-		ID          string
-		Namespace   string
-		Target      string
-		Account     string
-		Method      string `json:",omitempty"`
-		Declaration service.Auth
-	}{id, s.authNamespace, target, policy.Account, bindingMethod, boundDeclaration})
-	if err != nil {
-		return nil, "", errors.New("cannot encode authentication binding")
-	}
-
-	digest := sha256.Sum256(encoded)
-
-	binding := hex.EncodeToString(digest[:])
 	if runtime := s.authRuntimes[id]; runtime != nil {
-		if runtime.binding != binding {
+		if runtime.binding != profile.binding {
 			return nil, "", errors.New("shared auth profile has incompatible endpoint, method, source, or application")
 		}
 
 		return runtime, id, nil
 	}
 
-	var (
-		store    credentials.Store
-		rawStore credentials.Store
-	)
+	rawStore, err := s.authStoreLocked(id, policy.Account, profile.declaration)
+	if err != nil {
+		return nil, "", err
+	}
 
-	needsStore := false
+	var store credentials.Store
+	if rawStore != nil {
+		store = upstream.BoundStore(rawStore, profile.binding)
+	}
+
+	runtime, err := s.newAuthRuntimeLocked(id, endpoint, profile.declaration, store)
+	if err != nil {
+		return nil, "", err
+	}
+
+	runtime.binding = profile.binding
+	runtime.store = rawStore
+
+	return runtime, id, nil
+}
+
+// Only the coordinator retains the unwrapped store for explicit deletion.
+func (s *Server) authStoreLocked(id, account string, declaration service.Auth) (credentials.Store, error) {
+	store, injected := s.authStores[id]
 
 	switch a := declaration.(type) {
 	case service.APIKey:
-		needsStore = a.Source.Type == "managed"
-	case service.OAuth, mcp.Authorization, mcp.NativeAuthorization:
-		needsStore = true
+		if a.Source.Type != "managed" {
+			return nil, nil
+		}
 	case service.Custom:
-		_, injected := s.authStores[id]
-		needsStore = injected || s.authNamespace != ""
-	}
-
-	if needsStore {
-		var injected bool
-
-		store, injected = s.authStores[id]
-		if injected && store == nil {
-			return nil, "", errors.New("injected credential store must not be nil")
-		}
-
-		if store == nil {
-			if s.authNamespace == "" {
-				return nil, "", errors.New("managed credentials require server.WithName or an injected credential store")
-			}
-
-			account := policy.Account
-			if account == "" {
-				account = "default"
-			}
-			// A refresh for one profile must not hold every unrelated profile's
-			// storage lock. Accounts within a profile retain store semantics.
-			store, err = credentials.NewStore(credentials.Namespace{Server: s.authNamespace, Integration: serviceidentity.StorageIntegration(id), Account: account})
-			if err != nil {
-				return nil, "", err
-			}
-		}
-
-		rawStore = store
-		store = upstream.BoundStore(store, binding)
-	}
-
-	var (
-		driver            service.Driver
-		currentCredential func(context.Context) (string, error)
-	)
-
-	switch a := declaration.(type) {
-	case service.APIKey:
-		manager, err := upstream.NewKeyProfile(store, a.Header, a.Source.Env)
-		if err != nil {
-			return nil, "", err
-		}
-
-		setup := service.Setup{Method: method, URL: a.SetupURL, Environment: a.Source.Env}
-		currentCredential = manager.CurrentCredential
-		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: setup,
-			login: func(ctx context.Context, options service.LoginOptions) error {
-				read := options.ReadSecret
-				if read == nil {
-					read = func(ctx context.Context) (string, error) {
-						if err := ctx.Err(); err != nil {
-							return "", err
-						}
-
-						if a.SetupURL != "" {
-							fmt.Fprintf(os.Stderr, "Create an API key at %s\n", a.SetupURL)
-						}
-
-						return upstream.ReadSecret("API key (hidden): ")
-					}
-				}
-
-				return manager.Login(ctx, options.Replace, func(ctx context.Context) (string, error) {
-					value, err := read(ctx)
-					if err != nil {
-						return "", err
-					}
-
-					if err := upstream.ValidateToken(value); err != nil {
-						return "", err
-					}
-
-					if err := s.validateKey(ctx, id, a.Header, value); err != nil {
-						return "", err
-					}
-
-					return value, nil
-				})
-			}}
-	case service.OAuth:
-		manager, err := upstream.NewOAuthProfile(upstream.OAuthProfileConfig{Issuer: a.Issuer, AuthorizationURL: a.AuthorizationURL, TokenURL: a.TokenURL,
-			ClientID: a.ClientID, RedirectURL: a.RedirectURL, Resource: a.Resource, Scopes: a.Scopes, Policy: a.Policy}, store)
-		if err != nil {
-			return nil, "", err
-		}
-
-		currentCredential = manager.CurrentCredential
-
-		setupMethod := method
-		if a.Policy != nil && a.Policy.Method != "" {
-			setupMethod = a.Policy.Method
-		}
-
-		base := builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: setupMethod},
-			login: func(ctx context.Context, options service.LoginOptions) error {
-				open := options.OpenBrowser
-				if open == nil {
-					open = upstream.OpenBrowser
-				}
-
-				if err := manager.Login(ctx, options.Replace, open); err != nil {
-					if errors.Is(err, upstream.ErrLoginRequired) {
-						return service.ErrSetupRequired
-					}
-
-					return err
-				}
-
-				return nil
-			}}
-		driver = base
-
-		if manager.RetainsRegistration() {
-			driver = logoutDriver{Driver: base, logout: manager.Logout}
+		if !injected && s.authNamespace == "" {
+			return nil, nil
 		}
 	case service.NoAuth:
-		currentCredential = func(context.Context) (string, error) { return "", nil }
-		driver = builtinDriver{inspect: func(context.Context) (string, error) { return "not_required", nil }, authenticate: func(*http.Request) error { return nil }, login: func(context.Context, service.LoginOptions) error { return nil }, setup: service.Setup{Method: method}}
-	case service.Custom:
-		factory := s.authDrivers[a.Driver]
-		if factory == nil {
-			return nil, "", errors.New("unknown trusted authentication driver")
-		}
-		// Factory construction must be side-effect-free. Execution is explicit.
-		driver, err = factory(service.DriverConfig{Endpoint: endpoint, Store: store})
-		if err != nil || driver == nil {
-			return nil, "", errors.New("could not construct authentication driver")
-		}
-	case mcp.Authorization:
-		manager, err := mcpauth.New(mcpauth.Config{URL: endpoint, Store: store, Issuer: a.Issuer, ResourceMetadataURL: a.ResourceMetadataURL, ClientID: a.ClientID, RedirectURL: a.RedirectURL, Scopes: a.Scopes, IntrospectionURL: a.IntrospectionURL, IdentityFields: a.IdentityFields})
-		if err != nil {
-			return nil, "", err
-		}
-
-		driver = builtinDriver{inspect: manager.Inspect, authenticate: manager.Authenticate, setup: service.Setup{Method: method}, login: func(ctx context.Context, options service.LoginOptions) error {
-			if options.Replace {
-				return errors.New("MCP authorization does not support replacement; use explicit logout/setup")
-			}
-
-			return manager.LoginWithBrowser(ctx, options.OpenBrowser)
-		}}
-	case mcp.NativeAuthorization:
-		manager, err := mcpauth.NewNative(mcpauth.Config{URL: endpoint, Store: store})
-		if err != nil {
-			return nil, "", err
-		}
-
-		driver = nativeMCPDriver{manager}
+		return nil, nil
 	}
 
-	header := ""
-	if key, ok := declaration.(service.APIKey); ok {
-		header = key.Header
-	} else if method == "oauth" {
-		header = "Authorization"
-	} else if bearer, ok := driver.(interface {
-		CurrentBearerCredential(context.Context) (string, error)
-	}); ok {
-		header, currentCredential = "Authorization", bearer.CurrentBearerCredential
+	if injected {
+		if store == nil {
+			return nil, errors.New("injected credential store must not be nil")
+		}
+
+		return store, nil
 	}
 
-	return &authRuntime{driver: driver, binding: binding, store: rawStore, header: header, currentCredential: currentCredential}, id, nil
+	if s.authNamespace == "" {
+		return nil, errors.New("managed credentials require server.WithName or an injected credential store")
+	}
+
+	if account == "" {
+		account = "default"
+	}
+
+	// Give each profile its own storage lock so unrelated refreshes can proceed.
+	return credentials.NewStore(credentials.Namespace{
+		Server: s.authNamespace, Integration: serviceidentity.StorageIntegration(id), Account: account,
+	})
 }
 
 func (s *Server) commitAuthLocked(id, resource string, runtime *authRuntime) {
@@ -509,49 +174,6 @@ func (s *Server) commitAuthLocked(id, resource string, runtime *authRuntime) {
 	s.authRuntimes[id] = runtime
 	s.resourceAuth[resource] = id
 }
-
-type builtinDriver struct {
-	inspect      func(context.Context) (string, error)
-	login        func(context.Context, service.LoginOptions) error
-	authenticate func(*http.Request) error
-	setup        service.Setup
-}
-
-// logoutDriver adds registration-retaining local logout to an OAuth declaration.
-type logoutDriver struct {
-	service.Driver
-	logout func(context.Context) error
-}
-
-func (d logoutDriver) Logout(ctx context.Context) error { return d.logout(ctx) }
-
-type nativeMCPDriver struct{ manager *mcpauth.Native }
-
-func (d nativeMCPDriver) Inspect(ctx context.Context) (service.Status, error) {
-	state, err := d.manager.Inspect(ctx)
-	return service.Status{State: state, Setup: service.Setup{Method: "mcp_native"}}, err
-}
-
-func (d nativeMCPDriver) Login(ctx context.Context, options service.LoginOptions) error {
-	if options.Replace {
-		return errors.New("native MCP setup does not support replacement; use explicit logout/setup")
-	}
-
-	return d.manager.Login(ctx, options.OpenBrowser)
-}
-
-func (d nativeMCPDriver) Authenticate(r *http.Request) error { return d.manager.Authenticate(r) }
-
-func (d nativeMCPDriver) ObserveResponse(r *http.Response) error { return d.manager.ObserveResponse(r) }
-
-func (d builtinDriver) Inspect(ctx context.Context) (service.Status, error) {
-	state, err := d.inspect(ctx)
-	return service.Status{State: state, Setup: d.setup}, err
-}
-func (d builtinDriver) Login(ctx context.Context, o service.LoginOptions) error {
-	return d.login(ctx, o)
-}
-func (d builtinDriver) Authenticate(r *http.Request) error { return d.authenticate(r) }
 
 // AuthStatus inspects one resource ("http/name", "provider/name", "mcp/name")
 // without refreshing, discovery, or setup. Driver failures are sanitized.
