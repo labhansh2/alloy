@@ -68,7 +68,7 @@ func (s *Subscription) Run(ctx context.Context, handler EventHandler) error
 - The server allows one active five-minute lease per subscription. Handler context expires two seconds before lease expiry; honor it, because the SDK cannot forcibly stop arbitrary code. No lease heartbeat is provided. Outcome reporting uses independently bounded cleanup of at most three seconds and remaining lease time.
 - Failed attempts retry after one second, then two seconds; the third failure is retained. Lost/expired leases can redeliver, including after server restart. Delivery is at least once, without ordering or exactly-once guarantees. Follow-up publication and input acknowledgment are not atomic.
 
-Event HTTP requests have a fifteen-second timeout around ten-second long polling. Payload validation/idempotent side effects are application-owned. Producer identity comes from the authenticated binding, with the documented same-user CLI exception. See [storage mechanics](../server.md#event-coordination-and-storage).
+Event HTTP requests have a fifteen-second timeout around ten-second long polling. Payload validation/idempotent side effects are application-owned. For scoped clients the producer uses the registered name; for [same-user access](server.md#same-user-access) it uses the validated node label. See [storage mechanics](../server.md#event-coordination-and-storage).
 
 ## Optional handshake session
 

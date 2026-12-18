@@ -18,7 +18,7 @@ There are three independent facts about a local program:
 - **Its binding** identifies the server and supplies an Alloy credential. The server authorizes operations through that credential. Two processes with different names can share the same authority.
 - **Its execution state** records whether an application or the CLI has started a process. A registered project may be stopped, and an unregistered process may use the SDK.
 
-An explicit client binding can carry scoped grants. A same-user CLI binding instead trusts the OS user with the server's full local authority. The CLI rotates the runtime credential at restart, so previously constructed nodes need a fresh binding. See [access modes](security.md#current-access-modes).
+An explicit client binding can carry scoped grants. A same-user binding trusts readers of the protected binding with the server's full local resource authority. The server rotates the runtime credential at restart, so previously constructed nodes need a fresh binding. See [access modes](security.md#current-access-modes).
 
 ## Connection resolution
 

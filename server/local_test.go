@@ -2,14 +2,20 @@ package server
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"alloy/harness"
+	"alloy/internal/localstate"
+	"alloy/internal/wire"
 	"alloy/mcp"
 	"alloy/node"
 	"alloy/provider"
@@ -18,17 +24,14 @@ import (
 )
 
 func TestLocalAccessIsExplicitAndFull(t *testing.T) {
-	srv := New()
+	root := localTestHome(t)
+	srv := New(WithName("work"), WithAccess(SameUser()))
 	token := strings.Repeat("l", 48)
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
 
 	if _, ok := srv.authenticate(r); ok {
 		t.Fatal("local authority enabled implicitly")
-	}
-
-	if err := srv.EnableLocalAccess(token); err != nil {
-		t.Fatal(err)
 	}
 
 	if err := srv.AddProvider("test", provider.Config{HTTP: service.HTTP{BaseURL: "https://example.com", Auth: service.NoAuth{}}}); err != nil {
@@ -48,17 +51,18 @@ func TestLocalAccessIsExplicitAndFull(t *testing.T) {
 	}
 
 	scopedToken := strings.Repeat("s", 48)
-	if err := srv.AddClient("scoped", Client{Token: scopedToken}); err != nil {
+	if err := srv.AddClient("scoped", Client{Token: scopedToken, Providers: []string{"test"}}); err != nil {
 		t.Fatal(err)
 	}
 
 	runEventServer(t, srv)
 
-	if err := srv.EnableLocalAccess(token); err == nil {
-		t.Fatal("changed local token after startup")
+	binding := publishedBinding(t, root, srv, "work")
+	if binding.Token == token {
+		t.Fatal("server used a caller-provided credential")
 	}
 
-	n, err := node.New(node.Config{Name: "same-user-node", ServerURL: "http://" + srv.Addr(), ClientToken: token})
+	n, err := node.New(node.Config{Name: "same-user-node", ServerName: "work"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +92,11 @@ func TestLocalAccessIsExplicitAndFull(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := scoped.Provider(t.Context(), "test"); err == nil {
+	if _, err := scoped.Provider(t.Context(), "test"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := scoped.MCP(t.Context(), "test"); err == nil {
 		t.Fatal("scoped token inherited local authority")
 	}
 
@@ -144,7 +152,7 @@ func TestLocalEventOwnersDoNotCollapse(t *testing.T) {
 	srv := New()
 
 	token := strings.Repeat("l", 48)
-	if err := srv.EnableLocalAccess(token); err != nil {
+	if err := srv.installLocalDigest(token); err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,21 +174,299 @@ func TestLocalAuthorityCannotBeTunneled(t *testing.T) {
 		return nil, nil
 	}
 
-	first := New()
-	if err := first.EnableLocalAccess(strings.Repeat("a", 48)); err != nil {
-		t.Fatal(err)
-	}
+	first := New(WithName("work"), WithAccess(SameUser()))
 
 	if err := first.EnableTunnel(open); err == nil {
 		t.Fatal("local authority exposed through tunnel")
 	}
 
-	second := New()
+	second := New(WithName("work"))
 	if err := second.EnableTunnel(open); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := second.EnableLocalAccess(strings.Repeat("a", 48)); err == nil {
-		t.Fatal("local authority allowed with preconfigured tunnel")
+	WithAccess(SameUser())(second)
+	requireStartupFailure(t, second, "same-user access cannot be combined with a public tunnel")
+}
+
+func TestNamedServerDoesNotPublishByDefault(t *testing.T) {
+	root := localTestHome(t)
+	srv := New(WithName("work"))
+	runEventServer(t, srv)
+
+	if srv.LocalGeneration() != "" {
+		t.Fatal("scoped-only server reports a publication")
 	}
+
+	if _, err := localstate.Read(root, "work"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("named server published without same-user access:", err)
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+srv.Addr()+wire.PublishPath, strings.NewReader(`{"subject":"jobs","payload":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated publish: %s", resp.Status)
+	}
+}
+
+func TestSameUserValidatesBeforeStarting(t *testing.T) {
+	root := localTestHome(t)
+	for _, tc := range []struct {
+		name    string
+		options []Option
+		want    string
+	}{
+		{"unnamed", []Option{WithAccess(SameUser())}, "server name must be"},
+		{"storage-only name", []Option{WithName("work.local"), WithAccess(SameUser())}, "server name must be"},
+		{"zero policy", []Option{WithName("work"), WithAccess(Access{})}, "invalid or repeated access policy"},
+		{"repeated", []Option{WithName("work"), WithAccess(SameUser()), WithAccess(SameUser())}, "invalid or repeated access policy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireStartupFailure(t, New(tc.options...), tc.want)
+		})
+	}
+
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("invalid options touched the Alloy root:", err)
+	}
+}
+
+func TestSameUserStartupFailuresReleaseName(t *testing.T) {
+	for _, stage := range []string{"before reservation", "during listen", "after listen", "listen error", "storage error", "publication error"} {
+		t.Run(stage, func(t *testing.T) {
+			root := localTestHome(t)
+			srv := New(WithName("work"), WithAccess(SameUser()))
+
+			if stage == "storage error" {
+				if err := srv.SetEventStorePath(t.TempDir()); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if stage == "before reservation" {
+				cancel()
+			}
+
+			listenErr := errors.New("listener unavailable")
+
+			var listener net.Listener
+
+			err := srv.run(ctx, func(ctx context.Context, network, address string) (net.Listener, error) {
+				if stage == "during listen" {
+					cancel()
+					return nil, ctx.Err()
+				}
+
+				if stage == "listen error" {
+					return nil, listenErr
+				}
+
+				var err error
+
+				listener, err = (&net.ListenConfig{}).Listen(ctx, network, address)
+				if err != nil {
+					return nil, err
+				}
+
+				if stage == "after listen" {
+					cancel()
+				}
+
+				if stage == "publication error" {
+					dir := filepath.Join(root, ".discovery")
+					if err := os.Chmod(dir, 0755); err != nil {
+						listener.Close()
+						t.Fatal(err)
+					}
+
+					t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+				}
+
+				return listener, nil
+			})
+
+			switch stage {
+			case "listen error":
+				if !errors.Is(err, listenErr) {
+					t.Fatalf("expected listener error, got %v", err)
+				}
+			case "storage error":
+				if err == nil || !strings.Contains(err.Error(), "open event store") {
+					t.Fatalf("expected event store error, got %v", err)
+				}
+			case "publication error":
+				if err == nil || !strings.Contains(err.Error(), "publish local server") {
+					t.Fatalf("expected publication error, got %v", err)
+				}
+
+				if err := os.Chmod(filepath.Join(root, ".discovery"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			select {
+			case <-srv.Ready():
+				t.Fatal("incomplete startup signaled readiness")
+			default:
+			}
+
+			if srv.Addr() != "" || srv.LocalGeneration() != "" || srv.localDigest != nil {
+				t.Fatal("incomplete startup retained a listener address, generation, or credential")
+			}
+
+			if _, err := localstate.Read(root, "work"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("incomplete startup left a binding:", err)
+			}
+
+			if listener != nil {
+				if err := listener.Close(); !errors.Is(err, net.ErrClosed) {
+					t.Fatal("listener left open:", err)
+				}
+			}
+
+			reservation, err := localstate.Reserve(root, "work")
+			if err != nil {
+				t.Fatal("alias not released:", err)
+			}
+
+			if err := reservation.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSameUserWithdrawsBeforeClosingListener(t *testing.T) {
+	root := localTestHome(t)
+	srv := New(WithName("work"), WithAccess(SameUser()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	check := func() {
+		if _, err := localstate.Read(root, "work"); !errors.Is(err, os.ErrNotExist) {
+			t.Error("binding still present as the listener closed:", err)
+		}
+
+		if next, err := localstate.Reserve(root, "work"); err == nil {
+			next.Close()
+			t.Error("alias released before the listener was closed")
+		}
+	}
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- srv.run(ctx, func(ctx context.Context, network, address string) (net.Listener, error) {
+			listener, err := (&net.ListenConfig{}).Listen(ctx, network, address)
+			if err != nil {
+				return nil, err
+			}
+
+			return &onCloseListener{Listener: listener, check: check}, nil
+		})
+	}()
+
+	select {
+	case <-srv.Ready():
+	case err := <-done:
+		t.Fatal("failed to start:", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not become ready")
+	}
+
+	old := publishedBinding(t, root, srv, "work")
+	requireStartupFailure(t, New(WithName("work"), WithAccess(SameUser())), "already reserved")
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(7 * time.Second):
+		t.Fatal("server did not stop")
+	}
+
+	next := New(WithName("work"), WithAccess(SameUser()))
+	runEventServer(t, next)
+
+	current := publishedBinding(t, root, next, "work")
+	if old.Generation == current.Generation || old.Token == current.Token {
+		t.Fatal("replacement reused a generation or token")
+	}
+
+	n, err := node.New(node.Config{Name: "worker", ServerName: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := n.Publish(t.Context(), "jobs", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	stale, err := node.New(node.Config{Name: "worker", ServerURL: current.URL, ClientToken: old.Token})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := stale.Publish(t.Context(), "jobs", nil); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("old token accepted by replacement: %v", err)
+	}
+}
+
+type onCloseListener struct {
+	net.Listener
+	once  sync.Once
+	check func()
+}
+
+func (l *onCloseListener) Close() error {
+	l.once.Do(l.check)
+	return l.Listener.Close()
+}
+
+func localTestHome(t *testing.T) string {
+	t.Helper()
+
+	storageHome(t)
+
+	root, err := localstate.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func publishedBinding(t *testing.T, root string, srv *Server, name string) localstate.Binding {
+	t.Helper()
+
+	binding, err := localstate.Read(root, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if binding.URL != "http://"+srv.Addr() || binding.Generation != srv.LocalGeneration() {
+		t.Fatal("binding does not describe the ready server")
+	}
+
+	return binding
 }

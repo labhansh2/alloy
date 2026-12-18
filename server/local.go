@@ -1,44 +1,85 @@
 package server
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"sort"
 	"time"
+
+	"alloy/internal/localstate"
 )
 
-// EnableLocalAccess opts this server into full same-user access. The secret
-// must be held in an OS-user-private file, never exposed to other users,
-// containers, or remote nodes. Network locality alone does not grant access.
-// SDK-authored servers retain explicit scoped grants unless they opt in.
-func (s *Server) EnableLocalAccess(token string) error {
-	if len(token) < 32 || len(token) > 4096 {
-		return errors.New("local access requires a protected random token")
+// Access specifies an additional resource access policy for WithAccess.
+type Access struct{ sameUser bool }
+
+// SameUser grants full resource access to holders of the protected local
+// binding. Any process able to read it can bypass its own scoped grants.
+func SameUser() Access { return Access{sameUser: true} }
+
+// WithAccess configures one explicit access policy in New. SameUser requires a
+// discovery name set with WithName and excludes public tunnels. Run reports
+// invalid or repeated policies.
+func WithAccess(policy Access) Option {
+	return func(s *Server) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		if s.started || s.loggingIn {
+			return
+		}
+
+		if s.sameUser || !policy.sameUser {
+			s.invalidAccess = true
+			return
+		}
+
+		s.sameUser = true
+	}
+}
+
+// LocalGeneration returns this instance's same-user discovery generation after
+// readiness, or an empty string if it never published successfully. Like Addr,
+// it retains the last value after shutdown and does not indicate liveness.
+func (s *Server) LocalGeneration() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.localGeneration
+}
+
+// Keep the plaintext only until publication. The reservation outlives HTTP
+// shutdown so a successor cannot acquire the alias while stores are closing.
+type publication struct {
+	reservation *localstate.Reservation
+	token       string
+}
+
+func (s *Server) reserveLocal() (*publication, error) {
+	root, err := localstate.Root()
+	if err != nil {
+		return nil, err
 	}
 
-	for _, c := range token {
-		if c < 33 || c > 126 {
-			return errors.New("invalid local access token")
-		}
+	r, err := localstate.Reserve(root, s.alias)
+	if err != nil {
+		return nil, err
 	}
+
+	return &publication{reservation: r, token: rand.Text() + rand.Text()}, nil
+}
+
+func (s *Server) installLocalDigest(token string) error {
+	digest := sha256.Sum256([]byte(token))
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.started || s.loggingIn {
-		return errors.New("local access must be configured before Run")
-	}
-
-	if s.tunnel != nil {
-		return errors.New("full-access local credentials cannot be combined with public tunneling")
-	}
-
-	if _, exists := s.clients[sha256.Sum256([]byte(token))]; exists {
+	if _, exists := s.clients[digest]; exists {
 		return errors.New("local token conflicts with an existing scoped client")
 	}
 
-	s.localDigest = sha256.Sum256([]byte(token))
-	s.localEnabled = true
+	s.localDigest = &digest
 
 	return nil
 }

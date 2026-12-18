@@ -11,6 +11,8 @@ type Option func(*Server)
 func New(options ...Option) *Server
 func WithName(name string) Option
 func WithStorageNamespace(namespace string) Option
+func WithAccess(policy Access) Option
+func SameUser() Access
 func WithCredentialStore(id string, store credentials.Store) Option
 func WithAuthDriver(name string, factory service.DriverFactory) Option
 ```
@@ -67,11 +69,10 @@ HTTP and provider grants are independent even for identical names. A harness pro
 
 Tokens require 32–4096 printable non-whitespace ASCII characters; generate them randomly. The registry stores hashes, not plaintext. Expiry must be in the future if set; zero lasts until revocation/process exit. `Client.String()` and `GoString()` redact the token, which is also excluded from JSON; ordinary application configuration/logging is still sensitive.
 
-### Revocation, local access and connected nodes
+### Revocation and connected nodes
 
 ```go
 func (s *Server) RevokeClient(name string) bool
-func (s *Server) EnableLocalAccess(token string) error
 func (s *Server) ConnectedNodes() []ConnectedNode
 
 type ConnectedNode struct {
@@ -80,9 +81,17 @@ type ConnectedNode struct {
 }
 ```
 
-`RevokeClient` returns whether a binding existed and denies new authenticated operations, not already admitted work or existing idle handshake sessions. `EnableLocalAccess` opts into full same-user authority before startup/outside login and cannot coexist with public tunneling. Keep its token in OS-user-private storage, never remote/container configuration. See [same-user authority](../security.md#same-user-cli-servers).
+`RevokeClient` returns whether a binding existed and denies new authenticated operations, not already admitted work or existing idle handshake sessions.
 
 `ConnectedNodes` snapshots observed live handshakes, not all SDK consumers, registered definitions, or running processes. Names are descriptive metadata.
+
+### Same-user access
+
+`WithAccess(SameUser())` opts into full resource access for any process that can read the private binding. Use it with a case-sensitive `WithName` of 1–63 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. `Run` rejects an absent or invalid discovery name, a zero or repeated `Access` policy, a conflicting name reservation, or a configured public tunnel. `EnableTunnel` rejects a server already configured for same-user access.
+
+At startup `Run` exclusively reserves the name in the private Alloy root (`ALLOY_HOME`, default `~/.alloy`). It generates a fresh random resource bearer and publishes a private, loopback-only binding before signaling readiness. A [node using `ServerName`](node.md#configuration-and-construction) resolves that binding without CLI configuration or explicit credentials. Recreate the node and its native clients after restart. The runtime credential and generation rotate; stable credentials and events still follow the configured storage namespace or event path.
+
+`AddClient` bindings can coexist with same-user access and keep their own grants. A process able to read the private binding can obtain broad access independently of any scoped token it holds. See [same-user authority](../security.md#same-user-access) for the trust boundary.
 
 ## Running the server
 
@@ -90,11 +99,14 @@ type ConnectedNode struct {
 func (s *Server) Run(ctx context.Context) error
 func (s *Server) Ready() <-chan struct{}
 func (s *Server) Addr() string
+func (s *Server) LocalGeneration() string
 ```
 
 `Run` reports nonfatal auth warnings without renewing, binds `127.0.0.1` on an available port, and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
 
-`Ready` closes when the local server publishes its listening address. It stays closed after shutdown and stays open if local startup fails before that point. Tunnel startup is independent. Observe `Run`'s result/context as well. `Addr` is empty before binding and retains its last value after shutdown; neither is a continuing liveness check.
+`Ready` closes after local serving is prepared and any same-user binding has been published. It stays closed after shutdown and stays open if local startup fails before that point. Tunnel startup is independent. Observe `Run`'s result/context as well. `Addr` is empty before readiness. `LocalGeneration` is empty until same-user readiness and for servers without same-user access; it returns the non-secret generation of this instance. Both retain their last values after shutdown and do not indicate liveness.
+
+On shutdown the server withdraws its resource binding, stops serving and closes its owned resources before releasing the name. If the process exits without cleanup, discovery rejects the abandoned binding and the next successful reservation removes it. The CLI publishes a separate control record for its own live generation. Embedded servers have no CLI control listener.
 
 ## Explicit authentication
 

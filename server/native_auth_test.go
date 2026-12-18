@@ -107,7 +107,7 @@ func TestMCPNativeNegotiation(t *testing.T) {
 			}
 
 			const token = "alloy-native-negotiation-test-credential"
-			if err := srv.EnableLocalAccess(token); err != nil {
+			if err := srv.AddClient("native-client", server.Client{Token: token, MCP: []string{"native"}}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -218,7 +218,7 @@ func TestMCPNativeRequiresActualInitializationResult(t *testing.T) {
 	}
 
 	const token = "alloy-native-test-credential-0123456789"
-	if err := srv.EnableLocalAccess(token); err != nil {
+	if err := srv.AddClient("native-client", server.Client{Token: token, MCP: []string{"native"}}); err != nil {
 		t.Fatal(err)
 	}
 

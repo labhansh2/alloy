@@ -32,8 +32,8 @@ func TestRequestAuthorization(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	srv := New()
-	local := rand.Text() + rand.Text()
+	root := localTestHome(t)
+	srv := New(WithName("requests"), WithAccess(SameUser()))
 	api := service.HTTP{BaseURL: upstream.URL, Auth: service.NoAuth{}}
 	names := []string{"shared"}
 	must := func(err error) {
@@ -44,7 +44,6 @@ func TestRequestAuthorization(t *testing.T) {
 		}
 	}
 	must(srv.SetEventStorePath(filepath.Join(t.TempDir(), "events.sqlite")))
-	must(srv.EnableLocalAccess(local))
 	must(srv.AddHTTP("shared", api))
 	must(srv.AddProvider("shared", provider.Config{HTTP: api}))
 	must(srv.AddMCP("shared", mcp.Config{URL: upstream.URL, Auth: service.NoAuth{}}))
@@ -75,6 +74,7 @@ func TestRequestAuthorization(t *testing.T) {
 	}
 
 	runEventServer(t, srv)
+	local := publishedBinding(t, root, srv, "requests").Token
 
 	if !srv.RevokeClient("revoked") {
 		t.Fatal("missing client")

@@ -15,19 +15,16 @@ import (
 )
 
 func TestInboxDomains(t *testing.T) {
+	root := localTestHome(t)
 	path := filepath.Join(t.TempDir(), "events.sqlite")
 
 	var srv *Server
 
-	start := func(scoped, local string) func() {
+	start := func(scoped string) (string, func()) {
 		t.Helper()
 
-		srv = New()
+		srv = New(WithName("inboxes"), WithAccess(SameUser()))
 		if err := srv.SetEventStorePath(path); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := srv.EnableLocalAccess(local); err != nil {
 			t.Fatal(err)
 		}
 
@@ -35,7 +32,9 @@ func TestInboxDomains(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		return runEventServer(t, srv)
+		stop := runEventServer(t, srv)
+
+		return publishedBinding(t, root, srv, "inboxes").Token, stop
 	}
 	post := func(token, label, path, body string, want int) wire.LeasedEvent {
 		t.Helper()
@@ -80,20 +79,23 @@ func TestInboxDomains(t *testing.T) {
 		publish = `{"subject":"jobs","payload":1}`
 	)
 
-	stop := start(dreamerToken, watcherToken)
+	oldLocal, stop := start(dreamerToken)
 	post(dreamerToken, "spoof", wire.SubscribePath, sub, 204)
 	post(dreamerToken, "", wire.PublishPath, publish, 201)
-	post(watcherToken, "worker", wire.ClaimPath, sub, 404)
-	post(watcherToken, "worker", wire.SubscribePath, sub, 204)
-	post(watcherToken, "worker", wire.PublishPath, publish, 201)
-	post(watcherToken, "other", wire.ClaimPath, sub, 404)
-	post(watcherToken, "", wire.ClaimPath, sub, 404)
+	post(oldLocal, "worker", wire.ClaimPath, sub, 404)
+	post(oldLocal, "worker", wire.SubscribePath, sub, 204)
+	post(oldLocal, "worker", wire.PublishPath, publish, 201)
+	post(oldLocal, "other", wire.ClaimPath, sub, 404)
+	post(oldLocal, "", wire.ClaimPath, sub, 404)
 	stop()
 
-	const rotatedLocal = "rotated-local-1234567890abcdefghijk"
-	start(observerToken, rotatedLocal)
+	rotatedLocal, _ := start(observerToken)
+	if rotatedLocal == oldLocal {
+		t.Fatal("local credential did not rotate")
+	}
+
 	post(dreamerToken, "worker", wire.ClaimPath, sub, 401)
-	post(watcherToken, "worker", wire.ClaimPath, sub, 401)
+	post(oldLocal, "worker", wire.ClaimPath, sub, 401)
 	scoped := post(observerToken, "instance1", wire.ClaimPath, sub, 200)
 
 	local := post(rotatedLocal, "worker", wire.ClaimPath, sub, 200)
@@ -132,7 +134,7 @@ func TestSessionDomains(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := srv.EnableLocalAccess(watcherToken); err != nil {
+	if err := srv.installLocalDigest(watcherToken); err != nil {
 		t.Fatal(err)
 	}
 

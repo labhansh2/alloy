@@ -57,8 +57,10 @@ type Server struct {
 	eventLogger      *slog.Logger
 	eventLogSubjects map[string]bool
 	harnessProfiles  map[string]harnessProfile
-	localEnabled     bool
-	localDigest      [32]byte
+	sameUser         bool
+	invalidAccess    bool
+	localDigest      *[32]byte
+	localGeneration  string
 	connectedNodes   map[uint64]ConnectedNode
 	nextSession      uint64
 }
@@ -87,7 +89,7 @@ func (s *Server) Addr() string {
 	return s.addr
 }
 
-// Ready closes once the listener is bound and serving is starting. It stays
+// Ready closes after local startup, including any same-user publication. It stays
 // closed after shutdown. If startup fails it never closes, so callers waiting
 // for readiness must also observe Run's result or their own context.
 func (s *Server) Ready() <-chan struct{} {
@@ -99,12 +101,17 @@ func (s *Server) Ready() <-chan struct{} {
 // MCP-only surface through HTTPS. Cancellation is a normal stop and returns nil.
 // Startup and serving errors are returned to the caller. Run shuts down its
 // listener, ends pending delivery requests, and closes the event store before
-// returning.
+// returning. With same-user access it withdraws discovery before shutdown and
+// holds the name until cleanup completes.
 //
 // The server exposes only explicitly registered native connections to clients
 // with matching grants. Anonymous local sessions remain handshake-only; names
 // alone are not authenticated identities. There are no administrative endpoints.
 func (s *Server) Run(ctx context.Context) error {
+	return s.run(ctx, (&net.ListenConfig{}).Listen)
+}
+
+func (s *Server) run(ctx context.Context, listen func(context.Context, string, string) (net.Listener, error)) (result error) {
 	s.mu.Lock()
 
 	if s.started {
@@ -121,14 +128,65 @@ func (s *Server) Run(ctx context.Context) error {
 	missingMCP := s.tunnel != nil && len(s.mcps) == 0
 
 	s.mu.Unlock()
-	defer s.closeGateways()
+
+	var (
+		local    *publication
+		listener net.Listener
+	)
+
+	defer func() {
+		if listener != nil {
+			if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				result = errors.Join(result, err)
+			}
+		}
+
+		if s.events != nil {
+			result = errors.Join(result, s.events.Close())
+		}
+
+		s.closeGateways()
+
+		if local != nil {
+			s.mu.Lock()
+			s.localDigest = nil
+			s.mu.Unlock()
+
+			result = errors.Join(result, local.reservation.Close())
+		}
+	}()
 
 	if ctx.Err() != nil {
 		return nil
 	}
 
+	if s.invalidAccess {
+		return errors.New("invalid or repeated access policy")
+	}
+
+	if s.sameUser && s.tunnel != nil {
+		return errors.New("same-user access cannot be combined with a public tunnel")
+	}
+
 	if missingMCP {
 		return errors.New("an MCP tunnel requires at least one registered MCP connection")
+	}
+
+	if s.sameUser {
+		var err error
+
+		local, err = s.reserveLocal()
+		if err != nil {
+			return err
+		}
+
+		if err := s.installLocalDigest(local.token); err != nil {
+			return err
+		}
+	}
+
+	if ctx.Err() != nil {
+		return nil
 	}
 
 	eventPath, err := s.resolveEventPath(ctx)
@@ -142,7 +200,11 @@ func (s *Server) Run(ctx context.Context) error {
 
 	s.warnAuth(ctx)
 
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	listener, err = listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -151,9 +213,12 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("start alloy server: %w", err)
 	}
 
-	defer listener.Close()
+	if ctx.Err() != nil {
+		return nil
+	}
 
 	s.events = events.NewRuntime(eventPath)
+
 	if eventPath != "" {
 		if _, err := s.events.OpenStore(ctx); err != nil {
 			if ctx.Err() != nil {
@@ -164,11 +229,18 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 	}
 
-	return errors.Join(s.serve(ctx, listener), s.events.Close())
+	return s.serve(ctx, listener, local)
 }
 
-func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
-	sessions := nodesession.NewHandler(ctx)
+func (s *Server) serveLocal(ctx context.Context, listener net.Listener, local *publication) (result error) {
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	// End admitted work after the binding is withdrawn, even if the caller
+	// has already canceled the Run context.
+	serveCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
+	sessions := nodesession.NewHandler(serveCtx)
 
 	sessions.Authenticate = func(r *http.Request) (string, bool) {
 		client, ok := s.authenticate(r)
@@ -210,7 +282,7 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 		IdleTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		BaseContext: func(net.Listener) context.Context {
-			return ctx
+			return serveCtx
 		},
 		ConnState: func(conn net.Conn, state http.ConnState) {
 			connectionsMu.Lock()
@@ -226,7 +298,6 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 			}
 		},
 	}
-	defer httpServer.Close()
 
 	httpServer.RegisterOnShutdown(func() {
 		connectionsMu.Lock()
@@ -239,42 +310,98 @@ func (s *Server) serveLocal(ctx context.Context, listener net.Listener) error {
 		}
 	})
 
+	accepting := &acceptingListener{Listener: listener, ready: make(chan struct{})}
 	done := make(chan error, 1)
 
 	go func() {
-		done <- httpServer.Serve(listener)
+		done <- httpServer.Serve(accepting)
 	}()
 
-	s.mu.Lock()
-	s.addr = listener.Addr().String()
-	close(s.ready)
-	s.mu.Unlock()
-	log.Printf("Alloy server: http://%s", s.Addr())
+	defer func() {
+		if local != nil {
+			result = errors.Join(result, local.reservation.Withdraw())
+		}
 
-	select {
-	case err := <-done:
-		return fmt.Errorf("serve alloy server: %w", err)
-	case <-ctx.Done():
+		cancelRequests()
+
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		shutdownErr := httpServer.Shutdown(shutdownCtx)
-		if shutdownErr != nil {
-			// A timed-out drain must not leave the listener or connections alive.
-			_ = httpServer.Close()
+		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+			result = errors.Join(result, fmt.Errorf("stop alloy server: %w", err), httpServer.Close())
 		}
 
-		serveErr := <-done
-		if errors.Is(serveErr, http.ErrServerClosed) {
-			serveErr = nil
+		if done != nil {
+			if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+				result = errors.Join(result, fmt.Errorf("serve alloy server: %w", err))
+			}
 		}
+	}()
 
-		if err := errors.Join(shutdownErr, serveErr); err != nil {
-			return fmt.Errorf("stop alloy server: %w", err)
-		}
+	select {
+	case err := <-done:
+		done = nil
+		return fmt.Errorf("serve alloy server: %w", err)
+	case <-ctx.Done():
+		return nil
+	case <-accepting.ready:
+	}
 
+	if ctx.Err() != nil {
 		return nil
 	}
+
+	addr := listener.Addr().String()
+	if local != nil {
+		err := local.reservation.Publish("http://"+addr, local.token)
+		local.token = ""
+
+		if err != nil {
+			return fmt.Errorf("publish local server: %w", err)
+		}
+	}
+
+	select {
+	case err := <-done:
+		done = nil
+		return fmt.Errorf("serve alloy server: %w", err)
+	default:
+	}
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	s.mu.Lock()
+
+	s.addr = addr
+	if local != nil {
+		s.localGeneration = local.reservation.Generation()
+	}
+
+	close(s.ready)
+	s.mu.Unlock()
+	log.Printf("Alloy server: http://%s", addr)
+
+	select {
+	case err := <-done:
+		done = nil
+		return fmt.Errorf("serve alloy server: %w", err)
+	case <-ctx.Done():
+		return nil
+	}
+}
+
+// Accept is called after net/http has prepared to serve and owns the listener.
+type acceptingListener struct {
+	net.Listener
+	ready chan struct{}
+	once  sync.Once
+}
+
+func (l *acceptingListener) Accept() (net.Conn, error) {
+	l.once.Do(func() { close(l.ready) })
+	return l.Listener.Accept()
 }
 
 func (s *Server) closeGateways() {

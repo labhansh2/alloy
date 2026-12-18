@@ -35,7 +35,7 @@ func (s *Server) EnableTunnel(open tunnel.Opener) error {
 		return errors.New("a tunnel is already configured")
 	}
 
-	if s.localEnabled {
+	if s.sameUser {
 		return errors.New("public tunneling requires scoped credentials, not full-access local mode")
 	}
 
@@ -77,13 +77,13 @@ func (s *Server) PublicMCPURL(name string) (string, error) {
 // cancellation too: Ready is local-listener readiness, not tunnel readiness.
 func (s *Server) TunnelReady() <-chan struct{} { return s.tunnelReady }
 
-func (s *Server) serve(ctx context.Context, listener net.Listener) error {
+func (s *Server) serve(ctx context.Context, listener net.Listener, local *publication) error {
 	s.mu.Lock()
 	open := s.tunnel
 	s.mu.Unlock()
 
 	if open == nil {
-		return s.serveLocal(ctx, listener)
+		return s.serveLocal(ctx, listener, local)
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -91,7 +91,7 @@ func (s *Server) serve(ctx context.Context, listener net.Listener) error {
 
 	done := make(chan error, 2)
 
-	go func() { done <- s.serveLocal(ctx, listener) }()
+	go func() { done <- s.serveLocal(ctx, listener, nil) }()
 	go func() { done <- s.serveTunnel(ctx, open) }()
 
 	remaining := 2
