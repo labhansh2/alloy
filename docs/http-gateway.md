@@ -75,6 +75,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** none.
 
+**Progress:** implemented in `d2503b1` on `fix/proxy-credentials`. The combined regression run with PR 1 remains an integration step.
+
 **Scope and owners:** `internal/http` owns common header validation and caller-authority removal. MCP owns its additional reserved fields. Use those rules in `server` binding and `internal/serverdefinition` validation, including resolved profile applications. Enforce protected fields after trusted MCP request mutation in `internal/mcp/proxy`.
 
 **Constraints:** distinguish permitted credential headers from static header settings. Reject transport, cookie, forwarding and protocol control collisions case-insensitively. Reserve MCP session, negotiation, method, parameter and resumption fields. Preserve explicit bearer and approved vendor headers.
