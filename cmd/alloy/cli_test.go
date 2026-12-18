@@ -206,7 +206,11 @@ func TestFirstUseLifecycleAndLocalNode(t *testing.T) {
 		t.Fatalf("stopped server restarted: %s", got)
 	}
 
-	if _, err := os.Stat(filepath.Join(root, name, "runtime.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := localstate.Read(root, name); err == nil {
+		t.Fatal("stopped server remains discoverable")
+	}
+
+	if _, err := os.Stat(filepath.Join(root, name, "control.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("stopped runtime binding retained")
 	}
 
@@ -358,11 +362,28 @@ func TestControlRejectsAnonymousAndBrowserRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	management, err := readControl(root, "teralith")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := os.ReadDir(filepath.Join(root, ".discovery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		data, err := os.ReadFile(filepath.Join(root, ".discovery", file.Name()))
+		if err != nil || bytes.Contains(data, []byte(management.Token)) || bytes.Contains(data, []byte(management.URL)) {
+			t.Fatal("control authority leaked into resource state")
+		}
+	}
+
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil}}
 	defer client.CloseIdleConnections()
 
 	for _, variant := range []string{"anonymous", "wrong-token", "resource-token", "browser"} {
-		req, err := http.NewRequestWithContext(t.Context(), "POST", binding.ControlURL+"/stop", nil)
+		req, err := http.NewRequestWithContext(t.Context(), "POST", management.URL+"/stop", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -372,7 +393,7 @@ func TestControlRejectsAnonymousAndBrowserRequests(t *testing.T) {
 		}
 
 		if variant == "browser" {
-			req.Header.Set("Authorization", "Bearer "+binding.ControlToken)
+			req.Header.Set("Authorization", "Bearer "+management.Token)
 			req.Header.Set("Origin", "https://evil.example")
 		}
 

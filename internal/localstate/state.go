@@ -1,4 +1,4 @@
-// Package localstate describes protected, same-user CLI server bindings.
+// Package localstate owns private same-user discovery and local paths.
 package localstate
 
 import (
@@ -12,18 +12,6 @@ import (
 )
 
 var validName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
-
-// Binding is private runtime state, never normal CLI output.
-type Binding struct {
-	URL          string `json:"url"`
-	ControlURL   string `json:"control_url"`
-	Token        string `json:"token"`
-	ControlToken string `json:"control_token"`
-}
-
-func (b Binding) String() string { return "localstate.Binding{credentials:redacted}" }
-
-func (b Binding) GoString() string { return b.String() }
 
 func Root() (string, error) {
 	if root := os.Getenv("ALLOY_HOME"); root != "" {
@@ -41,11 +29,6 @@ func Root() (string, error) {
 func ValidateName(name string) error {
 	if !validName.MatchString(name) {
 		return errors.New("server name must be 1–63 ASCII letters, digits, hyphens or underscores, starting with a letter or digit")
-	}
-
-	switch name {
-	case "list", "create", "help", "version", "_serve":
-		return errors.New("server name is reserved by the CLI")
 	}
 
 	return nil
@@ -96,40 +79,6 @@ func Locations(root string) (map[string]string, error) {
 	}
 
 	return locations, nil
-}
-
-func Read(root, name string) (Binding, error) {
-	dir, err := Directory(root, name)
-	if err != nil {
-		return Binding{}, err
-	}
-	// Check every Alloy-owned ancestor rather than trusting loopback alone.
-	for _, path := range []string{root, dir} {
-		info, err := os.Lstat(path)
-		if err != nil {
-			return Binding{}, err
-		}
-
-		if !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-			return Binding{}, errors.New("alloy directories must be private (0700) and not symlinks")
-		}
-	}
-
-	data, err := credentialstore.ReadPrivateFile(filepath.Join(dir, "runtime.json"))
-	if err != nil {
-		return Binding{}, err
-	}
-
-	var binding Binding
-	if err := json.Unmarshal(data, &binding); err != nil {
-		return Binding{}, err
-	}
-
-	if len(binding.Token) < 32 {
-		return Binding{}, errors.New("invalid local server binding")
-	}
-
-	return binding, nil
 }
 
 func WriteJSON(path string, value any) error {

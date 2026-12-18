@@ -170,11 +170,12 @@ func TestLiveDeclarativeSetupDoesNotRestartOrChangeDefinition(t *testing.T) {
 	}
 
 	after, _ := localstate.Read(root, "live")
-	if before.Token != after.Token || before.ControlToken != after.ControlToken || before.URL != after.URL {
+	if before.Token != after.Token || before.Generation != after.Generation || before.URL != after.URL {
 		t.Fatal("login restarted the daemon")
 	}
 
-	if before.Token == before.ControlToken {
+	management, err := readControl(root, "live")
+	if err != nil || before.Token == management.Token {
 		t.Fatal("resource and management authority are not separate")
 	}
 
@@ -439,11 +440,21 @@ func TestManagementResponseErrorsAreSanitized(t *testing.T) {
 	}))
 	defer remote.Close()
 
-	if err := localstate.WriteJSON(filepath.Join(dir, "runtime.json"), localstate.Binding{URL: remote.URL, ControlURL: remote.URL, Token: strings.Repeat("a", 32), ControlToken: strings.Repeat("b", 32)}); err != nil {
+	r, err := localstate.Reserve(root, "error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	if err := r.Publish("http://127.0.0.1:1", strings.Repeat("a", 32)); err != nil {
 		t.Fatal(err)
 	}
 
-	err := control(t.Context(), root, "error", "GET", "/status", nil)
+	if err := localstate.WriteJSON(filepath.Join(dir, "control.json"), localstate.Binding{Version: 1, Generation: r.Generation(), URL: remote.URL, Token: strings.Repeat("b", 32)}); err != nil {
+		t.Fatal(err)
+	}
+
+	err = control(t.Context(), root, "error", "GET", "/status", nil)
 	if err == nil || strings.Contains(err.Error(), "private-secret") {
 		t.Fatal("unsafe management error", err)
 	}
@@ -705,5 +716,70 @@ func TestSharedProfileIndependentGatewayCapacity(t *testing.T) {
 
 	if calls.Load() != 3 {
 		t.Fatalf("upstream calls = %d", calls.Load())
+	}
+}
+
+func TestResourceOnlyPublicationCannotBeControlled(t *testing.T) {
+	root := testHome(t)
+	command(t, "create", "--name", "work")
+
+	old, err := readControl(root, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	command(t, "work", "stop")
+
+	var hits atomic.Int32
+
+	trap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer trap.Close()
+
+	old.URL = trap.URL
+
+	dir := filepath.Join(root, "work")
+	if err := localstate.WriteJSON(filepath.Join(dir, "control.json"), old); err != nil {
+		t.Fatal(err)
+	}
+
+	legacy := map[string]string{"url": trap.URL, "token": old.Token, "control_url": trap.URL, "control_token": old.Token}
+	if err := localstate.WriteJSON(filepath.Join(dir, "runtime.json"), legacy); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := localstate.Read(root, "work"); err == nil {
+		t.Fatal("read legacy mixed binding")
+	}
+
+	r, err := localstate.Reserve(root, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+
+	if err := r.Publish("http://127.0.0.1:1", strings.Repeat("s", 52)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := node.New(node.Config{Name: "worker", ServerName: "work"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := control(t.Context(), root, "work", "POST", "/stop", nil); err == nil {
+		t.Fatal("controlled a resource-only server")
+	}
+
+	if err := start(t.Context(), root, "work"); err == nil {
+		t.Fatal("daemon stole a live name")
+	}
+
+	if err := stop(t.Context(), root, "work"); err != nil {
+		t.Fatal(err)
+	}
+
+	command(t, "work", "delete", "--yes")
+
+	if b, err := localstate.Read(root, "work"); err != nil || b.Generation != r.Generation() || hits.Load() != 0 {
+		t.Fatal("CLI contacted stale control or withdrew another publisher")
 	}
 }

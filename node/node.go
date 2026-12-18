@@ -30,7 +30,7 @@ var ErrAlreadyRun = errors.New("alloy node instance has already run")
 // Config describes a node and its explicit server binding. It contains no
 // upstream credentials, grants, dependency installation, or launch instructions.
 type Config struct {
-	// ServerName selects a CLI-managed server for this OS user. It cannot be
+	// ServerName selects a locally published server for this OS user. It cannot be
 	// combined with ServerURL or ClientToken; no manual registration is needed.
 	ServerName string
 	// Name is descriptive metadata, not proof of identity or a unique registration.

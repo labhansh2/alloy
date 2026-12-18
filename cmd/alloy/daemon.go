@@ -191,7 +191,7 @@ type nodeView struct {
 	ConnectedAt string `json:"connected_at"`
 }
 
-func serve(ctx context.Context, root, name string) error {
+func serve(ctx context.Context, root, name string) (result error) {
 	if err := supportedOS(); err != nil {
 		return err
 	}
@@ -223,6 +223,21 @@ func serve(ctx context.Context, root, name string) error {
 
 	defer l.Unlock()
 
+	if err := localstate.CheckDirectory(dir); err != nil {
+		return err
+	}
+
+	reservation, err := localstate.Reserve(root, name)
+	if err != nil {
+		return err
+	}
+
+	defer func() { result = errors.Join(result, reservation.Close()) }()
+
+	if err := os.Remove(filepath.Join(dir, "runtime.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
 	srv, err := compose(cfg)
 	if err != nil {
 		return err
@@ -243,17 +258,19 @@ func serve(ctx context.Context, root, name string) error {
 		return err
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
+	// Withdraw discovery before cancellation closes the resource listener.
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 
 	done := make(chan error, 1)
 
-	go func() { done <- srv.Run(ctx) }()
+	go func() { done <- srv.Run(runCtx) }()
 
 	select {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
+		cancel()
 		return <-done
 	case <-srv.Ready():
 	}
@@ -342,12 +359,33 @@ func serve(ctx context.Context, root, name string) error {
 		return err
 	}
 
-	binding := localstate.Binding{URL: "http://" + srv.Addr(), ControlURL: "http://" + listener.Addr().String(), Token: token, ControlToken: controlToken}
+	controlPath := filepath.Join(dir, "control.json")
 
-	if err := localstate.WriteJSON(filepath.Join(dir, "runtime.json"), binding); err != nil {
+	binding := localstate.Binding{Version: 1, URL: "http://" + listener.Addr().String(), Token: controlToken, Generation: reservation.Generation()}
+	if err := localstate.WriteJSON(controlPath, binding); err != nil {
 		return err
 	}
-	defer os.Remove(filepath.Join(dir, "runtime.json"))
+
+	defer func() {
+		// The daemon lock normally protects this path. A project directory
+		// moved during shutdown may have a different daemon at the old path.
+		current, err := localstate.ReadPrivateBinding(controlPath)
+		if err == nil && current == binding {
+			err = os.Remove(controlPath)
+		}
+
+		result = errors.Join(result, err)
+	}()
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	if err := reservation.Publish("http://"+srv.Addr(), token); err != nil {
+		return err
+	}
+
+	defer func() { result = errors.Join(result, reservation.Withdraw()) }()
 
 	select {
 	case <-ctx.Done():
