@@ -9,6 +9,8 @@ import (
 )
 
 func TestRealServiceDeclarations(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LOCAL_MCP_URL", "http://127.0.0.1:3001/mcp")
 	t.Setenv("ALLOY_OPENAI_TOKEN", strings.Repeat("o", 32))
 	t.Setenv("ALLOY_INBOX_TOKEN", strings.Repeat("i", 32))

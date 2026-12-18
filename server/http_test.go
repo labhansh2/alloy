@@ -942,6 +942,9 @@ func TestDeclarativeGoogleRetainsVendorPolicy(t *testing.T) {
 
 // A version-one record from d5fed04 must survive a setup guide and path change.
 func TestSavedKeyBindingCompatibility(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
 	const saved = `{"version":1,"binding":"8e3d2df292da2f71fbfeb0c13d935aaf316ae569a630cb1d7ec31d866b9d78c9","data":"c2F2ZWQta2V5"}`
 
 	store := &authMemoryStore{data: []byte(saved)}

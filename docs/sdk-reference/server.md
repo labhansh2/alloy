@@ -10,11 +10,16 @@ Configure the server before calling `Run`. Register named auth profiles first, r
 type Option func(*Server)
 func New(options ...Option) *Server
 func WithName(name string) Option
+func WithStorageNamespace(namespace string) Option
 func WithCredentialStore(id string, store credentials.Store) Option
 func WithAuthDriver(name string, factory service.DriverFactory) Option
 ```
 
-Construction performs no I/O or background work. `WithName` selects a stable managed-credential namespace. Use [WithCredentialStore](credentials.md) to inject one locked record per profile or inline ID. [WithAuthDriver](authentication.md#trusted-driver-dependency) supplies a trusted factory for a named `service.Custom` driver.
+Construction performs no I/O or background work. `WithName` sets the alias and defaults the storage namespace to the same value. It grants no access and publishes no endpoint. `WithStorageNamespace` overrides the namespace in either option order and requires a nonempty name. Both labels are case-sensitive and accept 1–128 ASCII letters, digits, `_`, `-` or `.`, excluding `.` and `..`. An empty name without an override is unnamed.
+
+The namespace selects managed credentials, credential bindings and the default named event database. Existing `WithName` credentials keep their lookup keys. The CLI supplies its private account as the namespace and keeps its project event path. Use [WithCredentialStore](credentials.md) to inject one locked record per profile or inline ID. [WithAuthDriver](authentication.md#trusted-driver-dependency) supplies a trusted factory for a named `service.Custom` driver.
+
+Registration that needs a credential store and startup both verify the namespace. First use writes private ownership metadata beneath the OS user config directory, even if later setup fails. Each namespace belongs to one alias and absolute Alloy home (`ALLOY_HOME`, default `~/.alloy`). A conflicting alias or home fails before store access. Keep these directories stable throughout the server lifetime. Programs running as the same user with identical settings are trusted to share that state. To isolate another project with the same alias, choose a fresh stable namespace.
 
 ## Registration and grants
 
@@ -116,7 +121,11 @@ func (s *Server) SetEventStorePath(path string) error
 func (s *Server) SetEventLogger(logger *slog.Logger, subjects ...string) error
 ```
 
-`SetEventStorePath` selects a local SQLite file before `Run`; the path must be nonempty. The default is `alloy/events/events.sqlite` under the OS user config directory. The default opens on first event use; an explicitly selected path opens during startup. Use separate paths for independent servers and one owning server per database.
+`SetEventStorePath` selects a local SQLite file before `Run`; the path must be nonempty. An explicit path opens at startup and takes precedence. Choose a file the server owns; only one server can open a database at a time.
+
+- Named servers open `alloy/servers/<sha256-of-namespace>/events.sqlite` at startup under the OS user config directory.
+- Unnamed servers open `alloy/events/events.sqlite` there on first event use. They need an injected store for managed credentials.
+- If the global file exists and the named file does not, implicit selection fails before readiness. Use `SetEventStorePath` to reopen a known file, or explicitly set `WithStorageNamespace` to choose isolated events. No history is copied or migrated. See [upgrade steps](../../server/README.md#choose-durable-storage).
 
 ### Legacy event recovery
 

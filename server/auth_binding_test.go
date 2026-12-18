@@ -9,6 +9,9 @@ import (
 
 // These digests were captured before method construction was split (d5fed04).
 func TestAuthBindingFixtures(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
 	for _, tc := range []struct {
 		resource string
 		auth     service.Auth
