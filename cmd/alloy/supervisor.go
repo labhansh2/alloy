@@ -111,7 +111,7 @@ func recoveryConfig(root, name string) (config, error) {
 			return config{}, dirErr
 		}
 
-		for _, filename := range []string{"launch.json", "previous-applied.json", "runtime.json"} {
+		for _, filename := range []string{"launch.json", "previous-applied.json", "control.json", "runtime.json"} {
 			if _, statErr := os.Lstat(filepath.Join(dir, filename)); statErr == nil {
 				return config{}, errors.New("accepted snapshot is missing; refusing to activate unaccepted edits during recovery")
 			} else if !errors.Is(statErr, os.ErrNotExist) {

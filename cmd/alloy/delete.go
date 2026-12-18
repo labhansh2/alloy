@@ -81,6 +81,10 @@ func (a *app) deleteServer(ctx context.Context, original config, confirmed bool)
 		return err
 	}
 
+	if _, err := localstate.BindStorage(ctx, cfg.Name, cfg.Account); err != nil {
+		return err
+	}
+
 	if err := stop(ctx, a.root, cfg.Name); err != nil {
 		return err
 	}
@@ -153,7 +157,7 @@ func (a *app) deleteServer(ctx context.Context, original config, confirmed bool)
 }
 
 func serverFiles(dir string) ([]string, error) {
-	allowed := map[string]bool{"server.json": true, "state.json": true, "launch.json": true, "last-applied.json": true, "previous-applied.json": true, ".gitignore": true, "runtime.json": true, "server.log": true, "events.sqlite": true, "events.sqlite.lock": true, "events.sqlite-wal": true, "events.sqlite-shm": true, "events.sqlite-journal": true, "daemon.lock": true, "operation.lock": true, "lifecycle.json": true}
+	allowed := map[string]bool{"server.json": true, "state.json": true, "launch.json": true, "last-applied.json": true, "previous-applied.json": true, ".gitignore": true, "control.json": true, "runtime.json": true, "server.log": true, "events.sqlite": true, "events.sqlite.lock": true, "events.sqlite-wal": true, "events.sqlite-shm": true, "events.sqlite-journal": true, "daemon.lock": true, "operation.lock": true, "lifecycle.json": true}
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {

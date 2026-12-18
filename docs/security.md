@@ -24,7 +24,7 @@ Each new authorized request checks its applicable grants, expiry, and revocation
 
 CLI-managed servers deliberately enable **full same-OS-user authority** through a protected per-start runtime credential. Same-user processes are trusted administrators, not isolated nodes; node names distinguish inboxes but do not restrict access. Keep this credential private to that user/host, not in containers or remote deployments. Full-access mode cannot be combined with public MCP tunneling.
 
-The CLI lifecycle-control listener is separate from the SDK resource listener. Details of private files and binding lookup belong in [CLI authority](../cmd/alloy/README.md#same-user-authority-and-local-nodes).
+The CLI lifecycle-control listener is separate from the SDK resource listener. A publisher holds an exclusive name lock and a separate exclusive lock on the published file itself. The name lock stores a checksum of that generation's record. Readers check both locks with nonblocking shared probes, so concurrent readers cannot impersonate a publisher and acquiring the name after a crash cannot revive the old record. Lookup sends no network traffic. This is a point-in-time check: a previously constructed client can still send its old bearer to a reused port. Discard old clients on shutdown. See [CLI authority](../cmd/alloy/README.md#same-user-authority-and-local-nodes).
 
 ### Network and transport
 

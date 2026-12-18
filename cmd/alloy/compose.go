@@ -44,7 +44,8 @@ func composeWithOptions(cfg config, options []server.Option) (*server.Server, er
 	}
 
 	options = append([]server.Option{
-		server.WithName(cfg.Account),
+		server.WithName(cfg.Name),
+		server.WithStorageNamespace(cfg.Account),
 	}, options...)
 	srv := server.New(options...)
 

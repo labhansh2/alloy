@@ -23,8 +23,17 @@ func (e *commandError) Error() string { return e.Message }
 
 func cliFailure(code, message string) error { return &commandError{Code: code, Message: message} }
 
+func reservedServerName(name string) bool {
+	switch name {
+	case "list", "create", "help", "version", "node", "server", "definition", "catalog", "install", "service", "_supervise":
+		return true
+	}
+
+	return globalServerGroup(name)
+}
+
 func serverCLI(name string) string {
-	if name == "node" || name == "server" || name == "definition" || name == "catalog" || name == "install" || name == "service" || name == "_supervise" || globalServerGroup(name) {
+	if reservedServerName(name) {
 		return "alloy server " + name
 	}
 
@@ -147,7 +156,7 @@ func commandKind(args []string, explicit bool) string {
 }
 
 func validateNewServerName(name string) error {
-	if name == "node" || name == "server" || name == "nodes" || name == "definition" || name == "catalog" || name == "install" || name == "service" || name == "_supervise" || globalServerGroup(name) {
+	if name == "nodes" || reservedServerName(name) {
 		return fmt.Errorf("server name %q is reserved; choose another name (existing servers remain accessible through alloy server <name>)", name)
 	}
 

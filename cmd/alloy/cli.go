@@ -519,11 +519,6 @@ func (a *app) create(ctx context.Context, options createOptions, onlyIfFirst boo
 		return err
 	}
 
-	definition := newServerDefinition(name, options.Clean)
-	if _, err := compose(configFromDefinition(definition, "creation-validation")); err != nil {
-		return err
-	}
-
 	if err := privateDirectory(a.root); err != nil {
 		return err
 	}
@@ -560,6 +555,13 @@ func (a *app) create(ctx context.Context, options createOptions, onlyIfFirst boo
 		return fmt.Errorf("server name %q is already in use", name)
 	}
 
+	account := rand.Text()
+
+	definition := newServerDefinition(name, options.Clean)
+	if _, err := compose(configFromDefinition(definition, account)); err != nil {
+		return err
+	}
+
 	dir := filepath.Join(base, name)
 	if base != a.root {
 		if err := os.MkdirAll(base, 0755); err != nil {
@@ -571,7 +573,7 @@ func (a *app) create(ctx context.Context, options createOptions, onlyIfFirst boo
 		return fmt.Errorf("create server: %w", err)
 	}
 	// Ignore only this new server directory, never the user's project root.
-	if err := localstate.WriteJSON(filepath.Join(dir, "state.json"), privateConfig{Version: 1, Name: name, Account: rand.Text()}); err != nil {
+	if err := localstate.WriteJSON(filepath.Join(dir, "state.json"), privateConfig{Version: 1, Name: name, Account: account}); err != nil {
 		return err
 	}
 

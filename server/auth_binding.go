@@ -180,7 +180,7 @@ func (s *Server) resolveAuthLocked(resource, endpoint string, auth service.Auth,
 		}
 	}
 
-	binding, err := authBinding(id, s.authNamespace, endpoint, upstream.Origin(u), policy.Account, declaration)
+	binding, err := authBinding(id, s.namespace, endpoint, upstream.Origin(u), policy.Account, declaration)
 
 	return resolvedAuth{id: id, declaration: declaration, binding: binding}, err
 }

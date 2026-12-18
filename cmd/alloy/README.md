@@ -349,6 +349,12 @@ n, err := node.New(node.Config{Name: "worker", ServerName: "electrum"})
 
 `ServerName` resolves a private `0600` binding beneath `0700` directories and cannot be combined with explicit URL/token fields. Other users are not authorized just by reaching loopback. Do not export/mount these full-access credentials into containers, other users' environments, or remote hosts. Administrators and compromised same-user programs are outside this boundary. SDK-authored servers retain scoped `AddClient` authorization unless they explicitly enable local access. Full-access mode cannot coexist with public MCP tunneling. Node names separate event inboxes, not authority between trusted same-user processes.
 
+Resource discovery uses `$ALLOY_HOME/.discovery` (default `~/.alloy/.discovery`), including for projects created elsewhere. The filename encodes the case-sensitive ASCII name in lowercase hex so names cannot collide on case-insensitive volumes or select reserved paths. The versioned JSON contains only the HTTP loopback address, resource token and generation. CLI commands read a separate `control.json` beside the definition and require the same live generation. Either credential is sensitive. Splitting the files prevents accidental disclosure; a program with access to both can still administer the daemon.
+
+Use a trusted, stable parent directory and a local filesystem with advisory locks and atomic rename. Linux and macOS require the effective user's own directories (`0700`) and regular single-link files (`0600`). Linux masks POSIX ACL entries through group permissions. On macOS build with cgo for ACL checks; extended ACLs on these paths are rejected. Discovery fails closed without these checks, including on Windows. Explicit URL/token connections do not require discovery.
+
+Stop older daemons with the old CLI before upgrading, then start them with the new CLI. Mixed `runtime.json` records are never read. The new daemon removes the old record under its project lock. A crash leaves no live publication: start again to replace stale state. Do not remove or replace lock files while publishers are running.
+
 ## JSON and automation
 
 All JSON commands return one versioned document:
