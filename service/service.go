@@ -19,6 +19,8 @@ type HTTP struct {
 	Verify          *Verification
 	Timeout         time.Duration
 	MaxRequestBytes int64
+	// MaxConcurrentRequests includes streams. Zero selects 32; maximum 1024. Excess gets 503.
+	MaxConcurrentRequests int
 }
 
 // RequestPolicy bounds nonsecret request configuration. It cannot change the

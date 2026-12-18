@@ -161,7 +161,7 @@ func TestTimeoutCancelsUpstream(t *testing.T) {
 
 	auth, _ := httpx.BearerToken("server-secret")
 
-	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth, Timeout: 100 * time.Millisecond})
+	gateway, err := New(Config{BaseURL: upstream.URL, Auth: auth, MaxConcurrentRequests: 1, Timeout: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,6 +175,10 @@ func TestTimeoutCancelsUpstream(t *testing.T) {
 
 	if w.Code != http.StatusBadGateway {
 		t.Fatalf("timeout status=%d", w.Code)
+	}
+
+	if len(gateway.slots) != 0 {
+		t.Fatal("timeout retained slot")
 	}
 
 	select {

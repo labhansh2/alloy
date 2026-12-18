@@ -182,3 +182,21 @@ func TestGatewayRegistrationPreservesLimitValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestConcurrentRequestRegistrationBounds(t *testing.T) {
+	for _, limit := range []int{-1, 0, 1, 1024, 1025, 1 << 30} {
+		srv := New()
+		t.Cleanup(srv.closeGateways)
+
+		c := service.HTTP{BaseURL: "https://example.com", Auth: service.NoAuth{}, MaxConcurrentRequests: limit}
+		for kind, err := range map[string]error{
+			"http":     srv.AddHTTP("test", c),
+			"provider": srv.AddProvider("test", provider.Config{HTTP: c}),
+			"mcp":      srv.AddMCP("test", mcp.Config{URL: c.BaseURL, Auth: c.Auth, MaxConcurrentRequests: limit}),
+		} {
+			if (err == nil) != (limit >= 0 && limit <= 1024) {
+				t.Errorf("%s: limit %d: %v", kind, limit, err)
+			}
+		}
+	}
+}

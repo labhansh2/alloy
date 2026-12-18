@@ -20,7 +20,7 @@ type Config struct {
 	Timeout time.Duration
 	// MaxRequestBytes bounds buffered uploads. Zero selects 1 MiB.
 	MaxRequestBytes int64
-	// MaxConcurrentRequests includes streams. Zero selects 64; excess gets 503.
+	// MaxConcurrentRequests includes streams. Zero selects 64; maximum 1024; excess gets 503.
 	MaxConcurrentRequests int
 	// MaxSessions bounds session mappings across all clients. Zero selects 1024.
 	MaxSessions int
