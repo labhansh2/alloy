@@ -2,6 +2,8 @@
 
 Alloy lets a program use shared infrastructure while keeping its own language, libraries and execution model. This supports the [vision of a personal system that grows over time](vision.md): a useful program can become part of a larger workflow without moving its code or its credentials into every other program.
 
+Go embedding is the development focus. Use `alloy/server` to configure and run a server and `alloy/node` to consume it. The CLI, `server.json` and TypeScript client remain experimental and may lag the Go SDK.
+
 ## Two kinds of interaction
 
 Consider a research reviewer that reads notes and asks a model to summarize open questions. It needs the response to each of those calls immediately. A separate program that writes a daily briefing can use the review later, even if the reviewer has already exited.
@@ -13,7 +15,7 @@ The difference matters for failure handling. A failed native call returns to its
 
 ## From a registration to a native SDK call
 
-The [research server definition](server.md#reading-a-server-definition) names its model connection `writer` and its notes connection `notes`. These are names the application can depend on. The server chooses the upstream endpoints and how to authenticate. In an embedded Go server the equivalent model registration is:
+The server names its model connection `writer`. The reviewer depends on that name while the server chooses the upstream endpoint and credentials. This Go server registers the model and grants the reviewer access without a CLI project or `server.json`:
 
 ```go
 // Imports: "alloy/server" and "alloy/provider/openai".
@@ -30,7 +32,7 @@ if err := srv.AddClient("reviewer", server.Client{
 return srv.Run(ctx)
 ```
 
-This example grants the reviewer access only to `writer`. The server can start before setup. To provision the managed key, call `srv.LoginAuth(ctx, service.LoginOptions{}, "provider/writer")` in a separate setup path after registration. Use the same server namespace when you run the server. The client token is a separate random secret of at least 32 printable, non-whitespace ASCII characters shared with the reviewer. See the [embedding guide](../server/README.md) for setup and listener readiness.
+This example grants the reviewer access only to `writer`. The server can start before setup. To provision the managed key, call `srv.LoginAuth(ctx, service.LoginOptions{}, "provider/writer")` in a separate setup path after registration. Use the same server namespace when you run the server. The client token is a separate random secret of 32–4096 printable, non-whitespace ASCII characters shared with the reviewer. See the [embedding guide](../server/README.md) for setup and listener readiness.
 
 ### Go client
 
@@ -61,6 +63,10 @@ result, err := client.Responses.New(ctx, responses.ResponseNewParams{
 ```
 
 The native client sends the request to Alloy. Alloy rechecks the grant and applies the upstream credential. The program handles the native result and error. A successful resolution means the client has access to the registration; it cannot tell you whether the account has quota or access to the model.
+
+### Go client on the same user account
+
+For trusted local applications, opt into `server.WithAccess(server.SameUser())` alongside `server.WithName("research")` when constructing the server. After readiness, use `node.Config{Name: "reviewer", ServerName: "research"}` instead of a URL and token. The same-user binding grants access to all resources, so an isolated reviewer that should see only `writer` must run without access to that binding and use its scoped token. After a restart, resolve the binding again and recreate your native clients.
 
 ### TypeScript client
 
@@ -96,9 +102,9 @@ A harness profile groups native options and resource references. Resolving one m
 
 ## Language boundaries
 
-The Go server owns registration, policy, credential coordination and durable delivery. The CLI composes those same registrations from a portable definition. Go embedding also admits trusted runtime dependencies such as stores and authentication drivers, which cannot be serialized into a definition.
+The Go server owns registration, policy, credential coordination and durable delivery. The experimental CLI composes supported registrations from a portable definition. Go applications can supply trusted runtime dependencies such as stores and authentication drivers directly.
 
-Go and TypeScript nodes share the server's semantics while using their own cancellation and execution conventions. For example, a Go handler can carry event lineage through its context; a TypeScript handler receives an explicit publisher bound to the delivery. [Protocol fixtures](../sdk/protocol/README.md) check interoperability across implementations. The private wire format can evolve independently of application payloads.
+Go and TypeScript nodes use the same server for their shared operations, with language-specific cancellation and execution conventions. Named same-user discovery is available in Go; TypeScript requires explicit connection settings. For example, a Go handler can carry event lineage through its context; a TypeScript handler receives an explicit publisher bound to the delivery. [Protocol fixtures](../sdk/protocol/README.md) check interoperability across implementations. The private wire format can evolve independently of application payloads.
 
 The [API reference](sdk-reference/README.md) describes the available surface in each language. For implementation examples, see [Go embedding](../server/README.md), [Go nodes](../node/README.md) and the [experimental TypeScript SDK](../sdk/typescript/README.md).
 

@@ -1,10 +1,10 @@
 # Alloy TypeScript node SDK
 
-An **experimental, unpublished** ESM client for the existing Go Alloy server. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
+An **experimental, unpublished** ESM client for consuming a Go Alloy server. Go embedding is the development focus; the TypeScript SDK may lag the Go SDK. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
 
 Implemented: provider/MCP/public-MCP connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
 
-**CLI server authoring, not new TypeScript functionality:** the CLI owns one [JSON-first server definition](../../docs/server.md#json-first-server-definition) and shared service setup. A separate TypeScript server-declaration SDK or automatic merging of `server.ts` with JSON is not required. Custom cross-language tools should prefer MCP; future auth/backend process bindings require an explicit versioned protocol. TypeScript general HTTP resolution, callable agents, skills, gRPC, distributed capability hosts, and remote credential provisioning remain proposals; see [architectural boundaries](../../docs/architecture.md#architectural-boundaries). Existing TypeScript provider/MCP/event contracts are unchanged.
+Start a server with the [Go SDK](../../server/README.md) and supply the client with an explicit URL and scoped token. Same-user discovery by server name is a Go node feature. The experimental CLI can also compose supported resources from [`server.json`](../../docs/server.md#experimental-cli-server-definition); the TypeScript package does not author or configure servers.
 
 ## Build and use locally
 

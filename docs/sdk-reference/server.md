@@ -137,7 +137,7 @@ func (s *Server) SetEventLogger(logger *slog.Logger, subjects ...string) error
 
 - Named servers open `alloy/servers/<sha256-of-namespace>/events.sqlite` at startup under the OS user config directory.
 - Unnamed servers open `alloy/events/events.sqlite` there on first event use. They need an injected store for managed credentials.
-- If the global file exists and the named file does not, implicit selection fails before readiness. Use `SetEventStorePath` to reopen a known file, or explicitly set `WithStorageNamespace` to choose isolated events. No history is copied or migrated. See [upgrade steps](../../server/README.md#choose-durable-storage).
+- If the global file exists and the named file does not, selecting the namespace implicitly from `WithName` fails before readiness. Use `SetEventStorePath` to reopen a known file, or explicitly set `WithStorageNamespace` to choose isolated events. No history is copied or migrated. See [upgrade steps](../../server/README.md#choose-durable-storage).
 
 ### Legacy event recovery
 

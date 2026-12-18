@@ -4,11 +4,11 @@ A store coordinates access to one opaque record. The authentication driver inter
 
 ## Store selection and renewal
 
-- **Managed credentials:** pass a stable `server.WithName(name)` when creating the server. Provider presets default to managed keys. Use [explicit setup](../docs/sdk-reference/server.md#explicit-authentication) to provision credentials.
+- **Managed credentials:** pass a stable `server.WithName(name)` when creating the server. It defaults the storage namespace; use `server.WithStorageNamespace(namespace)` when another project shares the alias but needs independent credentials and default events. Reuse the alias, namespace, OS user config directory and Alloy home to reopen records. Provider presets default to managed keys. Use [explicit setup](../docs/sdk-reference/server.md#explicit-authentication) to provision credentials.
 - **Injected store:** use `server.WithCredentialStore(id, store)` for a [named profile or inline binding](../docs/sdk-reference/credentials.md). The same mechanism works across HTTP, provider and MCP registrations.
 - **Environment key:** select `service.Environment(name)` explicitly. The server reads that variable without creating a managed key record.
 
-Records are bound to the declaration and target. Alloy leaves legacy raw keys and OpenAI account files untouched. Run explicit setup for a new managed key. For existing OAuth records, see the [upgrade guidance](../docs/security.md#vault-and-key-lifecycle).
+Records are bound to the declaration and target. Same-user discovery credentials rotate every start independently of these upstream records. Selecting a new namespace does not copy credentials; provision them explicitly. Alloy leaves legacy raw keys and OpenAI account files untouched. Run explicit setup for a new managed key. For existing OAuth records, see the [upgrade guidance](../docs/security.md#vault-and-key-lifecycle).
 
 A managed OAuth driver loads, validates, renews and saves under the record lock. Transient failures preserve the saved record. Withdrawn consent or expired refresh authority can require explicit login. See [login and renewal](../docs/server.md#alloy-owned-renewal-and-availability) for browser consent and locking.
 

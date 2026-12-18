@@ -16,7 +16,7 @@ Registration and YAML validation read metadata; they are not code approval, depe
 
 ### Scoped SDK clients
 
-SDK-authored servers normally register operator-provisioned Alloy bearer tokens with separate HTTP, provider, MCP, harness-profile, and exact-subject event grants. Tokens are hashed in the in-memory client registry. Reuse across servers is unsafe; keep tokens out of repositories, URLs, shell arguments, and logs. Sharing an upstream auth profile does not share Alloy grants.
+Go servers can register operator-provisioned Alloy bearer tokens with separate HTTP, provider, MCP, harness-profile, and exact-subject event grants. Tokens are hashed in the in-memory client registry. Reuse across servers is unsafe; keep tokens out of repositories, URLs, shell arguments, and logs. Sharing an upstream auth profile does not share Alloy grants.
 
 Each new authorized request checks its applicable grants, expiry, and revocation. `RevokeClient` blocks subsequent admissions; it does not cancel already admitted calls/streams or terminate an idle handshake session. A token without expiry lasts until revocation/process exit. Persistent enrollment and automatic client-credential renewal are not implemented.
 
@@ -24,7 +24,13 @@ Each new authorized request checks its applicable grants, expiry, and revocation
 
 CLI-managed servers and Go servers configured with [`WithAccess(SameUser())`](sdk-reference/server.md#same-user-access) grant **full resource access** through a protected per-start bearer credential. Programs that can read the binding can exercise this authority even if they were also issued a scoped token. Node names distinguish inboxes within the shared local trust domain. Keep the credential private to that user and host. Same-user access cannot be combined with public MCP tunneling.
 
-The CLI lifecycle-control listener is separate from the SDK resource listener. A publisher holds an exclusive name lock and a separate exclusive lock on the published file itself. The name lock stores a checksum of that generation's record. Readers check both locks with nonblocking shared probes, so concurrent readers cannot impersonate a publisher and acquiring the name after a crash cannot revive the old record. Lookup sends no network traffic. This is a point-in-time check: a previously constructed client can still send its old bearer to a reused port. Discard old clients on shutdown. See [CLI authority](../cmd/alloy/README.md#same-user-authority-and-local-nodes).
+The Go resource server owns publication. Embedded servers have no CLI lifecycle-control listener. CLI-managed daemons use a separate control credential, bound to the same live generation, for lifecycle and management. The resource credential does not authorize control operations.
+
+A publisher holds an exclusive name lock and a separate exclusive lock on the published file itself. The name lock stores a checksum of that generation's record. Readers check both locks with nonblocking shared probes, so concurrent readers cannot impersonate a publisher and acquiring the name after a crash cannot revive the old record. Lookup sends no network traffic. This is a point-in-time check: a previously constructed client can still send its old bearer to a reused port. Discard old nodes and resolved native clients after shutdown.
+
+Use a trusted, stable Alloy home on a local filesystem with advisory locks and atomic rename. Discovery requires private, user-owned directories (`0700`) and private regular single-link files (`0600`). Linux masks POSIX ACL entries through group permissions; macOS builds require cgo to check for extended ACLs, which are rejected. Where these checks are unavailable, including Windows, discovery fails closed. Explicit URL/token clients do not depend on discovery.
+
+Use a separate OS user or an isolated container for workloads that should have only scoped access. Provide the explicit Alloy URL and a dedicated token through protected input. Keep the Alloy home, user config directory, CLI control records and unrelated credentials out of the workload's filesystem and environment. `host.docker.internal` is an explicit local-container exception, not a discovery target; it needs a trusted route to the loopback listener. See the [isolated-client example](../examples/isolated-client/README.md).
 
 ### Network and transport
 
@@ -59,7 +65,7 @@ Event payloads and history persist in SQLite, including events with no subscribe
 
 ## Vault and key lifecycle
 
-The server binds each managed record to a declaration and target. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. A local namespace separates records; it does not protect them from trusted in-process code or the host user.
+The server binds each managed record to a declaration and target. Generic OAuth and MCP OAuth coordinate refresh rotation and persistence. A named Go server's stable storage namespace selects its managed records and default event database across restarts. A fresh per-start Alloy bearer does not rotate or remove those credentials. Namespace ownership rejects an incompatible alias or Alloy home; it is not isolation from trusted in-process code or the host user.
 
 ### Encrypted records
 
@@ -76,6 +82,8 @@ The backend uses:
 Credential reads reject symlinks, nonregular files, and permissive modes. Lock files and final credential directories must also be regular/private as appropriate; saves replace the destination atomically without following a destination symlink. This is not a hostile-code sandbox, a remotely accessible vault, or protection against same-user/administrator compromise or filesystem races by such an attacker. Plaintext returned to callers remains their responsibility; secure memory erasure is not promised.
 
 ### Upgrades and recovery
+
+Upgrading named Go storage keeps the existing managed credential lookup for an unchanged `WithName` unless you opt into a different namespace. A changed namespace does not import existing credentials. Choose the event path separately, and [attribute old subscriptions explicitly](../server/README.md#recover-an-unversioned-event-store) before reopening a legacy database with inboxes.
 
 Upgrading from a build predating the shared OAuth policy invalidates existing generic HTTP/provider OAuth records even when the declaration is unchanged. For affected CLI profiles, use `alloy <server> logout <resource>` and then log in again. Old OpenAI SIWC records are also incompatible; if logout cannot clear one, use a fresh credential namespace for setup. Local logout does not revoke upstream authority.
 

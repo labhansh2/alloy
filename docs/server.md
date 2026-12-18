@@ -6,14 +6,20 @@ An Alloy server authorizes clients, routes native requests to configured service
 
 The server centralizes decisions that would otherwise be repeated in every program: where a service lives, which credential to apply, who can use it, and how to deliver work while consumers are offline. This is how [independently maintained programs](vision.md#what-grows-with-you) can share integrations without sharing deployment schedules.
 
-- **CLI-managed:** a local daemon compiles a versioned definition. The OS user controls the server and has broad access. The installed default can recover after a crash or sign-in. See the [CLI guide](../cmd/alloy/README.md).
-- **Embedded Go:** the host application owns the listener, client registry and shutdown. It can inject trusted drivers and stores or publish authenticated MCP routes. See the [embedding guide](../server/README.md).
+- **Embedded Go is the primary interface.** The application registers resources and client grants in code, supplies any trusted drivers or stores, and owns startup and shutdown. An embedded server needs neither the CLI nor a definition file. See the [embedding guide](../server/README.md).
+- **The CLI and `server.json` are experimental.** A CLI-managed daemon compiles a versioned definition using the same core registration and forwarding logic. It has separate management and supervision and may lag Go features. See the [CLI guide](../cmd/alloy/README.md).
 
-Both models construct the same resource registrations. The choice determines who owns configuration and lifecycle; it leaves gateway behavior and event delivery semantics unchanged.
+## Same-user discovery and scoped clients
 
-## JSON-first server definition
+For a personal server, add `server.WithAccess(server.SameUser())` alongside `server.WithName("research")`. Once `Run` is ready, an independently started Go program under the same user and Alloy home can call `node.New(node.Config{Name: "reviewer", ServerName: "research"})`. It needs no project registration or separately provisioned token.
 
-A definition describes the desired configuration. The daemon runs a specific accepted revision. Separating the two lets a user review and version a definition without deploying every edit or checking secrets into source control. See the [complete example](../cmd/alloy/README.md#example-server-definition).
+`Run` reserves the name, serves on loopback and publishes a protected binding before readiness. Shutdown withdraws it before closing the server; a crashed publisher's record is rejected and a successor can take over the name. Recreate nodes and native clients after any restart: the endpoint may change and the binding's credential always rotates.
+
+Trusted readers of the binding get full resource access. For a less-trusted worker, register a scoped client with `AddClient`, give it an explicit URL and token, and run it where it cannot read the binding or private state. Both modes can serve clients on the same server. Public MCP tunneling requires a server without same-user access. See [security boundaries](security.md#current-access-modes) for the trust model.
+
+## Experimental CLI server definition
+
+A definition describes the CLI daemon's desired configuration. The daemon runs a specific accepted revision. Separating the two lets a user review and version a definition without deploying every edit or checking secrets into source control. See the [complete example](../cmd/alloy/README.md#example-server-definition).
 
 ### Reading a server definition
 
@@ -40,7 +46,7 @@ Suppose a research worker needs both a model and access to notes. This complete 
 
 `writer` selects the OpenAI preset and its managed API key. `notes` selects native MCP negotiation, which can require OAuth setup. `review` brings them together without copying either credential. Replace the illustrative model ID with one available to your account. A program can resolve `writer` directly for a single request, or resolve `review` to run a harness with access to both connections.
 
-The `same_user` setting trusts programs running under your OS account. For a worker that should see only one of these connections, an [embedded server](../server/README.md#compose-resources) can assign separate grants to each client.
+The `same_user` setting enables broad local resource authority. CLI lifecycle control uses its own local credential; it cannot manage an embedded server by discovering its resources.
 
 ### Definition ownership
 
@@ -76,7 +82,7 @@ The server resolves declarations in dependency order. A resource can refer to an
 
 Registration validates configuration offline. Startup inspects local credential availability and reports warnings. A missing login affects the resources that need it; unrelated connections and event delivery can still work. This allows the server to come up unattended. Invalid configuration and essential listener failures prevent startup.
 
-The server freezes registrations at startup. Local readiness means the server has published its listening address. A configured tunnel starts separately, so local readiness says nothing about public reachability. Tunnel failure stops the server. See [lifecycle guarantees](sdk-reference/server.md#running-the-server) and [tunnel exposure](security.md#public-mcp-ingress).
+The server freezes registrations at startup. Local readiness means the listener is serving and, when same-user access is enabled, the protected binding has been published. A configured tunnel starts separately, so local readiness says nothing about public reachability. Tunnel failure stops the server. See [lifecycle guarantees](sdk-reference/server.md#running-the-server) and [tunnel exposure](security.md#public-mcp-ingress).
 
 ## Service connections and access
 
@@ -248,7 +254,9 @@ Fan-out means separate deliveries for existing subscriptions, not broadcast to e
 
 Inbox ownership follows the registered scoped client or a label within the shared local domain. Two instances with the same owner and subscription compete for one lease. A local app and a scoped worker named `worker` can each subscribe as `jobs` and receive independent deliveries. Earlier databases require [explicit attribution](../server/README.md#recover-an-unversioned-event-store) when subscriptions exist.
 
-Each server owns its [local database](sdk-reference/server.md#event-storage-and-logging) exclusively. SQLite uses WAL/full synchronous writes with a process lock; this does not imply tested recovery from every filesystem/power-loss failure. There is no automatic pruning or payload encryption. Optional selected-subject logging records IDs/subjects after commit, not a delivery journal.
+A named Go server opens its database under the OS user config directory by default. Reusing its alias, storage namespace and Alloy home reopens the same local state. `WithStorageNamespace` overrides the default namespace for both events and managed credentials; `SetEventStorePath` overrides only the event path. [Choose explicitly](../server/README.md#choose-durable-storage) whether to keep an older shared database or start an isolated one. No history is copied. The CLI continues to use its private project namespace and database.
+
+Each database has one live owner. SQLite uses WAL/full synchronous writes with a process lock; this does not imply tested recovery from every filesystem/power-loss failure. There is no automatic pruning or payload encryption. Optional selected-subject logging records IDs/subjects after commit, not a delivery journal.
 
 The server leases deliveries and records acknowledgments/failures; unfinished leases become eligible for redelivery after expiry/restart. The consuming program runs handlers and owns external side effects. See [node-side delivery flow](node.md#event-delivery-flow) and [exact lease/retry contracts](sdk-reference/node.md#durable-events). Retention, replay tooling, keyed sharding, and managed worker activation remain future design.
 

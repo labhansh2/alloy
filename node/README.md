@@ -1,6 +1,6 @@
 # Use Alloy from a Go program
 
-Import `alloy/node` in an existing Go module that can resolve the repository's `alloy` module. Start an [embedded server](../server/README.md) or a [CLI server](../cmd/alloy/README.md) first. No project manifest or background session is required.
+Import `alloy/node` in an existing Go module that can resolve the repository's `alloy` module. Start an [embedded Go server](../server/README.md) first. You can also use the experimental [CLI daemon](../cmd/alloy/README.md). No project manifest or background session is required.
 
 ## Connect to a server
 
@@ -18,7 +18,23 @@ if err != nil {
 }
 ```
 
-For a program running as the CLI server's owner, use `node.New(node.Config{Name: "worker", ServerName: "teralith"})` instead. Omit the URL and token. This grants full same-user access. Recreate the node after a restart. See [binding constraints](../docs/sdk-reference/node.md#configuration-and-construction).
+For a container with a compatible local route, use the explicit `host.docker.internal` endpoint and the server's port. Pass only the scoped token assigned to that workload. See the [Docker example](../examples/isolated-client/README.md).
+
+## Discover a same-user server
+
+For an embedded server configured with [same-user access](../server/README.md#let-trusted-local-programs-connect-by-name), run the program under the same OS user and Alloy home (`ALLOY_HOME`, default `~/.alloy`):
+
+```go
+n, err := node.New(node.Config{
+    Name:       "deployment-watcher",
+    ServerName: "example",
+})
+if err != nil {
+    return err
+}
+```
+
+Omit `ServerURL` and `ClientToken`. `New` reads the private live binding from disk without sending a request. This grants full local resource access. If discovery fails, check that `Run` succeeded and reached readiness, and that the server name, Alloy home and [filesystem requirements](../docs/security.md#same-user-access) match. Recreate the node and its native clients after a restart. See [binding constraints](../docs/sdk-reference/node.md#configuration-and-construction).
 
 ## Resolve a connection
 
@@ -70,7 +86,7 @@ id, err := producer.Publish(ctx, "research.requested.v1", map[string]string{
 })
 ```
 
-The returned ID confirms acceptance. Reuse the inbox name when restarting the worker. Pass the handler context to `Publish` on the same node to preserve lineage. Handle duplicate deliveries and observe cancellation. See the [event contract](../docs/sdk-reference/node.md#durable-events) and [runnable demo](../examples/alpha/events.md#run-the-durable-event-demo).
+The returned ID confirms acceptance. Reuse the inbox name and its owner when restarting the worker: use the same registered client name for scoped access or the same node name for same-user access. These owners are separate even if their names match. Pass the handler context to `Publish` on the same node to preserve lineage. Handle duplicate deliveries and observe cancellation. See the [event contract](../docs/sdk-reference/node.md#durable-events) and [runnable demo](../examples/alpha/events.md#run-the-durable-event-demo).
 
 ## Optional handshake
 

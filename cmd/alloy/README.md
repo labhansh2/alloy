@@ -1,6 +1,6 @@
 # Alloy CLI
 
-Manage local Alloy servers and node projects on macOS and Linux. Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. See the [SDK reference](../../docs/sdk-reference/README.md) for API contracts and [alpha examples](../../examples/alpha/README.md) for application code.
+The CLI and `server.json` are experimental interfaces for managing local daemons and node projects on macOS and Linux. They may lag the [Go embedding API](../../server/README.md); neither is required to run a server in Go. Use the [checkout installer](#installation-and-startup) to install the binary and initialize persistent startup together. See the [SDK reference](../../docs/sdk-reference/README.md) for API contracts and [alpha examples](../../examples/alpha/README.md) for application code.
 
 ## How to use this guide
 
@@ -72,7 +72,7 @@ alloy create --name electrum
 alloy login --server electrum
 ```
 
-JSON is the [versioned backing definition](../../docs/server.md#json-first-server-definition), not a required user-authored input. Agents and advanced users can still edit it directly; see [advanced definition editing](#advanced-definition-editing).
+JSON is the [versioned backing definition](../../docs/server.md#experimental-cli-server-definition), not a required user-authored input. Agents and advanced users can still edit it directly; see [advanced definition editing](#advanced-definition-editing).
 
 ```sh
 alloy create                       # ~/.alloy/<name>
@@ -341,19 +341,19 @@ Global `node list` shows each project's server registrations and each running in
 
 ## Same-user authority and local nodes
 
-Every process running as the same OS user is trusted to administer CLI-managed servers and consume their configured HTTP services, providers, MCP connections, harness profiles, and event subjects. No per-project client registration or grants are needed:
+A CLI daemon trusts processes running as its OS user with lifecycle control and full local resource access. A Go node uses the daemon's resource binding for HTTP, providers, MCP, harness profiles and event subjects; no per-project registration or grants are needed:
 
 ```go
 n, err := node.New(node.Config{Name: "worker", ServerName: "electrum"})
 ```
 
-`ServerName` resolves a private `0600` binding beneath `0700` directories and cannot be combined with explicit URL/token fields. Other users are not authorized just by reaching loopback. Do not export/mount these full-access credentials into containers, other users' environments, or remote hosts. Administrators and compromised same-user programs are outside this boundary. SDK-authored servers retain scoped `AddClient` authorization unless they explicitly enable local access. Full-access mode cannot coexist with public MCP tunneling. Node names separate event inboxes, not authority between trusted same-user processes.
+`ServerName` resolves a private `0600` binding beneath `0700` directories and cannot be combined with explicit URL/token fields. Other users are not authorized just by reaching loopback. Do not export/mount these full-access credentials into containers, other users' environments, or remote hosts. Administrators and compromised same-user programs are outside this boundary. An embedded Go server can also enable named discovery with `WithAccess(SameUser())`. It has no CLI control listener, so the CLI cannot inspect it as a daemon or stop it. Full-access mode cannot coexist with public MCP tunneling. Node names separate event inboxes, not authority between trusted same-user processes.
 
-Resource discovery uses `$ALLOY_HOME/.discovery` (default `~/.alloy/.discovery`), including for projects created elsewhere. The filename encodes the case-sensitive ASCII name in lowercase hex so names cannot collide on case-insensitive volumes or select reserved paths. The versioned JSON contains only the HTTP loopback address, resource token and generation. CLI commands read a separate `control.json` beside the definition and require the same live generation. Either credential is sensitive. Splitting the files prevents accidental disclosure; a program with access to both can still administer the daemon.
+The core server publishes its resource binding in `$ALLOY_HOME/.discovery` (default `~/.alloy/.discovery`), including for projects created elsewhere. The filename encodes the case-sensitive ASCII name in lowercase hex so names cannot collide on case-insensitive volumes or select reserved paths. The versioned JSON contains only the HTTP loopback address, resource token and generation. CLI commands read a separate `control.json` beside the definition and require the same live generation. Either credential is sensitive. Splitting the files prevents accidental disclosure; a program with access to both can still administer the daemon.
 
-Use a trusted, stable parent directory and a local filesystem with advisory locks and atomic rename. Linux and macOS require the effective user's own directories (`0700`) and regular single-link files (`0600`). Linux masks POSIX ACL entries through group permissions. On macOS build with cgo for ACL checks; extended ACLs on these paths are rejected. Discovery fails closed without these checks, including on Windows. Explicit URL/token connections do not require discovery.
+Follow the [same-user discovery filesystem requirements](../../docs/security.md#same-user-access). Restarted daemons publish a fresh binding; recreate nodes and any native clients resolved through them.
 
-Stop older daemons with the old CLI before upgrading, then start them with the new CLI. Mixed `runtime.json` records are never read. The new daemon removes the old record under its project lock. A crash leaves no live publication: start again to replace stale state. Do not remove or replace lock files while publishers are running.
+Stop older daemons with the old CLI before upgrading. If the project's event database predates distinct local and scoped inbox ownership, follow [event store recovery](../../server/README.md#recover-an-unversioned-event-store) before starting it with the new CLI. Mixed `runtime.json` records are never read; the new daemon removes the old record under its project lock. A crash leaves no live publication: start again to replace stale state. Do not remove or replace lock files while publishers are running.
 
 ## JSON and automation
 
