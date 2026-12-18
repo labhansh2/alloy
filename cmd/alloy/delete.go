@@ -81,7 +81,7 @@ func (a *app) deleteServer(ctx context.Context, original config, confirmed bool)
 		return err
 	}
 
-	if _, err := localstate.BindStorage(cfg.Name, cfg.Account); err != nil {
+	if _, err := localstate.BindStorage(ctx, cfg.Name, cfg.Account); err != nil {
 		return err
 	}
 

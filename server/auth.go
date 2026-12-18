@@ -141,7 +141,7 @@ func (s *Server) authStoreLocked(id, account string, declaration service.Auth) (
 		return nil, nil
 	}
 
-	if err := s.bindStorage(); err != nil {
+	if err := s.bindStorage(context.Background()); err != nil {
 		return nil, err
 	}
 

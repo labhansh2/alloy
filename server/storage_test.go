@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"alloy/internal/events"
+	"alloy/internal/localstate"
 	"alloy/internal/wire"
 	"alloy/service"
 
+	"github.com/gofrs/flock"
 	"github.com/zalando/go-keyring"
 )
 
@@ -155,6 +157,67 @@ func TestStorageOwnerBeforeRegistrationAndStartup(t *testing.T) {
 	}
 
 	startServer(t, separate)
+}
+
+func TestHeldStorageLock(t *testing.T) {
+	storageHome(t)
+
+	dir, err := localstate.BindStorage(t.Context(), "work", "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lock := flock.New(filepath.Join(dir, "owner.lock"))
+	if ok, err := lock.TryLock(); err != nil || !ok {
+		t.Fatalf("hold storage lock: acquired=%v, err=%v", ok, err)
+	}
+	defer lock.Close()
+
+	s := New(WithName("work"))
+	stopped := make(chan error, 1)
+
+	go func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+
+		stopped <- s.Run(ctx)
+	}()
+
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("canceled Run: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		_ = lock.Close()
+
+		<-stopped
+		t.Fatal("Run did not stop while the storage lock was held")
+	}
+
+	select {
+	case <-s.Ready():
+		t.Fatal("canceled startup signaled readiness")
+	default:
+	}
+
+	registered := make(chan error, 1)
+
+	go func() {
+		registered <- addManagedKey(New(WithName("work")))
+	}()
+
+	select {
+	case err := <-registered:
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "server storage lock") {
+			t.Fatalf("expected bounded registration lock wait, got %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		_ = lock.Close()
+
+		<-registered
+		t.Fatal("registration did not stop while the storage lock was held")
+	}
 }
 
 func TestStorageRequiresValidLabels(t *testing.T) {

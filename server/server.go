@@ -131,8 +131,12 @@ func (s *Server) Run(ctx context.Context) error {
 		return errors.New("an MCP tunnel requires at least one registered MCP connection")
 	}
 
-	eventPath, err := s.resolveEventPath()
+	eventPath, err := s.resolveEventPath(ctx)
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil
+		}
+
 		return err
 	}
 

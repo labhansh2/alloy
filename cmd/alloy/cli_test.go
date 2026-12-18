@@ -337,7 +337,7 @@ func TestAPIKeyLoginLogoutAndNoSecretOutput(t *testing.T) {
 		t.Fatal("expected a private account distinct from the alias")
 	}
 
-	if _, err := localstate.BindStorage("another", cfg.Account); err == nil {
+	if _, err := localstate.BindStorage(t.Context(), "another", cfg.Account); err == nil {
 		t.Fatal("CLI did not bind its account to the public alias")
 	}
 

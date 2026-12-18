@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -26,12 +27,12 @@ func WithStorageNamespace(namespace string) Option {
 }
 
 // Called under s.mu during registration or after registration closes in Run.
-func (s *Server) bindStorage() error {
+func (s *Server) bindStorage(ctx context.Context) error {
 	if s.alias == "" && !s.namespaceSet {
 		return nil
 	}
 
-	dir, err := localstate.BindStorage(s.alias, s.namespace)
+	dir, err := localstate.BindStorage(ctx, s.alias, s.namespace)
 	if err != nil {
 		return err
 	}
@@ -45,8 +46,8 @@ func (s *Server) bindStorage() error {
 	return nil
 }
 
-func (s *Server) resolveEventPath() (string, error) {
-	if err := s.bindStorage(); err != nil {
+func (s *Server) resolveEventPath(ctx context.Context) (string, error) {
+	if err := s.bindStorage(ctx); err != nil {
 		return "", err
 	}
 
