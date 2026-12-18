@@ -1,6 +1,6 @@
 # Shared HTTP gateway: architecture and delivery plan
 
-**Status: agreed direction, pending implementation.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
+**Status: phases 1 and 2 merged; phase 3 implemented pending merge.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
 
 ## Decision and evidence
 
@@ -59,7 +59,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 ## PR 1 — Close response metadata gaps
 
-**Progress:** Implemented locally in `602a1f2`; pending merge. All three entry points use the shared response safeguards, with MCP retaining its final-header allowlist and suppressing all trailers. No implementation work remains for this phase.
+**Progress:** Merged in #16 (`e55b2fd`). All three entry points use the shared response safeguards, with MCP retaining its final-header allowlist and suppressing all trailers. No implementation work remains for this phase.
 
 **Dependencies:** none.
 
@@ -77,7 +77,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** none.
 
-**Progress:** implemented in `d2503b1` on `fix/proxy-credentials`. The combined regression run with PR 1 remains an integration step.
+**Progress:** Merged in #17 (`b9454bd`). The combined gate for #16 and #17 passed, including race detection and SDK integration on Node.js, Bun and Deno.
 
 **Scope and owners:** `internal/http` owns common header validation and caller-authority removal. MCP owns its additional reserved fields. Use those rules in `server` binding and `internal/serverdefinition` validation, including resolved profile applications. Enforce protected fields after trusted MCP request mutation in `internal/mcp/proxy`.
 
@@ -92,6 +92,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 ## PR 3 — Establish the shared HTTP execution path
 
 **Dependencies:** PRs 1 and 2.
+
+**Progress:** Implemented in `b77ce3a` on `refactor/shared-http-execution`, pending merge. HTTP and provider bindings now register directly with the same gateway and share request preparation with verification probes. The provider wrapper is removed and its tests moved to the gateway. MCP retains its existing adapter until PR 4.
 
 **Scope and owners:** `internal/http/gateway` owns HTTP/provider exchange mechanics and their contract tests. `internal/http` factors shared request preparation for forwarding and `Probe`. `server/http_connection.go` composes policy and evidence. Register providers directly with the gateway; remove `internal/provider/proxy` and migrate its tests.
 
