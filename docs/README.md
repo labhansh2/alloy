@@ -2,9 +2,9 @@
 
 Choose a starting point:
 
-- **Run a local server:** [install the CLI](../cmd/alloy/README.md#installation-and-startup), [configure connections](../cmd/alloy/README.md#capability-authoring) and [set up credentials](../cmd/alloy/README.md#resource-login-status-and-logout).
+- **Run a local server:** [CLI overview](cli.md), [install the CLI](../cmd/alloy/README.md#installation-and-startup), [configure connections](../cmd/alloy/README.md#capability-authoring) and [set up credentials](../cmd/alloy/README.md#resource-login-status-and-logout).
 - **Build an application:** [Go server](../server/README.md), [Go node](../node/README.md), [TypeScript node](../sdk/typescript/README.md), [API reference](sdk-reference/README.md) and [runnable examples](../examples/README.md).
-- **Understand the system:** [architecture](architecture.md), [SDK design](sdk.md), [server behavior](server.md), [nodes](node.md) and [security](security.md).
+- **Understand the system:** [architecture](architecture.md), [SDK guide](sdk.md), [server behavior](server.md), [nodes](node.md) and [security](security.md).
 
 ## Integration guides
 
@@ -12,4 +12,6 @@ Choose a starting point:
 
 ## Design and history
 
-The [vision](vision.md) describes product goals. [Plans and proposals](plans/README.md) track open questions and upcoming work. [Archived plans](archive/plans/) describe completed changes; use the guides above for current behavior.
+The [vision](vision.md) describes where Alloy is heading. Explore proposals for [discovery and distribution](architecture.md#proposed-communication-and-discovery), [agent execution](server.md#proposed-capabilities), [node declarations](node.md#proposed-optional-node-declarations), [SDK improvements](sdk.md#proposed-sdk-improvements), [CLI workflows](cli.md#proposed-workflows) and [remote access](security.md#proposed-service-authentication-and-remote-provisioning).
+
+For implementation history, see the [archived gateway plan](archive/plans/http-gateway.md).

@@ -15,6 +15,33 @@ Both models construct the same resource registrations. The choice determines who
 
 A definition describes the desired configuration. The daemon runs a specific accepted revision. Separating the two lets a user review and version a definition without deploying every edit or checking secrets into source control. See the [complete example](../cmd/alloy/README.md#example-server-definition).
 
+### Reading a server definition
+
+Suppose a research worker needs both a model and access to notes. This complete `server.json` describes those connections and a reusable Codex profile:
+
+```json
+{
+  "schema_version": 1,
+  "name": "research",
+  "access": { "mode": "same_user" },
+  "resources": {
+    "writer": { "use": "alloy.openai" },
+    "notes": { "kind": "mcp", "endpoint": "https://mcp.notion.com/mcp" }
+  },
+  "harness_profiles": {
+    "review": {
+      "provider": "writer",
+      "mcp": ["notes"],
+      "codex": { "model": "selected-model" }
+    }
+  }
+}
+```
+
+`writer` selects the OpenAI preset and its managed API key. `notes` selects native MCP negotiation, which can require OAuth setup. `review` brings them together without copying either credential. Replace the illustrative model ID with one available to your account. A program can resolve `writer` directly for a single request, or resolve `review` to run a harness with access to both connections.
+
+The `same_user` setting trusts programs running under your OS account. For a worker that should see only one of these connections, an [embedded server](../server/README.md#compose-resources) can assign separate grants to each client.
+
 ### Definition ownership
 
 - **Authentication** describes credential acquisition/renewal, method, source, and setup requirements. Inline declarations are the default, especially in Go embedding; optional named profiles enable explicit sharing. Compatibility depends on account, audience, scopes, and accepted credential type.
@@ -229,3 +256,35 @@ The server leases deliveries and records acknowledgments/failures; unfinished le
 - `internal/http/gateway` runs one exchange engine. `internal/http` supplies outbound transports, shared request preparation, key and OAuth/OIDC mechanics and probes. `internal/provider/presets` supplies provider defaults and policy, including OpenAI SIWC.
 - `internal/mcp/proxy` owns MCP method and metadata policy, session admission and translation. `internal/mcp/auth` owns discovery, resource-bound authorization and native negotiation.
 - `credentials` exposes locked records. `internal/credentialstore` provides encrypted persistence. `internal/events` coordinates deliveries, `internal/nodesession` handles the optional handshake and `internal/wire` defines the private protocol. Dependency checks live in `internal/architecture`.
+
+## Proposed capabilities
+
+A profile currently returns settings to a caller. The proposals below explore what else a user might want to share: a task that can be invoked, reusable instructions, or a service available only on a particular host. None of these proposals adds a resource kind to today's definition.
+
+### Callable agent execution
+
+**Future direction, not implemented by profile resolution.** A callable agent is an execution capability with a selected host, runtime identity, dependency/workspace access, and a run/session lifecycle. It should expose progress/streaming, results, cancellation, and coherent disconnection/recovery to both connected local interfaces and headless nodes. The UX goal is remote execution that feels local, not just generated launch configuration.
+
+Adapt a harness's native server/client boundary where available, including OpenCode's. For harnesses without one, use a supported SDK/process interface behind a suitable runtime/session adapter. Test native-client compatibility per adapter/version rather than promise that arbitrary clients attach unchanged. The existing local relay examples are not a general remote-agent service.
+
+Run/session identity and ownership, persistence, idempotency, time/resource limits, cancellation, reconnection, and result retention remain to be designed; no transparent migration or exactly-once execution is implied. Host-local endpoints and workspace paths refer to the execution host, not the caller's machine. A disconnected host is unavailable, not permission to silently relocate or replay work. Credentials stay where consumed unless explicitly delivered. Pairing/placement remain [architectural questions](architecture.md#pairing-direction), and invocation/dependency permissions remain [separate boundaries](security.md#proposed-service-authentication-and-remote-provisioning).
+
+### Host capabilities
+
+Nodes should eventually be able to request explicitly approved shell access on a selected server or node machine. That is separate from an ordinary program's direct OS access and is not granted by pairing or an agent profile. The execution/approval/isolation mechanism remains open.
+
+Service-specific CLI operations are also deferred. Shared account setup does not make HTTP, MCP, and CLI tokens interchangeable. Any implementation must identify the execution host and credential ownership, preserve the user's existing configuration, and distinguish narrow supported operations from general shell authority. No CLI adapter catalog or execution protocol is selected.
+
+### Skills and existing configuration
+
+Skills remain proposed named, versioned instruction/artifact resources that profiles can reference. Support both Alloy-managed copies and explicit local file/directory references. Local references remain host-local, not automatically available to a remote harness; storage layout, update/version semantics, and delivery remain open. Loading a skill must never run its scripts or grant permission.
+
+### Executable extensions and later resource kinds
+
+Built-in declarations already cover common headers, sources, setup URLs and supported OAuth flows. Custom code is for genuinely unsupported behavior such as a company's token exchange or an organization's secret service. Prefer native MCP for custom tools rather than invent a general plugin framework.
+
+An integration may live beside `server.json`, for example under `extensions/company-auth/`, or be an installed artifact referenced explicitly. This is not an auto-loaded directory convention. Package related behavior together instead of requiring one executable per callback. A future scaffold/small SDK should hide protocol, cancellation, and error plumbing so authors implement integration behavior.
+
+The versioned invocation protocol, supported languages/packaging, process ownership, and scoped secret handoff need concrete integration tests before design is settled. Inspection must not execute code; a reference must not install dependencies or let an extension grant itself access. In Go embedding, the same custom behavior can use ordinary in-process callbacks or an injected credential `Store`, without a subprocess. See [credential backends](security.md#credential-sources-and-backend-extensions).
+
+Later resource kinds such as callable agents, skills, and gRPC services need their own adapters and lifecycle design, not speculative registration APIs here. Connecting an existing local model endpoint is distinct from managing the model process. Placement and provisioning remain [architectural questions](architecture.md#distribution-and-open-decisions).

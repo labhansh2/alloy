@@ -59,4 +59,4 @@ Use `srv.LogoutAuth` for registered resources. It reports affected consumers of 
 
 `credentials.Delete(ctx, store)` removes an account record from the default encrypted store under its cross-process lock; custom stores may implement `Delete(context.Context) error` or fail as unsupported. It preserves other records and the shared encryption key.
 
-The default store has no encryption-key rotation, backup/import tooling or alternate headless unlock source. See [backend proposals](../docs/plans/integrations.md#credential-sources-and-backend-extensions) for possible extensions.
+The default store has no encryption-key rotation, backup/import tooling or alternate headless unlock source. See [backend proposals](../docs/security.md#credential-sources-and-backend-extensions) for possible extensions.

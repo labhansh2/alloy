@@ -23,7 +23,7 @@
 
 ### status and architectural policy
 
-- Alloy is in the research and implementation phase. Use `docs/README.md` for current guides and `docs/sdk-reference/` for shipped APIs. Keep active plans and clearly labeled proposals in `docs/plans/`. When a plan is implemented, update the owning guides and move the plan to `docs/archive/plans/` with its completion evidence.
+- Alloy is in the research and implementation phase. Use `docs/README.md` for current guides and `docs/sdk-reference/` for shipped APIs.
 - Backward compatibility is not required unless explicitly specified. Breaking internal and public contracts is acceptable when justified by a clearer design.
 - Existing implementations, tests, and package boundaries are evidence of the current design, not immutable requirements.
 - Prefer evolving or consolidating existing abstractions over introducing competing ones. Establish one authoritative owner per responsibility.
@@ -35,9 +35,9 @@
 
 - Use `@alloy-formatting` to format code after code-change thread completion.
 - Use the `architectural-evolution` skill before changes to abstractions, contracts, subsystem ownership, or cross-package behavior. Use `architectural-review` before completing such changes. Neither is necessary for isolated fixes that do not affect architecture.
-- Give each topic one authoritative home. Use `docs/` to explain the vision, architecture, implementation, trade-offs and how components work together. Keep proposals and history separate from shipped behavior.
+- Write `docs/` for people using and understanding Alloy. Explain the vision, architecture, implementation and trade-offs with concrete scenarios, public API examples and enough setup context to follow each page on its own. Keep proposals in the relevant topic document under clearly labeled headings, distinct from implemented behavior.
 - Put setup, commands, practical examples and troubleshooting in the owning package or directory `README.md`. Keep runnable workflows with their examples. Use `docs/sdk-reference/` for precise public contracts: signatures, defaults, validation, errors and guarantees.
-- Link between these layers with enough context to make each page readable on its own. Move unique material before removing duplication. Repair incoming links and update indexes only to restore navigation or when explicitly requested.
+- Repeat context, examples and important constraints wherever they help a reader. Keep overlapping descriptions consistent and link to deeper treatments. Repair links when moving content.
 
 ### current codebase layout and ownership
 

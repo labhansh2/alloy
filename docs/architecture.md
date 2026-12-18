@@ -53,4 +53,41 @@ Delivery is at least once. Handle duplicates and keep side effects idempotent: p
 
 The default server listens on loopback. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. The same-user CLI binding cannot coexist with a public tunnel.
 
-[Distribution and access](plans/distribution.md), [agent execution](plans/programs.md) and [configuration imports](plans/integrations.md) are proposals. The [product vision](vision.md) describes longer-term goals.
+## Proposed communication and discovery
+
+The [product vision](vision.md) includes programs that can find each other and cooperate across machines. The current server handles local delivery. The following questions concern what would have to change as the number of programs and hosts grows.
+
+### Work distribution
+
+Suppose two programs need every research result, but three copies of a worker should split the incoming questions. Separate subscriptions solve the first problem today: each gets a copy. Creating three subscriptions for the workers would process every question three times. Sharing one inbox limits the workers to one active lease at a time.
+
+A future design could assign work by a key such as project ID. It would need rules for joining and leaving a group, reassigning work after failures and preserving any promised ordering.
+
+### Proposed event schemas and streams
+
+- **Schemas:** discoverable versioned payload contracts and shared/generated types; today applications validate their own payload shapes.
+- **Observer streams:** progress/output with explicit retention, separate from worker delivery; current event history has no automatic pruning.
+- **Ephemeral delivery:** optional disposable messages with explicit loss and backpressure semantics.
+- **Event sources:** schedules, tickers, and webhooks may produce ordinary events later.
+
+### Proposed authenticated discovery
+
+Nodes and agent integrations should be able to discover permitted capabilities and event contracts rather than depend entirely on names supplied out of band. A shared discovery model could support CLI/SDK consumers and an Alloy-facing administrative MCP interface, distinct from upstream MCP connections.
+
+Keep the interaction simple: list visible capabilities/subjects, then inspect their descriptions, connection kinds, and registered payload contracts. Discovery reports what a caller may see; operations still enforce access separately. Definitions, instances, and durable subscriptions are different records—a subscription alone is not evidence that a program is running. Protocol shape and bootstrap remain open. See [discovery visibility](security.md#proposed-discovery-authorization).
+
+## Distribution and open decisions
+
+Start with the working local server and HTTP event/capability paths. Eventually, one logical server may coordinate capabilities and communicating nodes across selected hosts. Pairing independent servers is a separate question from distributing one logical server; neither topology nor enrollment mechanism is selected.
+
+- **Remote execution:** adapt native harness server/client boundaries where available; provide a suitable runtime/session boundary for others. Target a local-feeling experience without assuming untested native-client compatibility.
+- **Host placement and provisioning:** keep execution location explicit and allow authorized setup to target the consuming host. Routing, disconnection/recovery, and credential handoff need design.
+- **Node identity and binding:** how self-managed programs select/authenticate to a server, and how YAML relates to connection settings, remain [node design questions](node.md#connection-and-identity-questions).
+- **Transports:** retain HTTP today. gRPC, broader WebSocket/SSE use, NATS/MQTT, iroh-style peer connectivity, and local/path optimizations are deferred options, not commitments. Any peer transport would be an internal path beneath Alloy-owned protocols, not a front-facing API or source of grants. New transports must preserve communication semantics and authority. See [iroh transport research](research/iroh-distributed-device-communication.md).
+- **Future distributed-system building blocks:** peer networking, brokered coordination, durable workflows, replicated data, and isolated execution solve separate problems; none is selected. Add them only for a demonstrated scenario, behind Alloy-owned identity, grants, and semantics, with a useful self-hosted path. See [candidate comparison](research/distributed-systems-building-blocks.md).
+
+These are open architectural questions, not an implementation sequence. See [agent execution](server.md#callable-agent-execution), [node lifecycles](node.md#lifecycle-and-execution-ownership) and the [product vision](vision.md).
+
+### Pairing direction
+
+Pairing is the proposed direction for connecting the system across machines; a dedicated machine helper is not required. Existing key-based client access remains separate, and its future relationship to pairing is open. Pairing independent servers and distributing one logical system across hosts are distinct questions, not an automatic merger of identities or state. Participants, identity/approval, networking, topology, recovery, and withdrawal remain undecided; pairing alone does not replicate credentials or grant host execution authority. See [delegation boundaries](security.md#proposed-interactive-key-issuance-and-delegation).

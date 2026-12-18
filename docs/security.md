@@ -2,7 +2,7 @@
 
 Alloy should make capabilities easy to compose without confusing **connection, access, execution, and delegation**. This document records the essential trust boundaries and known limits, not a complete security audit or a selected remote-enrollment protocol.
 
-Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](../cmd/alloy/README.md), and [Credentials](../credentials/README.md). For future requirements, see [distribution and access](plans/distribution.md).
+Current API contracts live in the [SDK reference](sdk-reference/README.md), with operational behavior in [Servers](server.md), [CLI](../cmd/alloy/README.md), and [Credentials](../credentials/README.md). For future requirements, see [remote provisioning](#proposed-service-authentication-and-remote-provisioning).
 
 ## What is trusted
 
@@ -91,4 +91,35 @@ Local JSON composition and Go declarations implement explicit no-auth, startup-b
 - **Missing configured credentials are not anonymous fallback:** a valid server may expose an unavailable capability pending setup; its calls fail closed. Explicit no-auth still requires Alloy-side access checks. MCP-native mode permits only an initial initialize exchange before recording public access or an OAuth setup requirement; OAuth/backend failure never permits anonymous retry. This is protocol negotiation, not a public Alloy endpoint.
 - **Setup and renewal have an owner:** CLI prompting is explicit; normal traffic never opens browsers. Managed renewal coordinates rotation, preserves saved authority on transient failures, and reports genuine re-login needs. Sharing profiles must respect account, issuer, audience/resource, scopes, and credential type.
 
-See [distribution and access proposals](plans/distribution.md) for open questions about remote setup, delegation and discovery.
+## Proposed service authentication and remote provisioning
+
+[Current setup](server.md#common-service-and-setup-lifecycle) is controlled locally. Extending it to remote hosts requires separate authority to administer a target.
+
+- **Provision the consuming host:** authorized setup may eventually originate on another approved machine, but must verify the target and provisioning authority over protected transport. Keep credentials where needed rather than replicate them everywhere. Remote OAuth callback handling and any end-to-end secret-delivery protocol remain open.
+- **Agent invocation is separate from dependencies:** calling a remote agent does not hand the caller its credentials, workspace, or shell authority. Runtime dependencies and execution location remain explicit. Future server/node shell access requires separately approved authority; pairing alone grants none.
+
+See [agent execution](server.md#callable-agent-execution) for the runtime boundary.
+
+### Human-authorized devices and purpose-bound workloads
+
+Future paired participants and one-purpose jobs should use their own approved identities rather than copies of a broad primary-machine credential. A user may approve broad device access without making that device an administrator of every host or server. Workloads should receive only the authority their task needs; workload federation and short-lived credential exchange remain options, not shipped support. Pairing does not require a dedicated helper process.
+
+When native compatibility requires a usable local credential, say so explicitly. Brokering an operation can keep an upstream secret remote; delivering a credential exposes it to the receiving process/user. An integration cannot promise both direct native authentication and zero credential transfer.
+
+### Proposed interactive key issuance and delegation
+
+`AddClient` registers supplied tokens; it does not issue identities. Future [interactive issuance](cli.md#proposed-interactive-key-issuance) should enforce delegation authority, approved scope/lifetime, independent revocation, and protected secret handoff. Permission to use a capability is not permission to grant it to another principal.
+
+Pairing and enrollment mechanisms remain undecided: SSH access or Tailscale-like reachability is not Alloy authorization. Independent servers do not become one administrative boundary by pairing. Certificate/CA choices, credential exchange, renewal, delegated-grant lifecycle, and disconnected-host revocation behavior need design; no immediate revocation or automatic cascading revocation is promised.
+
+### Proposed discovery authorization
+
+[Discovery](architecture.md#proposed-authenticated-discovery) should reveal only the caller's permitted metadata, never credentials or payload history. Permission to publish on a subject should not reveal other subscribers or their backlog. Discovery cannot grant invocation, repository, deployment, or administrative access; actual operations still check their own permissions.
+
+### Credential sources and backend extensions
+
+The default is encrypted local storage. Keep the [locked record contract](sdk-reference/credentials.md) as the extension point for Go applications. Wait for a concrete backend to demonstrate a need before designing a registry or a cross-language API. No particular vendor connector is selected.
+
+A future definition might name a backend or a source of short-lived credentials. Keep the driver responsible for acquiring and applying authority, the backend responsible for opaque persistence and one component responsible for renewal. A remote store must coordinate the entire refresh with locking or versioned conditional writes. Specify cancellation, record lifetime, expiry, deletion and partial failures. Provide adapter examples and conformance tests before expanding the contract.
+
+For automation, consider protected file descriptors or deployment secret injection. Generated environment templates should include only variable names, empty placeholders and setup guidance. Never copy values into a portable definition. Pending logins across processes and [remote provisioning](#proposed-service-authentication-and-remote-provisioning) still need coordination.
