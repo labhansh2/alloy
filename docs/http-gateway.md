@@ -1,6 +1,6 @@
 # Shared HTTP gateway: architecture and delivery plan
 
-**Status: phases 1–3 merged; phase 4 implemented pending merge.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
+**Status: phases 1–5 merged; phase 6 implemented pending merge.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
 
 ## Decision and evidence
 
@@ -109,7 +109,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PR 3.
 
-**Progress:** Implemented in `cc29032` on `refactor/shared-mcp-exchange`, pending merge. The gateway executes exact-resource exchanges with MCP session and metadata policy. HTTP/provider capacity defaults remain deferred to PR 7.
+**Progress:** Merged in #19 (`9c59cfe`). The gateway executes exact-resource exchanges with MCP session and metadata policy. HTTP/provider capacity defaults remain deferred to PR 7.
 
 **Scope and owners:** move common MCP forwarding into `internal/http/gateway`. `internal/mcp/proxy` supplies exact endpoint, allowed metadata, session reservation/translation and response decisions. `internal/mcp/auth` retains native challenge and discovery behavior. `server/mcp.go` supplies authorized client identity.
 
@@ -125,7 +125,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PR 3. May proceed alongside PR 4 under the worktree rules below.
 
-**Progress:** Implemented in `c60327a` on `refactor/auth-profile-construction`, pending merge. `server/auth_binding.go` validates each consumer before runtime reuse. `server/auth.go` selects stores and coordinates shared profiles and explicit operations. `server/auth_methods.go` constructs drivers from validated declarations using the existing managers. The gateway runtime contract and persisted binding encodings are unchanged.
+**Progress:** Merged in #20 (`b675132`). The combined gate for #19 and #20 passed. `server/auth_binding.go` validates each consumer before runtime reuse. `server/auth.go` selects stores and coordinates shared profiles and explicit operations. `server/auth_methods.go` constructs drivers from validated declarations using the existing managers. The gateway runtime contract and persisted binding encodings are unchanged.
 
 **Scope and owners:** split `server/auth.go` by responsibility. Keep binding, shared-runtime coordination, store selection and explicit operations in `server`. Isolate method-specific construction at the Go composition boundary; use existing `internal/http` key/OAuth and `internal/mcp/auth` managers. Keep public declarations in `service` and protocol packages.
 
@@ -140,6 +140,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 ## PR 6 — Formalize gateway authentication capabilities
 
 **Dependencies:** PRs 4 and 5.
+
+**Progress:** Implemented in `cf1e039` on `refactor/gateway-auth-capabilities`, pending merge. The [trusted driver contract](sdk-reference/service.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. Capacity changes remain in PR 7.
 
 **Scope and owners:** `service` documents trusted Go capabilities; `server` maps them to narrow internal settings. `internal/http` and the gateway enforce application order, bounded body access, guards and observation. Migrate current anonymous `Logout`, `CurrentBearerCredential` and `ObserveResponse` assertions and affected drivers together.
 

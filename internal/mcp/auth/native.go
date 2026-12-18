@@ -134,7 +134,7 @@ func (n *Native) Authenticate(r *http.Request) error {
 }
 
 // initialization recognizes one unambiguous initialization object, not a batch
-// or an application/tool operation. Reading restores the forwarded body.
+// or an application/tool operation. The gateway supplies a private reader.
 func initialization(r *http.Request) json.RawMessage {
 	if r.Method != http.MethodPost || r.Header.Get("Mcp-Session-Id") != "" || r.Body == nil {
 		return nil
@@ -152,9 +152,7 @@ func initialization(r *http.Request) json.RawMessage {
 	}
 
 	data, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
-	_ = r.Body.Close()
 
-	r.Body = io.NopCloser(bytes.NewReader(data))
 	if err != nil || len(data) > 1<<20 {
 		return nil
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"slices"
 
 	"alloy/credentials"
@@ -45,6 +46,7 @@ func WithAuthDriver(name string, factory service.DriverFactory) Option {
 
 type authRuntime struct {
 	driver            service.Driver
+	observeMCP        func(*http.Response) error
 	binding           string
 	store             credentials.Store
 	header            string
@@ -372,7 +374,7 @@ func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, er
 	defer func() { s.mu.Lock(); s.loggingIn = false; s.mu.Unlock() }()
 
 	remove := func(ctx context.Context) error { return credentials.Delete(ctx, runtime.store) }
-	if driver, ok := runtime.driver.(interface{ Logout(context.Context) error }); ok {
+	if driver, ok := runtime.driver.(service.LogoutDriver); ok {
 		remove = driver.Logout
 	}
 
