@@ -11,6 +11,9 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"alloy/internal/http/gateway"
+	mcpproxy "alloy/internal/mcp/proxy"
 )
 
 type resourceView struct {
@@ -78,15 +81,19 @@ func resourceCatalog(cfg config, details bool) resourceGroups {
 			v.Details = map[string]any{"integration": resource.Adapter, "endpoint": resource.Endpoint, "authentication_method": method, "auth_availability_checked": false, "upstream_tested": false}
 			if resource.Kind == "mcp" {
 				v.Details["transport"] = "Streamable HTTP"
-				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 300, "max_concurrent_requests": 64, "max_sessions": 1024, "session_ttl_seconds": 1800}
+				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 300, "max_concurrent_requests": mcpproxy.DefaultConcurrentRequests, "max_sessions": 1024, "session_ttl_seconds": 1800}
 			} else {
-				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 60}
+				v.Details["limits"] = map[string]any{"max_request_bytes": 1 << 20, "timeout_seconds": 60, "max_concurrent_requests": gateway.DefaultConcurrentRequests}
 			}
 
 			if resource.Limits != nil {
 				limits := v.Details["limits"].(map[string]any)
 				if resource.Limits.TimeoutSeconds != 0 {
 					limits["timeout_seconds"] = resource.Limits.TimeoutSeconds
+				}
+
+				if resource.Limits.MaxConcurrentRequests != 0 {
+					limits["max_concurrent_requests"] = resource.Limits.MaxConcurrentRequests
 				}
 
 				if resource.Limits.MaxRequestBytes != 0 {

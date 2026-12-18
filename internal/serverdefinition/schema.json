@@ -191,6 +191,12 @@
           "minimum": 0,
           "maximum": 9223372036
         },
+        "max_concurrent_requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1024,
+          "description": "Includes streams. Zero or omitted selects 32 for HTTP and providers or 64 for MCP."
+        },
         "max_request_bytes": {
           "type": "integer",
           "minimum": 0,

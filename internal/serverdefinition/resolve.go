@@ -13,6 +13,7 @@ import (
 	"time"
 
 	upstream "alloy/internal/http"
+	"alloy/internal/http/gateway"
 	"alloy/internal/localstate"
 	mcpheaders "alloy/internal/mcp"
 	"alloy/internal/provider/presets"
@@ -155,6 +156,10 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 
 	if !validEndpoint(r.Endpoint) {
 		return invalid(path+".endpoint", "expected HTTPS or literal-loopback HTTP endpoint without authority or query ambiguity")
+	}
+
+	if r.Limits != nil && (r.Limits.MaxConcurrentRequests < 0 || r.Limits.MaxConcurrentRequests > gateway.MaxConcurrentRequests) {
+		return invalid(path+".limits.max_concurrent_requests", "expected an integer from 0 to "+strconv.Itoa(gateway.MaxConcurrentRequests))
 	}
 
 	if r.Limits != nil && (r.Limits.TimeoutSeconds < 0 || r.Limits.TimeoutSeconds > math.MaxInt64/int64(time.Second) || r.Limits.MaxRequestBytes < 0 || r.Limits.MaxRequestBytes == math.MaxInt64) {

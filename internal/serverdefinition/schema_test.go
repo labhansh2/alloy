@@ -257,3 +257,35 @@ func TestHTTPPolicyAndVerificationDefinition(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentRequestLimits(t *testing.T) {
+	schema := editorSchema(t)
+
+	for _, resource := range []string{
+		`"use":"alloy.openai"`,
+		`"kind":"http","endpoint":"https://example.com","auth":{"mode":"none"}`,
+		`"kind":"mcp","endpoint":"https://example.com","auth":{"mode":"none"}`,
+	} {
+		for value, valid := range map[string]bool{"-1": false, "0": true, "1": true, "1024": true, "1025": false, "1.5": false, "9223372036854775807": false} {
+			input := document(`{"test":{` + resource + `,"limits":{"max_concurrent_requests":` + value + `}}}`)
+
+			var data any
+			if err := json.Unmarshal([]byte(input), &data); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := schema.Validate(data); (err == nil) != valid {
+				t.Errorf("schema: %s: %v", input, err)
+			}
+
+			d, err := Decode(strings.NewReader(input))
+			if err == nil {
+				_, err = d.Resolve()
+			}
+
+			if (err == nil) != valid {
+				t.Errorf("definition: %s: %v", input, err)
+			}
+		}
+	}
+}

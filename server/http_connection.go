@@ -46,6 +46,7 @@ func (s *Server) registerHTTPLocked(resource string, config service.HTTP, authID
 		BaseURL: config.BaseURL, Auth: c.authenticate,
 		Request: config.Request, ObserveResponse: c.observe,
 		Timeout: config.Timeout, MaxRequestBytes: config.MaxRequestBytes,
+		MaxConcurrentRequests: config.MaxConcurrentRequests,
 	})
 	if err != nil {
 		return err

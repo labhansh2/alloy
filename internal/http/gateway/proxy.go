@@ -53,7 +53,12 @@ func New(config Config) (*Gateway, error) {
 		return nil, err
 	}
 
-	g, err := newEngine(config.BaseURL, config.Timeout, config.MaxRequestBytes, authenticatedTransport{auth: config.Auth, policy: policy})
+	if config.MaxConcurrentRequests == 0 {
+		config.MaxConcurrentRequests = DefaultConcurrentRequests
+	}
+
+	g, err := newEngine(config.BaseURL, config.Timeout, config.MaxRequestBytes, config.MaxConcurrentRequests,
+		authenticatedTransport{auth: config.Auth, policy: policy})
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +77,12 @@ func New(config Config) (*Gateway, error) {
 }
 
 func NewExact(config ExactConfig) (*Exact, error) {
-	if config.ProtectedHeader == nil || config.MaxConcurrentRequests <= 0 {
-		return nil, errors.New("invalid exact endpoint policy or capacity")
+	if config.ProtectedHeader == nil {
+		return nil, errors.New("invalid exact endpoint policy")
 	}
 
-	g, err := newEngine(config.URL, config.Timeout, config.MaxRequestBytes, authenticatedTransport{auth: config.Auth, protected: config.ProtectedHeader})
+	g, err := newEngine(config.URL, config.Timeout, config.MaxRequestBytes, config.MaxConcurrentRequests,
+		authenticatedTransport{auth: config.Auth, protected: config.ProtectedHeader})
 	if err != nil {
 		return nil, err
 	}
@@ -84,12 +90,11 @@ func NewExact(config ExactConfig) (*Exact, error) {
 	g.protocol = config.Protocol
 	g.failure = config.Protocol + " upstream request failed"
 	g.observe = config.ObserveResponse
-	g.slots = make(chan struct{}, config.MaxConcurrentRequests)
 
 	return &Exact{g}, nil
 }
 
-func newEngine(base string, timeout time.Duration, maxBytes int64, auth authenticatedTransport) (*engine, error) {
+func newEngine(base string, timeout time.Duration, maxBytes int64, capacity int, auth authenticatedTransport) (*engine, error) {
 	u, err := upstream.URL(base)
 	if err != nil {
 		return nil, err
@@ -97,6 +102,10 @@ func newEngine(base string, timeout time.Duration, maxBytes int64, auth authenti
 
 	if !upstream.SafePath(u.Path) || auth.auth == nil || timeout < 0 || maxBytes < 0 {
 		return nil, errors.New("invalid HTTP path, authentication, or limits")
+	}
+
+	if capacity < 1 || capacity > MaxConcurrentRequests {
+		return nil, errors.New("invalid concurrent request limit")
 	}
 
 	if timeout == 0 {
@@ -112,6 +121,7 @@ func newEngine(base string, timeout time.Duration, maxBytes int64, auth authenti
 
 	return &engine{
 		target:    u,
+		slots:     make(chan struct{}, capacity),
 		transport: transport,
 		timeout:   timeout,
 		maxBytes:  maxBytes,
@@ -140,14 +150,18 @@ func (g *Exact) Serve(w http.ResponseWriter, r *http.Request, session Session) {
 }
 
 func (g *engine) serve(w http.ResponseWriter, r *http.Request, session Session) {
-	if g.slots != nil {
-		select {
-		case g.slots <- struct{}{}:
-			defer func() { <-g.slots }()
-		default:
-			http.Error(w, g.protocol+" connection busy", http.StatusServiceUnavailable)
-			return
+	select {
+	case g.slots <- struct{}{}:
+		defer func() { <-g.slots }()
+	default:
+		// Avoid net/http draining a stalled HTTP/1 upload before sending 503.
+		if r.ProtoMajor == 1 && r.ContentLength != 0 {
+			w.Header().Set("Connection", "close")
 		}
+
+		http.Error(w, g.protocol+" connection busy", http.StatusServiceUnavailable)
+
+		return
 	}
 
 	if session != nil {

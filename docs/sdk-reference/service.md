@@ -12,6 +12,7 @@ type HTTP struct {
     Verify          *Verification
     Timeout         time.Duration
     MaxRequestBytes int64
+    MaxConcurrentRequests int
 }
 type Auth interface { AuthMethod() string }
 
@@ -20,7 +21,7 @@ func (c Connection) BaseURL() string
 func (c Connection) HTTPClient() *http.Client
 ```
 
-Register through `server.AddHTTP`; grant access through `server.Client.HTTP`; resolve through `node.HTTP`. `BaseURL` requires HTTPS or literal-loopback HTTP, with no userinfo/query/fragment or traversal-style path. Explicit supported auth is required. Zero limits select one minute for the complete exchange and 1 MiB buffered uploads; negative limits are rejected.
+Register through `server.AddHTTP`; grant access through `server.Client.HTTP`; resolve through `node.HTTP`. `BaseURL` requires HTTPS or literal-loopback HTTP, with no userinfo/query/fragment or traversal-style path. Explicit supported auth is required. Zero limits select a one-minute deadline, a 1 MiB upload limit, and 32 concurrent exchanges per registration. Negative limits and `MaxConcurrentRequests` above 1024 are rejected. Streams count through completion. Excess requests receive 503 before buffering or upstream authentication.
 
 `NewConnection` packages settings, not an access check. A resolved base URL ends in `/` and targets Alloy's gateway, never upstream directly. `HTTPClient` injects the existing Alloy token only below that gateway origin/path, rejects ambiguous paths/host overrides/redirects, and disables environment proxies. It has no client-wide timeout; callers own deadlines and stream cleanup. `String`/`GoString` redact authority. Every gateway exchange rechecks grants/expiry/revocation.
 

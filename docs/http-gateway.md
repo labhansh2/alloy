@@ -1,6 +1,6 @@
 # Shared HTTP gateway: architecture and delivery plan
 
-**Status: phases 1–5 merged; phase 6 implemented pending merge.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
+**Status: all seven phases implemented.** Baseline: `02192bd`. For current behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md).
 
 ## Decision and evidence
 
@@ -12,9 +12,9 @@ Local loopback checks found three discrepancies to turn into permanent regressio
 
 - Both gateways forwarded arbitrary headers on upstream 103 responses. Go's reverse proxy can write informational headers before the final response hook.
 - HTTP/provider forwarding exposed a `Set-Cookie` trailer after filtering final headers. MCP already suppresses late trailers.
-- Go MCP registration accepted `Mcp-Session-Id` as an API-key destination. A sessionless request sent the test key as the upstream session ID. This needs an operator misconfiguration; the JSON validator also lacks this reservation.
+- Go MCP registration accepted `Mcp-Session-Id` as an API-key destination. A sessionless request sent the test key as the upstream session ID. This needs an operator misconfiguration; the baseline JSON validator also lacked this reservation.
 
-These checks used synthetic values. They establish metadata exposure and a configuration collision; they do not establish live credential loss. Aggregate resource demand is a separate concern: HTTP/provider body limits bound each upload, while only MCP currently bounds concurrent exchanges.
+These checks used synthetic values. They establish metadata exposure and a configuration collision; they do not establish live credential loss. Aggregate resource demand is a separate concern: HTTP/provider body limits bound each upload, while at the baseline only MCP bounded concurrent exchanges.
 
 ## Target ownership
 
@@ -109,7 +109,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PR 3.
 
-**Progress:** Merged in #19 (`9c59cfe`). The gateway executes exact-resource exchanges with MCP session and metadata policy. HTTP/provider capacity defaults remain deferred to PR 7.
+**Progress:** Merged in #19 (`9c59cfe`). The gateway executes exact-resource exchanges with MCP session and metadata policy. PR 7 covers HTTP/provider capacity defaults.
 
 **Scope and owners:** move common MCP forwarding into `internal/http/gateway`. `internal/mcp/proxy` supplies exact endpoint, allowed metadata, session reservation/translation and response decisions. `internal/mcp/auth` retains native challenge and discovery behavior. `server/mcp.go` supplies authorized client identity.
 
@@ -141,7 +141,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PRs 4 and 5.
 
-**Progress:** Implemented in `cf1e039` on `refactor/gateway-auth-capabilities`, pending merge. The [trusted driver contract](sdk-reference/service.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. Capacity changes remain in PR 7.
+**Progress:** Merged in #21 (`b543b87`). The [trusted driver contract](sdk-reference/service.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. PR 7 covers capacity.
 
 **Scope and owners:** `service` documents trusted Go capabilities; `server` maps them to narrow internal settings. `internal/http` and the gateway enforce application order, bounded body access, guards and observation. Migrate current anonymous `Logout`, `CurrentBearerCredential` and `ObserveResponse` assertions and affected drivers together.
 
@@ -156,6 +156,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 ## PR 7 — Bound concurrent work across resource types
 
 **Dependencies:** PR 6. Build on the single admission path from PR 4.
+
+**Progress:** Implemented in `70770ec` and `a459943`. All three resource types use one admission path with independent slots per registration. HTTP and providers default to 32 exchanges; MCP keeps 64 and its separate session limits. The 1024 ceiling bounds explicit overrides, including previously unbounded MCP settings. See [gateway behavior](server.md#native-http-gateway-behavior) for sizing and the implementing PR for measurements. No planned phases remain.
 
 **Scope and owners:** `internal/http/gateway` enforces per-resource capacity. Expose limits through `service.HTTP`, provider embedding and the existing MCP settings. Align Go, JSON schema, validation, CLI composition and SDK reference defaults.
 

@@ -20,7 +20,7 @@ type Config struct {
 - `Auth`: required API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration; generic `service.OAuth` is not MCP authorization. Use `service.NoAuth{}` for explicitly unauthenticated endpoints. API keys, including resolved named applications, cannot use the MCP session, negotiation, method, name, parameter, or resumption headers. See [MCP request forwarding](../server.md#native-mcp-connection-gateway) for the same boundary on custom authentication.
 - `Timeout`: entire exchange including SSE; zero selects five minutes.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB.
-- `MaxConcurrentRequests`: includes streams; zero selects 64, excess receives 503.
+- `MaxConcurrentRequests`: includes streams; zero selects 64; values above 1024 fail validation. Excess requests receive 503 independently of session limits.
 - `MaxSessions`: mappings across clients; zero selects 1024. Sessionless admissions also temporarily reserve capacity.
 - `SessionTTL`: lifetime from creation, not idle time; zero selects 30 minutes. Expired sessions return 404 and require native reinitialization.
 

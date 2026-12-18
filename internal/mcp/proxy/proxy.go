@@ -14,6 +14,8 @@ import (
 	mcpheaders "alloy/internal/mcp"
 )
 
+const DefaultConcurrentRequests = 64
+
 const sessionHeader = mcpheaders.SessionHeader
 
 type session struct {
@@ -41,7 +43,7 @@ func New(config Config) (*Gateway, error) {
 	}
 
 	if config.MaxConcurrentRequests == 0 {
-		config.MaxConcurrentRequests = 64
+		config.MaxConcurrentRequests = DefaultConcurrentRequests
 	}
 
 	if config.MaxSessions == 0 {

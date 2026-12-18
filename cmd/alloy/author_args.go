@@ -40,7 +40,7 @@ func parseAuthorArgs(group string, args []string) (authorArgs, error) {
 		return op, cliFailure("invalid_arguments", "remove accepts only a name; dependent references must be updated explicitly")
 	}
 
-	allowed := "use kind adapter name endpoint timeout max-request-bytes auth auth-profile source env header setup-url issuer authorization-url token-url client-id redirect-url scope resource resource-metadata-url introspection-url identity-field clear-scopes set-header strip-header strip-query clear-set-headers clear-strip-headers clear-strip-query verify-path verify-method clear-verify"
+	allowed := "use kind adapter name endpoint timeout max-request-bytes max-concurrent-requests auth auth-profile source env header setup-url issuer authorization-url token-url client-id redirect-url scope resource resource-metadata-url introspection-url identity-field clear-scopes set-header strip-header strip-query clear-set-headers clear-strip-headers clear-strip-query verify-path verify-method clear-verify"
 	if group == "auth-profiles" {
 		allowed = "auth source env header setup-url issuer authorization-url token-url client-id redirect-url scope resource resource-metadata-url introspection-url identity-field clear-scopes"
 	}
@@ -252,7 +252,7 @@ func (op authorArgs) resource(previous serverdefinition.Resource) (string, serve
 		r.Endpoint = op.one("endpoint")
 	}
 
-	if op.has("timeout") || op.has("max-request-bytes") {
+	if op.has("max-concurrent-requests") || op.has("timeout") || op.has("max-request-bytes") {
 		limits := serverdefinition.Limits{}
 		if r.Limits != nil {
 			limits = *r.Limits
@@ -274,6 +274,15 @@ func (op authorArgs) resource(previous serverdefinition.Resource) (string, serve
 			}
 
 			limits.MaxRequestBytes = n
+		}
+
+		if op.has("max-concurrent-requests") {
+			n, err := strconv.Atoi(op.one("max-concurrent-requests"))
+			if err != nil {
+				return name, r, errors.New("--max-concurrent-requests requires an integer")
+			}
+
+			limits.MaxConcurrentRequests = n
 		}
 
 		r.Limits = &limits

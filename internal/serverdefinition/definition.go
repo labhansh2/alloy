@@ -39,8 +39,9 @@ type Resource struct {
 }
 
 type Limits struct {
-	TimeoutSeconds  int64 `json:"timeout_seconds,omitempty"`
-	MaxRequestBytes int64 `json:"max_request_bytes,omitempty"`
+	MaxConcurrentRequests int   `json:"max_concurrent_requests,omitempty"`
+	TimeoutSeconds        int64 `json:"timeout_seconds,omitempty"`
+	MaxRequestBytes       int64 `json:"max_request_bytes,omitempty"`
 }
 
 // Auth is a tagged declaration. Profile, mode, and driver are mutually
