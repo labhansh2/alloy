@@ -57,7 +57,7 @@ type OAuth struct {
 Use managed storage and authorization code with S256 PKCE. Choose one public client configuration:
 
 - For a registered client, supply `ClientID` and an HTTP literal-loopback `RedirectURL` with an explicit port and safe callback path.
-- For server-issued registration in Go, use `Policy.Dynamic` and omit both static fields. See [Sign in with ChatGPT](providers.md#openai).
+- For server-issued registration in Go, use `Policy.Dynamic` and omit both static fields. See [Sign in with ChatGPT](providers.md#sign-in-with-chatgpt).
 
 Set `Issuer` for discovery or specify both authorization and token endpoints. When an issuer and explicit endpoints are supplied, the endpoints must use the issuer origin. `Scopes` are copied. `Resource` can specify a resource indicator. The JSON `oauth` driver accepts a registered client; the `openai_siwc` preset supplies its own policy. Device flow, confidential clients and client credentials are unsupported.
 

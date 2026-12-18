@@ -126,7 +126,7 @@ auth := service.OAuth{
 }
 ```
 
-Use it as inline `Auth` or a named declaration for a service supporting registered public-client authorization code with S256 PKCE. Optional `service.OAuthPolicy` enables shared engine capabilities such as server-issued dynamic registration, host/ID-token binding, required scopes, bounded/rotating tokens, request restrictions, and registration-retaining logout. Selecting OAuth does not make an API support it. See the [supported fields and restrictions](../docs/sdk-reference/authentication.md#built-in-authentication) and [lifecycle mechanics](../docs/server.md#unknown-services-and-generic-oauth). The OpenAI preset defaults to an API key and offers a separate [Sign in with ChatGPT option](../docs/sdk-reference/providers.md#openai) declared through this same OAuth policy engine.
+Use it as inline `Auth` or a named declaration for a service supporting registered public-client authorization code with S256 PKCE. Optional `service.OAuthPolicy` enables shared engine capabilities such as server-issued dynamic registration, host/ID-token binding, required scopes, bounded/rotating tokens, request restrictions, and registration-retaining logout. Selecting OAuth does not make an API support it. See the [supported fields and restrictions](../docs/sdk-reference/authentication.md#built-in-authentication) and [lifecycle mechanics](../docs/server.md#unknown-services-and-generic-oauth). The OpenAI preset defaults to an API key and offers a separate [Sign in with ChatGPT option](../docs/sdk-reference/providers.md#sign-in-with-chatgpt) declared through this same OAuth policy engine.
 
 ## Trusted Go dependencies
 

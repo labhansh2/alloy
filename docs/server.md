@@ -64,7 +64,7 @@ Use [CLI authoring](cli.md#capability-authoring) for routine changes. Edit `serv
 
 Here, `deployment-control` represents an organization's deployment API: nodes could inspect rollout health, correlate failures with code changes, or request a rollback using its native API and approved access. It is an illustrative HTTP service, not a built-in Alloy deployment adapter.
 
-`alloy.openai` expands to the fixed OpenAI API endpoint with a managed API key. Separate resource aliases have independent credential bindings unless they explicitly share an auth profile. See [provider declarations](sdk-reference/providers.md#custom-upstreams-and-gateway-presets) for other gateway presets and custom providers.
+`alloy.openai` expands to the fixed OpenAI API endpoint with a managed API key. Separate resource aliases have independent credential bindings unless they explicitly share an auth profile. See [provider declarations](sdk-reference/providers.md#provider-presets) for other gateway presets and custom providers.
 
 ### Definition ownership
 
@@ -173,7 +173,7 @@ Current resolved credentials retain the client's existing Alloy grants; they are
 
 ## Common service and setup lifecycle
 
-The [authentication reference](sdk-reference/authentication.md) covers inline declarations, shared profiles and trusted Go drivers. The JSON compiler maps built-in methods into those same Go registrations. JSON may select built-in policies such as the [OpenAI SIWC policy](sdk-reference/providers.md#openai); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
+The [authentication reference](sdk-reference/authentication.md) covers inline declarations, shared profiles and trusted Go drivers. The JSON compiler maps built-in methods into those same Go registrations. JSON may select built-in policies such as the [OpenAI SIWC policy](sdk-reference/providers.md#sign-in-with-chatgpt); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
 
 1. **Acquisition:** API-key entry, supported browser/OAuth flows, or another supported way to obtain authority.
 2. **Source:** managed storage, an explicit environment reference, or a trusted Go integration.
@@ -186,7 +186,7 @@ Known-service adapters supply presets and policy over this foundation. They must
 
 A custom HTTP or provider endpoint can use `service.OAuth` in Go or the JSON `oauth` driver **without custom auth callbacks**, with an approved issuer for discovery or explicit authorization/token endpoints, a registered public client, fixed loopback redirect, scopes, and optional resource. Built-in provider adapters accept only their supported methods.
 
-Generic OAuth supports authorization code with S256 PKCE and public-client token requests. Go declarations may attach an `OAuthPolicy` for server-issued dynamic public-client registration over an ephemeral loopback callback, host-bound OIDC identity verification via issuer JWKS, required granted scopes, bounded/rotating token policies, exact method/path request restrictions, and logout that retains registration metadata. These are shared engine capabilities configured by policy; vendor-specific policy values live with provider presets rather than the HTTP engine or MCP. The [OpenAI SIWC option](sdk-reference/providers.md#openai) is one such declarative policy. The JSON `oauth` driver remains a static registered client; built-in `openai_siwc` maps to its preset policy.
+Generic OAuth supports authorization code with S256 PKCE and public-client token requests. Go declarations may attach an `OAuthPolicy` for server-issued dynamic public-client registration over an ephemeral loopback callback, host-bound OIDC identity verification via issuer JWKS, required granted scopes, bounded/rotating token policies, exact method/path request restrictions, and logout that retains registration metadata. These are shared engine capabilities configured by policy; vendor-specific policy values live with provider presets rather than the HTTP engine or MCP. The [OpenAI SIWC option](sdk-reference/providers.md#sign-in-with-chatgpt) is one such declarative policy. The JSON `oauth` driver remains a static registered client; built-in `openai_siwc` maps to its preset policy.
 
 Confidential clients, device/client-credentials flows, discovery fallback for OIDC, and arbitrary dynamic registration endpoints are not implemented. Discovered endpoints stay on the approved issuer origin. Discovery does not approve arbitrary destinations or automatically register an OAuth client; policy-driven dynamic clients still use the configured issuer origin and exact callback path. Proprietary exchanges or signing outside supported configuration may use a trusted Go driver.
 

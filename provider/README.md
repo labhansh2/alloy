@@ -10,7 +10,7 @@ Use `WithAuth(service.APIKey{...})` on known providers or `custom.Provider(servi
 
 ## Package boundaries
 
-The CLI's [JSON-first server definition](../docs/server.md#json-first-server-definition) compiles into the same Go provider constructors. The [gateway adapters](../docs/sdk-reference/providers.md#custom-upstreams-and-gateway-presets) for xAI, OpenRouter, Vercel, OpenCode, Groq, and DeepSeek expose registration and native SDK setup just like the OpenAI, Google, and Anthropic packages. `{"use":"alloy.openai"}` selects a managed OpenAI API key. All providers share declarative setup and can start pending credentials without blocking unrelated capabilities.
+The CLI's [JSON-first server definition](../docs/server.md#json-first-server-definition) compiles into the same Go provider constructors. The [gateway adapters](../docs/sdk-reference/providers.md#provider-presets) for xAI, OpenRouter, Vercel, OpenCode, Groq, and DeepSeek expose registration and native SDK setup just like the OpenAI, Google, and Anthropic packages. `{"use":"alloy.openai"}` selects a managed OpenAI API key. All providers share declarative setup and can start pending credentials without blocking unrelated capabilities.
 
 - `alloy/provider`: public configuration, connection settings, and authentication helpers. Custom integrations use the common HTTP declaration or a trusted `service.Driver` dependency.
 - `alloy/provider/openai`, `alloy/provider/google`, `alloy/provider/anthropic`: optional first-party registration defaults and native SDK setup.
