@@ -1,6 +1,6 @@
 # Configuration and integrations
 
-**Proposal.** The [CLI](../cli.md) manages local definitions and explicit setup. Go applications can inject [drivers](../sdk-reference/service.md#trusted-driver-dependency) and [stores](../sdk-reference/credentials.md). The following workflows would extend those capabilities.
+**Proposal.** The [CLI](../cli.md) manages local definitions and explicit setup. Go applications can inject [drivers](../sdk-reference/authentication.md#trusted-driver-dependency) and [stores](../sdk-reference/credentials.md). The following workflows would extend those capabilities.
 
 ## Skills and existing configuration
 

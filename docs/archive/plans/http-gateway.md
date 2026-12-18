@@ -141,7 +141,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PRs 4 and 5.
 
-**Progress:** Merged in #21 (`b543b87`). The [trusted driver contract](../../sdk-reference/service.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. PR 7 covers capacity.
+**Progress:** Merged in #21 (`b543b87`). The [trusted driver contract](../../sdk-reference/authentication.md#trusted-driver-dependency) names optional capabilities and defines signing over independent bounded readers. Custom MCP observation receives only status and challenges. Native initialization validation remains internal. PR 7 covers capacity.
 
 **Scope and owners:** `service` documents trusted Go capabilities; `server` maps them to narrow internal settings. `internal/http` and the gateway enforce application order, bounded body access, guards and observation. Migrate current anonymous `Logout`, `CurrentBearerCredential` and `ObserveResponse` assertions and affected drivers together.
 

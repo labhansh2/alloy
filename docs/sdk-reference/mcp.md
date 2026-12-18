@@ -1,6 +1,6 @@
-# Package `mcp`
+# Streamable HTTP MCP
 
-Import `alloy/mcp`. Describes native Streamable HTTP connections and upstream OAuth, not an Alloy tool-call API. See [MCP examples](../../mcp/README.md) and [server forwarding](../server.md#native-mcp-connection-gateway).
+Import `alloy/mcp`. Register a fixed upstream endpoint with `srv.AddMCP`, grant its name in `server.Client.MCP`, then resolve it with `n.MCP`. Each grant covers the connection, including future tools added upstream. See the [usage guide](../../mcp/README.md) and [session rules](../server.md#native-mcp-connection-gateway).
 
 ## Config
 
@@ -17,14 +17,17 @@ type Config struct {
 ```
 
 - `URL`: fixed HTTPS or literal-loopback HTTP endpoint, without userinfo/query/fragment. Registration does not host its process or grant access.
-- `Auth`: required API-key, named-reference, no-auth, trusted custom, or MCP authorization declaration; generic `service.OAuth` is not MCP authorization. Use `service.NoAuth{}` for explicitly unauthenticated endpoints. API keys, including resolved named applications, cannot use the MCP session, negotiation, method, name, parameter, or resumption headers. See [MCP request forwarding](../server.md#native-mcp-connection-gateway) for the same boundary on custom authentication.
+- `Auth`: required in Go. Choose a [mode](#declarative-mcp-authorization) below. A named profile must resolve to a compatible method.
+
+### Limits
+
 - `Timeout`: entire exchange including SSE; zero selects five minutes.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB.
 - `MaxConcurrentRequests`: includes streams; zero selects 64; values above 1024 fail validation. Excess requests receive 503 independently of session limits.
 - `MaxSessions`: mappings across clients; zero selects 1024. Sessionless admissions also temporarily reserve capacity.
 - `SessionTTL`: lifetime from creation, not idle time; zero selects 30 minutes. Expired sessions return 404 and require native reinitialization.
 
-Negative limits fail validation. Grants cover the whole connection, not individual tools. Streamable HTTP JSON/SSE is supported; stdio bridging, legacy HTTP+SSE, downstream OAuth, and browser-origin access are not.
+Negative limits fail validation. Streamable HTTP JSON/SSE is supported; stdio bridging, legacy HTTP+SSE, downstream OAuth, and browser-origin access are not.
 
 ## Connection
 
@@ -42,6 +45,24 @@ func Connect(ctx context.Context, connection Connection) (*native.ClientSession,
 
 ## Declarative MCP authorization
 
+- **Negotiate:** `mcp.NativeAuthorization{}` selects `mcp_native`. CLI JSON selects this mode when an MCP resource omits auth.
+- **Require OAuth:** `mcp.Authorization{}` selects `mcp_oauth`. Use the [fields below](#upstream-oauth) to configure issuer approval or registration. Generic `service.OAuth` is not accepted for MCP.
+- **Supply a key:** use `service.APIKey` with an explicit header. Session, negotiation, method, name, parameter and resumption fields are reserved, including for [named applications](authentication.md#optional-named-sharing-and-adapter-policy).
+- **Require no upstream credential:** `service.NoAuth{}` skips negotiation and retains Alloy authorization.
+- **Inject trusted Go behavior:** `service.Custom` selects a [driver](authentication.md#trusted-driver-dependency). It must preserve the exact endpoint, method, framing and protected metadata.
+
+### Native negotiation
+
+Status begins `unknown`. While unknown, only a single unambiguous `initialize` object can pass without credentials. A matching native JSON/SSE initialize result records public access; 401 records an OAuth setup requirement. Subsequent traffic never retries anonymously after OAuth setup/backend failure or automatically opens a browser. Explicit setup uses the same MCP discovery/issuer policy. Public-to-401 transitions require setup; inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
+
+### Setup errors
+
+Use `var requirement *mcp.SetupRequirement` followed by `errors.As(err, &requirement)` to distinguish setup guidance.
+
+`requirement.Code()` reports `issuer_approval_required` or `client_registration_required` with static field-level guidance, and `errors.Is(err, service.ErrSetupRequired)` remains true. These errors contain no unapproved issuer URLs, authorization links, response bodies, or secret values. Other upstream/backend failures remain sanitized unavailable errors.
+
+## Upstream OAuth
+
 ```go
 type Authorization struct {
     Issuer              string
@@ -54,15 +75,7 @@ type Authorization struct {
 }
 ```
 
-Use `Authorization` as inline `Config.Auth` or a named auth declaration. `AuthMethod` returns `mcp_oauth`. The server supplies the endpoint and configuration-bound managed store; the fields retain the discovery/client/scope meanings below. Named sharing requires the same exact resource/configuration, never an inferred REST/MCP token exchange. Registrations can start pending login, and `AuthStatus` never refreshes. Explicit setup rejects `service.LoginOptions.Replace` (use logout/setup), but supports a caller-owned browser callback without logging the consent URL. Browser consent retains the existing record-lock lifecycle.
-
-`NativeAuthorization{}` (`AuthMethod: mcp_native`) opts into URL-first negotiation; omitted `Config.Auth` remains invalid. Status begins `unknown`, and only one unambiguous initialize object may be sent without credentials. A matching native JSON/SSE initialize result records public access; 401 records an OAuth setup requirement. Subsequent traffic never retries anonymously after OAuth setup/backend failure or automatically opens a browser. Explicit setup uses the same MCP discovery/issuer policy. Public-to-401 transitions require setup; inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
-
-Explicit setup may return `*SetupRequirement` through `errors.As`; `Code()` reports `issuer_approval_required` or `client_registration_required` with static field-level guidance, and `errors.Is(err, service.ErrSetupRequired)` remains true. These errors contain no unapproved issuer URLs, authorization links, response bodies, or secret values. Other upstream/backend failures remain sanitized unavailable errors.
-
-## Upstream OAuth
-
-Configure `Authorization` on `Config.Auth` and inject storage through the server. The standalone `OAuth`/`OAuthConfig` APIs and implicit token-environment override are removed. Use an explicit `service.APIKey` environment declaration when selecting a fixed bearer credential instead of MCP OAuth.
+Register inline or use a compatible named declaration. The server supplies a configuration-bound managed store. Each profile binds to the exact MCP resource. Explicit setup can use a caller-supplied browser callback. To replace a registration, use logout and setup; `LoginOptions.Replace` is unsupported.
 
 - `Issuer` explicitly approves an advertised authorization server. Without it, exactly one same-origin issuer is accepted.
 - `ResourceMetadataURL` overrides protected-resource discovery on the resource origin.
@@ -71,4 +84,4 @@ Configure `Authorization` on `Config.Auth` and inject storage through the server
 - `IntrospectionURL` is an optional approved-issuer-origin public-client endpoint checked during explicit login. Network/protocol failures preserve saved credentials; inactive status allows explicit reauthorization.
 - `IdentityFields` are optional token-response string assertions pinned on consent, not verified OIDC subjects.
 
-Construction performs no I/O. Explicit browser setup uses authorization code/S256 PKCE with dynamic or preconfigured public clients. Normal checks/requests may refresh under the store lock but never initiate consent or automatically replay operations. Terminal `invalid_grant` requires login; rotated tokens must be saved before use. Explicit nonpositive or over-366-day lifetimes are rejected; omitted expiry is unspecified. See [OAuth lifecycle mechanics](../server.md#upstream-mcp-oauth) and [Notion configuration](../../examples/alpha/README.md#notion-hosted-mcp).
+Construction performs no I/O. Explicit browser setup uses authorization code/S256 PKCE with dynamic or preconfigured public clients. Inspection never refreshes. Requests may refresh under the store lock but never initiate consent or automatically replay operations. Terminal `invalid_grant` requires login; rotated tokens must be saved before use. Explicit nonpositive or over-366-day lifetimes are rejected; omitted expiry is unspecified. See [OAuth lifecycle mechanics](../server.md#upstream-mcp-oauth) and [Notion configuration](../../examples/alpha/README.md#notion-hosted-mcp).

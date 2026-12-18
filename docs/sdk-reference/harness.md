@@ -1,6 +1,6 @@
 # Packages `harness` and `harness/opencode`
 
-`alloy/harness` describes native settings resolved through an authorized server. It does not start/supervise harnesses, create workspaces, or own sessions. See [profile composition](../server.md#harness-options-compose-approved-capabilities).
+Import `alloy/harness` to describe a Codex or OpenCode configuration. Register dependencies first, then call `srv.AddHarnessProfile`. Grant `Client.HarnessProfiles` and each referenced provider and MCP connection. Resolve with `n.HarnessProfile(ctx, name)`. The caller owns workspace creation, launch and sessions. See [profile composition](../server.md#harness-options-compose-approved-capabilities).
 
 ## Profile and options
 
@@ -11,6 +11,12 @@ type Profile struct {
     Codex    *CodexOptions
     OpenCode *OpenCodeOptions
 }
+func (p Profile) Validate() error
+```
+
+### Codex and OpenCode options
+
+```go
 type CodexOptions struct {
     Model          string
     SandboxMode    string
@@ -25,13 +31,12 @@ type OpenCodeOptions struct {
 type OpenCodeAPI string
 const OpenAIResponses OpenCodeAPI = "openai-responses"
 const OpenAIChatCompletions OpenCodeAPI = "openai-chat-completions"
-
-func (p Profile) Validate() error
 ```
 
 Exactly one of `Codex`/`OpenCode` is required. Provider/MCP names reference existing server registrations; MCP names must be unique, and Codex MCP names cannot contain dots. `Validate` checks structure without connecting/running anything; server registration separately resolves dependencies.
 
-Codex fields are optional native defaults, not server-enforced process restrictions. OpenCode requires a nonempty trimmed upstream model ID and one of the supported provider API constants. Profiles do not implement a complete universal configuration layer.
+- **Codex:** fields supply optional native defaults. The server does not enforce process restrictions.
+- **OpenCode:** supply a nonempty trimmed upstream model ID and one of the two API constants.
 
 ## Resolved connection
 

@@ -8,9 +8,7 @@ Start with [installation](#installation-and-startup), then [configure resources]
 
 The CLI separates project definitions, server registrations, running processes, connected sessions, and resource authentication. None of those alone proves application health. Creation, registration, authentication, and execution are deliberate, separate operations. The interface uses progressive disclosure: overview → group → named item → details. JSON output provides the same inspection data without terminal interaction.
 
-## Personal local servers
-
-### Installation and startup
+## Installation and startup
 
 From the repository root, as your normal OS user:
 
@@ -44,7 +42,7 @@ These services start at user sign-in and recover both the supervisor and daemon 
 
 `alloy service remove` stops the installed default and removes startup registration, but retains the binary, definitions, credentials, and other servers. Remove the service before deleting its server or clearing `ALLOY_HOME`; merely deleting files is not service uninstallation. Edited or unrecognized service files are preserved and reported by default; `install --fresh` explicitly permits replacing the startup file for the current Alloy home.
 
-### Overview and inspection
+## Overview and inspection
 
 ```sh
 alloy                              # live overview when stdin/stdout are terminals
@@ -65,7 +63,7 @@ The Bubble Tea overview groups **Providers**, **HTTP connections**, **MCP connec
 - Lightweight local status refreshes every two seconds without overlapping refreshes. Selection/expansion survive refresh. No credential refresh, OAuth, inference, or MCP calls occur merely from browsing.
 - Narrow layouts truncate rows; static inspection commands expose complete values. `NO_COLOR` and `TERM=dumb` disable decorative color. Status also has text and symbols.
 
-### Creation, names, and locations
+## Creation, names, and locations
 
 Create a server with built-in provider/harness configurations, then choose which providers to log in to:
 
@@ -102,7 +100,7 @@ Old pre-release private catalog configurations are unsupported and rejected with
 
 Canceling the naming prompt creates no new project/server directories or locks. Existing nonempty directories and servers are not removed as cancellation cleanup.
 
-### Capability authoring
+## Capability authoring
 
 ```sh
 alloy catalog                        # supported integrations, not configured ones
@@ -129,11 +127,17 @@ For a custom native provider, give `providers add` an alias, `--endpoint`, and e
 
 For HTTP, providers and MCP, `--max-concurrent-requests` sets `limits.max_concurrent_requests` (1–1024 including streams). Zero restores the default of 32 for HTTP and providers or 64 for MCP.
 
+### Update a declaration
+
 Updates retain omitted settings; selecting `--auth` replaces the whole authentication variant. `--scope` and `--mcp` are repeatable replacement lists; `--clear-scopes` and `--clear-mcp` clear them. `--env` names an explicit environment variable, never its secret value. Secret values, raw JSON, and executable commands are not accepted as authoring flags. See `alloy <group> --help` for typed OAuth and native harness options. Switching harness type replaces its native options; changing options within the same type retains omitted settings.
+
+### Request policy and checks
 
 HTTP/provider resources accept repeatable `--set-header NAME=VALUE`, `--strip-header NAME`, and `--strip-query NAME`. Supplying a collection replaces that collection; omission retains it. Clear with `--clear-set-headers`, `--clear-strip-headers`, or `--clear-strip-query` instead of a replacement. Static values must be nonsecret; credential, cookie, transport, forwarding, and selected auth headers cannot be set. Required preset sanitization is always retained. JSON uses `request.set_headers`, `request.strip_headers`, and `request.strip_query`.
 
 Optional `--verify-path models --verify-method GET` configures a safe relative GET/HEAD check under the endpoint (GET is the default). Omitted verification fields retain their settings; `--clear-verify` removes the check. JSON uses `verify: {"method":"GET","path":"models"}`. MCP retains its separate protocol policy and does not accept these HTTP policy/verification fields.
+
+### Share setup across resources
 
 For deliberate shared setup, add `alloy auth-profiles add work-key --auth api_key`, then reference it with `--auth-profile work-key` when adding/updating compatible resources. Inline auth remains the default. Sharing setup does not grant access or make different audiences compatible.
 
@@ -141,7 +145,54 @@ All candidates pass strict definition and runtime-composition validation before 
 
 CLI edits refuse to overwrite pending manual changes on a running server; apply or resolve those first. No authoring command initiates login or launches a harness. Restart invalidates existing SDK bindings. JSON results distinguish `saved`, `applied`, `restarted`, and `unchanged`; saved-but-activation-failed returns `ok: false` and a nonzero exit status without claiming rollback.
 
-### Advanced definition editing
+## Resource login, status, and logout
+
+```sh
+alloy electrum resources
+alloy electrum providers
+alloy electrum providers inspect openai
+alloy electrum http inspect github
+alloy electrum mcps inspect notion
+alloy electrum harness-profiles inspect notes
+alloy electrum resources --details --json
+alloy electrum services
+alloy electrum login                 # interactive configured-resource selector
+alloy electrum login openai
+alloy electrum login github --replace
+alloy electrum login all
+alloy electrum verify openai          # explicit network action, only if configured
+alloy electrum logout notion
+```
+
+### Inspect local state
+
+`providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups configured categories and supported integrations; `resources inspect <name>` selects a connection across kinds. Server-level `--details` expands resource names/auth states, not every profile's options. Harness inspection shows native options/dependencies and aggregated local dependency auth state without launching a harness. Connection inspection shows declared endpoints, methods, and effective limits, not a live probe or tool inventory. Ordinary inspection reads local auth availability without renewal, discovery, or upstream calls; pending running definitions report `pending_apply`, and unbound auth profiles report `unbound`.
+
+Definitions support built-in provider adapters and gateway presets, custom providers, fixed native HTTP APIs, and Streamable HTTP MCP connections. Inline auth is the default; named profiles share compatible setup explicitly. Managed profiles have distinct configuration-bound records and no implicit environment fallback. Persistence is encrypted with OS-keyring protection, never plaintext. Generic supported API-key/OAuth connections need no vendor-specific callback.
+
+`services` reads local auth status without renewal/discovery: `ready`, `renewal_required`, `setup_required`, `unavailable`, `not_required`, or `unknown` (MCP-native before negotiation). This does not prove entitlement, connectivity, or inference/tool readiness. Missing credentials do not prevent unrelated capabilities from starting. Apply pending definitions before inspecting/changing their authentication against a running daemon.
+
+### Set up credentials
+
+`login` opens an interactive selector and preselects every configured resource except those whose local auth state is `ready` or `not_required`. `login all` attempts **all configured resources**, sequentially, deduplicating compatible shared profiles and reporting failures for every affected selection. `login auth/<profile>` explicitly selects a named profile. Valid credentials are reused; replacement is explicit and supported for managed API keys and HTTP/provider OAuth, while MCP replacement requires logout/setup. Login never adds resources or changes methods/grants. Cancellation reports remaining selections as canceled; partial failures return one result document and nonzero exit status. An empty configured set succeeds without a browser.
+
+For managed API keys, a configured setup URL guides you to create a key; Alloy accepts the key through protected input.
+
+Failed outcomes include a safe `code` and message. MCP discovery can report `issuer_approval_required` or `client_registration_required` without exposing unapproved endpoint URLs; supply explicit approved issuer/public-client settings in the definition and apply them before retrying. An unbound named profile cannot be set up until a resource references it.
+
+### Noninteractive input
+
+For single-resource noninteractive API-key setup use `ALLOY_LOGIN_TOKEN_FILE` pointing to a private `0600` file. Batch login deliberately does not reuse that file across services: use independent `ALLOY_LOGIN_TOKEN_FILE_<RESOURCE>` files; uppercase names and replace `-`, `.`, and `/` with `_`. Environment-source declarations use only their explicit references, without pretending a managed record was saved. JSON/noninteractive mode never opens browsers or prompts; missing browser setup reports an actionable requirement. Never pass secret values as arguments or include them in definitions.
+
+### Daemon coordination and logout
+
+Running-daemon setup uses [local management sessions](server.md#cli-owned-setup). Cancellation releases the session; if the daemon is unreachable but still holds its lock, the CLI does not attempt offline setup. Routine login/logout does not restart the daemon or rewrite definitions. Logout clears managed local credentials and reports affected resources; SIWC retains its registration. Logout is not upstream revocation and cannot undo admitted work. Environment/no-auth declarations have no managed record to delete. Offline setup does not start the daemon.
+
+### Verify one operation
+
+When configured, explicit setup verifies the safe operation before claiming remote success. Candidate managed keys must pass before replacing saved authority; a failure preserves the active credential and its evidence. `verify <resource>` rechecks one HTTP/provider operation without consent, definition edits, or daemon restart. A running daemon handles it through protected, revision-checked management; otherwise the CLI composes the same registration without starting a daemon. Results distinguish 401 rejection, 403 insufficient access, transient/unavailable failures, and successful operation evidence. Services/inspection only show cached timestamps and scope; they never probe. Evidence is process-local (an offline one-shot check is not retained by a daemon), credential-bound, and never proves all permissions or billing. See [verification limits](sdk-reference/service.md#request-policy-and-verification).
+
+## Advanced definition editing
 
 ```sh
 alloy definition validate ./server.json
@@ -153,7 +204,7 @@ alloy electrum apply
 
 Offline validation does not register a server, read credentials, contact upstreams, or change private state. `--json` uses the standard CLI envelope (`definition.validation` or `definition.schema`); plain `schema` writes the raw editor schema. `configure` validates and copies a complete named candidate into the registered `server.json`, without applying it. Direct edits use the same validator on apply. The candidate name must match the server; copying a definition does not copy identity or credentials.
 
-### Lifetime and deletion
+## Lifetime and deletion
 
 ```sh
 alloy electrum start
@@ -169,11 +220,11 @@ The daemon compiles the authored `server.json` using private `state.json` for it
 
 `start` clears and `stop` persists an explicit stop intention in private `lifecycle.json`; inspection and reinstall do not clear it. Explicit `apply` also resumes the server, while incremental edits to a stopped server keep it stopped. For the [installed default](#installation-and-startup), a per-user service supervises availability under the same operation lock as CLI edits/setup. Crash/sign-in recovery uses `last-applied.json`, leaving invalid or valid-but-unaccepted authored edits untouched and pending. An initial server without an accepted snapshot must pass normal definition validation. Invalid private lifecycle metadata or a changed server identity fails closed rather than authorizing a replacement server. Recovery never rolls back database effects or automatically replays upstream operations.
 
-Servers created without `alloy install` remain detached, without persistence/recovery. Installation supervises only the chosen default, not every server or node. Windows managed servers remain unsupported until user-private ACL handling exists.
+Servers created without `alloy install` run detached. Their files persist, but they have no sign-in startup or automatic crash recovery. Installation supervises only the chosen default, not every server or node. Windows managed servers remain unsupported until user-private ACL handling exists.
 
 Confirmed deletion stops the server, removes its saved credentials and recognized state files, removes its empty directory, and unregisters its location. It does not revoke upstream tokens, delete parent directories, or traverse node project paths. Unexpected files, subdirectories, and symlinks cause refusal rather than recursive deletion. Credential-store failures leave recoverable configuration intact.
 
-### Local node projects and YAML definitions
+## Local node projects and YAML definitions
 
 ```sh
 alloy node create                   # metal-name prompt; ~/.alloy/nodes/<name>
@@ -210,7 +261,7 @@ Registration stores name/path metadata in the selected server's private `state.j
 
 The SDK remains a local Go module (`alloy`), so scaffolds use a validated local checkout through a `go.mod` replacement. `--sdk` selects it explicitly when current-directory or development-build source discovery cannot locate it. Creation downloads no dependencies and runs no code. Prepare dependencies explicitly with `go mod tidy`; update the replacement if the checkout moves.
 
-### Foreground node execution
+## Foreground node execution
 
 ```sh
 alloy node run bronze
@@ -225,7 +276,7 @@ The CLI first resolves a canonical project, then selects a server:
 3. An unattached project uses the sole configured server, without writing a registration.
 4. Several candidates require interactive selection or `--server` in automation. A same-name project ambiguity requires a project path or interactive selection.
 
-With no servers, report how to create one; do not bootstrap during a run. A selected stopped/unreachable server fails with start instructions, not an implicit start. Filesystem paths are resolved without executing them. Existing `alloy <server> node create/run/...` commands remain supported for explicit workflows.
+If no server exists, the CLI prints creation instructions. If the selected server is stopped or unreachable, the CLI prints startup instructions. Running a node never creates or starts a server. Filesystem paths are resolved without executing them. Existing `alloy <server> node create/run/...` commands remain supported for explicit workflows.
 
 `run` reloads the definition, validates its name/path, checks reachability, and launches `run.command` in the project directory. Arguments are literal, without implicit shell expansion; an explicitly declared shell is still trusted executable code. The launcher supplies `ALLOY_SERVER_NAME` and absolute `ALLOY_HOME`, replacing inherited values and removing inherited `ALLOY_SERVER_URL`/`ALLOY_CLIENT_TOKEN`. Programs must consume this binding themselves; generated Go programs do, or accept an explicit `-server`. Definitions and generated source do not hard-code a server.
 
@@ -235,9 +286,9 @@ Private `<ALLOY_HOME>/.node-runs/` records hold launch metadata under per-run le
 
 Global `node list` shows each project's server registrations and each running instance's selected server. An unattached project may have a running, explicitly selected instance. `node inspect` and detailed global listing add per-server session observations matched by declared node name, explicitly not verified project identity; unreachable servers report unknown presence. Server-local `node list` retains separate `process`, `processes`, `live`, and `sessions` fields. `process: unobserved` is not proof of stopped code; `live: false` means no observed handshake, while `live: null` means server reachability is unknown. Names group observations for display, not verified project/process identity.
 
-### Same-user authority and local nodes
+## Same-user authority and local nodes
 
-Every process running as the same OS user is trusted to administer CLI-managed servers and consume their configured providers, MCP connections, harness profiles, and event subjects. No per-project client registration or grants are needed:
+Every process running as the same OS user is trusted to administer CLI-managed servers and consume their configured HTTP services, providers, MCP connections, harness profiles, and event subjects. No per-project client registration or grants are needed:
 
 ```go
 n, err := node.New(node.Config{Name: "worker", ServerName: "electrum"})
@@ -245,44 +296,7 @@ n, err := node.New(node.Config{Name: "worker", ServerName: "electrum"})
 
 `ServerName` resolves a private `0600` binding beneath `0700` directories and cannot be combined with explicit URL/token fields. Other users are not authorized just by reaching loopback. Do not export/mount these full-access credentials into containers, other users' environments, or remote hosts. Administrators and compromised same-user programs are outside this boundary. SDK-authored servers retain scoped `AddClient` authorization unless they explicitly enable local access. Full-access mode cannot coexist with public MCP tunneling. Node names separate event inboxes, not authority between trusted same-user processes.
 
-### Resource login, status, and logout
-
-```sh
-alloy electrum resources
-alloy electrum providers
-alloy electrum providers inspect openai
-alloy electrum http inspect github
-alloy electrum mcps inspect notion
-alloy electrum harness-profiles inspect notes
-alloy electrum resources --details --json
-alloy electrum services
-alloy electrum login                 # interactive configured-resource selector
-alloy electrum login openai
-alloy electrum login github --replace
-alloy electrum login all
-alloy electrum verify openai          # explicit network action, only if configured
-alloy electrum logout notion
-```
-
-`providers`, `http`, `mcps`, `auth-profiles`, and `harness-profiles` without a subcommand mean `list`. `inspect <name>` shows safe item details; `list --details` expands entries. `resources` groups configured categories and supported integrations; `resources inspect <name>` selects a connection across kinds. Server-level `--details` expands resource names/auth states, not every profile's options. Harness inspection shows native options/dependencies and aggregated local dependency auth state without launching a harness. Connection inspection shows declared endpoints, methods, and effective limits, not a live probe or tool inventory. Ordinary inspection reads local auth availability without renewal, discovery, or upstream calls; pending running definitions report `pending_apply`, and unbound auth profiles report `unbound`.
-
-Definitions support built-in provider adapters and gateway presets, custom providers, fixed native HTTP APIs, and Streamable HTTP MCP connections. Inline auth is the default; named profiles share compatible setup explicitly. Profiles have distinct configuration-bound credential namespaces and no implicit environment fallback. Persistence is encrypted with OS-keyring protection, never plaintext. Generic supported API-key/OAuth connections need no vendor-specific callback.
-
-`services` reads local auth status without renewal/discovery: `ready`, `renewal_required`, `setup_required`, `unavailable`, `not_required`, or `unknown` (MCP-native before negotiation). This does not prove entitlement, connectivity, or inference/tool readiness. Missing credentials do not prevent unrelated capabilities from starting. Apply pending definitions before inspecting/changing their authentication against a running daemon.
-
-`login` opens an interactive selector and preselects every configured resource except those whose local auth state is `ready` or `not_required`. `login all` attempts **all configured resources**, sequentially, deduplicating compatible shared profiles and reporting failures for every affected selection. `login auth/<profile>` explicitly selects a named profile. Valid credentials are reused; replacement is explicit and supported for managed API keys and HTTP/provider OAuth, while MCP replacement requires logout/setup. Login never adds resources or changes methods/grants. Cancellation reports remaining selections as canceled; partial failures return one result document and nonzero exit status. An empty configured set succeeds without a browser.
-
-For managed API keys, a configured setup URL guides you to create a key; Alloy accepts the key through protected input.
-
-Failed outcomes include a safe `code` and message. MCP discovery can report `issuer_approval_required` or `client_registration_required` without exposing unapproved endpoint URLs; supply explicit approved issuer/public-client settings in the definition and apply them before retrying. An unbound named profile cannot be set up until a resource references it.
-
-For single-resource noninteractive API-key setup use `ALLOY_LOGIN_TOKEN_FILE` pointing to a private `0600` file. Batch login deliberately does not reuse that file across services: use independent `ALLOY_LOGIN_TOKEN_FILE_<RESOURCE>` files; uppercase names and replace `-`, `.`, and `/` with `_`. Environment-source declarations use only their explicit references, without pretending a managed record was saved. JSON/noninteractive mode never opens browsers or prompts; missing browser setup reports an actionable requirement. Never pass secret values as arguments or include them in definitions.
-
-Running-daemon setup uses [local management sessions](server.md#cli-owned-setup). Cancellation releases the session; if the daemon is unreachable but still holds its lock, the CLI does not attempt offline setup. Routine login/logout does not restart the daemon or rewrite definitions. Logout clears managed local credentials and reports affected resources; SIWC retains its registration. Logout is not upstream revocation and cannot undo admitted work. Environment/no-auth declarations have no managed record to delete. Offline setup does not start the daemon.
-
-When configured, explicit setup verifies the safe operation before claiming remote success. Candidate managed keys must pass before replacing saved authority; a failure preserves the active credential and its evidence. `verify <resource>` rechecks one HTTP/provider operation without consent, definition edits, or daemon restart. A running daemon handles it through protected, revision-checked management; otherwise the CLI composes the same registration without starting a daemon. Results distinguish 401 rejection, 403 insufficient access, transient/unavailable failures, and successful operation evidence. Services/inspection only show cached timestamps and scope; they never probe. Evidence is process-local (an offline one-shot check is not retained by a daemon), credential-bound, and never proves all permissions or billing. See [verification limits](sdk-reference/service.md#request-policy-and-verification).
-
-### JSON and automation
+## JSON and automation
 
 All JSON commands return one versioned document:
 
@@ -295,4 +309,4 @@ All JSON commands return one versioned document:
 }
 ```
 
-This replaces the earlier raw-array/raw-object format. JSON mode never launches terminal prompts or the live overview. Non-TTY text uses static grouped output; explicit arguments resolve all selection ambiguities. Standard failures return `kind: "error"` with `error.code` and `error.message`, including `server_not_found`, `server_unreachable`, `server_selection_required`, `node_not_found`, `node_reference_ambiguous`, and `definition_invalid`. Batch-login partial failures instead return their single result document (`data.ok: false`) and nonzero exit status. JSON contains no runtime credentials. Known sensitive keys, credential-like strings, endpoint user-info/query values, and sensitive launch flags are redacted; secrets should never be authored into metadata or command strings in the first place.
+JSON mode never launches terminal prompts or the live overview. Non-TTY text uses static grouped output; explicit arguments resolve all selection ambiguities. Standard failures return `kind: "error"` with `error.code` and `error.message`, including `server_not_found`, `server_unreachable`, `server_selection_required`, `node_not_found`, `node_reference_ambiguous`, and `definition_invalid`. Batch-login partial failures instead return their single result document (`data.ok: false`) and nonzero exit status. JSON contains no runtime credentials. Known sensitive keys, credential-like strings, endpoint user-info/query values, and sensitive launch flags are redacted; secrets should never be authored into metadata or command strings in the first place.

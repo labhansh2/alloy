@@ -116,7 +116,7 @@ Likewise, node YAML is optional project metadata, not permission or a mandatory 
 
 ## Authentication integrations and storage
 
-New Go registrations use shared `service` declarations: inline auth by default, optional named profiles for deliberate sharing, explicit setup, and protected managed/environment sources. Known provider wrappers supply supported defaults; `mcp.Authorization` retains MCP discovery and resource-bound OAuth policy. Generic HTTP OAuth supports registered public clients and authorization code with PKCE. See the [HTTP/auth guide](../service/README.md) and [service reference](sdk-reference/service.md).
+Go registrations use shared `service` declarations: inline auth by default, optional named profiles for deliberate sharing, explicit setup, and protected managed/environment sources. Known provider wrappers supply supported defaults; `mcp.Authorization` retains MCP discovery and resource-bound OAuth policy. Generic HTTP OAuth supports registered public clients and authorization code with PKCE. See the [HTTP/auth guide](../service/README.md) and [authentication reference](sdk-reference/authentication.md).
 
 Use `LoginAuth` for setup, `AuthStatus` for local inspection and `LogoutAuth` for local removal. Call `VerifyAuth` for a configured safe HTTP or provider check. A successful check covers only that operation. See the [authentication lifecycle](sdk-reference/server.md#explicit-authentication).
 
@@ -134,4 +134,4 @@ Use the [TypeScript API reference](sdk-reference/typescript.md), [build/native-c
 - [Servers](server.md): definitions, setup, connection forwarding, and upstream credentials.
 - [Nodes](node.md): application integration, event handling, and lifecycle ownership.
 - [Security](security.md): current trust boundaries and known limitations.
-- [Architecture](architecture.md): system boundaries, pairing, and future distribution questions.
+- [Architecture](architecture.md): current system boundaries. [Distribution proposals](plans/distribution.md) cover pairing and placement.

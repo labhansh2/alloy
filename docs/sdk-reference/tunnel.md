@@ -1,6 +1,13 @@
 # Packages `tunnel` and `tunnel/ngrok`
 
-An explicit tunnel publishes authenticated MCP routes, not the whole server. It does not issue credentials, grant access, or enable remote node sessions. See [tunnel usage and exposure](../../tunnel/README.md).
+A tunnel exposes authenticated MCP routes over HTTPS. All other Alloy routes stay local. The tunnel operator terminates TLS and must be trusted. See [tunnel usage and exposure](../../tunnel/README.md).
+
+## Enable a tunnel
+
+1. Register an MCP resource and a scoped client on the Go server. Full same-user access is incompatible with tunneling.
+2. Call `srv.EnableTunnel(ngrok.Open)` or pass a custom `Opener` before `Run`.
+3. Wait for `srv.TunnelReady()` while monitoring the result of `Run`. Local readiness alone does not establish a public endpoint.
+4. Resolve `n.PublicMCP(ctx, name)` under the MCP grant. The returned credential retains the client's existing grants. Protect it when handing settings to a hosted consumer.
 
 ## Opener and session
 
@@ -32,4 +39,4 @@ type Config struct {
 func (c Config) Open(ctx context.Context, target string) (tunnel.Session, error)
 ```
 
-Zero values use `ngrok` from PATH and a 30-second startup deadline. Ngrok installation/account setup is operator-owned; existing configuration or server-side `NGROK_AUTHTOKEN` applies. No implicit installation/login occurs. Alloy does not pass credentials as arguments or print them. External TLS terminates at the tunnel provider, which remains a trusted traffic intermediary.
+Zero values use `ngrok` from PATH and a 30-second startup deadline. Ngrok installation/account setup is operator-owned; existing configuration or server-side `NGROK_AUTHTOKEN` applies. No implicit installation/login occurs. Alloy does not pass credentials as arguments or print them.

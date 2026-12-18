@@ -107,9 +107,10 @@ Embedding code registers native APIs with `srv.AddHTTP(name, service.HTTP{...})`
 
 ### Register providers and grant access
 
-Configure providers and client grants separately before starting:
+Use a stable namespace for managed keys. This example starts with a new server and grants one client access to the OpenAI registration:
 
 ```go
+srv := server.New(server.WithName("example"))
 if err := srv.AddProvider("openai", openai.Provider()); err != nil {
     return err
 }
@@ -158,9 +159,9 @@ Keep protocol adaptation, named account/auth selection, and client access grants
 
 An intentionally unauthenticated upstream uses `service.NoAuth{}` in Go, or JSON `"auth": { "mode": "none" }`. It is mutually exclusive with profile/source/application settings and must be supported by the adapter. Missing configured credentials never mean anonymous fallback.
 
-MCP is the JSON-specific exception to requiring an explicit auth declaration: omitted `auth` resolves to `mcp_native`, a distinct protocol-negotiation mode, not `none`. Local status starts as `unknown`. Only a single unambiguous MCP initialize request may run without credentials; a successful native JSON/SSE initialize result records public access, while an upstream 401 records an OAuth setup requirement. Subsequent application operations are blocked until the resource is known public or has usable OAuth credentials. A formerly public endpoint returning 401 becomes setup-required; it is not automatically retried. Backend/corrupt-record failures never permit anonymous fallback.
+MCP is the JSON-specific exception to requiring an explicit auth declaration: omitted `auth` resolves to `mcp_native`, a distinct protocol-negotiation mode, not `none`. Local status starts as `unknown`. While the endpoint is unknown, only a single unambiguous MCP initialize request may run without credentials; a successful native JSON/SSE initialize result records public access, while an upstream 401 records an OAuth setup requirement. Subsequent application operations are blocked until the resource is known public or has usable OAuth credentials. A formerly public endpoint returning 401 becomes setup-required; it is not automatically retried. Backend/corrupt-record failures never permit anonymous fallback.
 
-Explicit setup owns discovery/consent and retains MCP issuer/resource/client approval rules. Inspection remains offline, and ordinary calls never open a browser, follow challenge URLs to arbitrary origins, or replay operations after login. An absent record is not authenticated readiness. Explicit `none` disables negotiation for an intentionally public endpoint. Go callers can opt into the same behavior with `mcp.NativeAuthorization{}`; existing zero-value `mcp.Config` semantics are unchanged.
+Explicit setup owns discovery/consent and retains MCP issuer/resource/client approval rules. Inspection remains offline, and ordinary calls never open a browser, follow challenge URLs to arbitrary origins, or replay operations after login. An absent record is not authenticated readiness. Explicit `none` disables negotiation for an intentionally public endpoint. Go callers can opt into the same behavior with `mcp.NativeAuthorization{}`; Go registration rejects a missing `Auth`.
 
 Go and CLI inspection report `not_required` for explicit no-auth, and setup is a no-op. Alloy-side grants, endpoint/transport limits, and caller-credential stripping still apply. No upstream login does not mean public node access or public network exposure.
 
@@ -172,7 +173,7 @@ Current resolved credentials retain the client's existing Alloy grants; they are
 
 ## Common service and setup lifecycle
 
-`alloy/service` supplies inline authentication, optional named sharing, and lifecycle-aware Go driver dependencies; the JSON compiler maps built-in declarations into those APIs. JSON may select built-in policies such as the [OpenAI SIWC policy](sdk-reference/providers.md#openai); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
+The [authentication reference](sdk-reference/authentication.md) covers inline declarations, shared profiles and trusted Go drivers. The JSON compiler maps built-in methods into those same Go registrations. JSON may select built-in policies such as the [OpenAI SIWC policy](sdk-reference/providers.md#openai); executable or operator-supplied Go bindings are not accepted from JSON. See the [HTTP/auth usage guide](../service/README.md) and [service API reference](sdk-reference/service.md). Keep these responsibilities distinct:
 
 1. **Acquisition:** API-key entry, supported browser/OAuth flows, or another supported way to obtain authority.
 2. **Source:** managed storage, an explicit environment reference, or a trusted Go integration.
@@ -205,7 +206,9 @@ Go declarations and CLI JSON servers start even when some services lack credenti
 
 ## Harness options compose approved capabilities
 
-Harness profiles are lightweight composition today: registered provider/MCP dependencies plus Codex or OpenCode options. Nodes resolve them and use native clients/launchers; resolution does not execute a harness. See [implemented profiles](sdk.md#harness-profiles).
+A [harness profile](sdk-reference/harness.md) selects a provider, optional MCP connections and one set of Codex or OpenCode options. Register the dependencies before the profile. Grant each dependency separately: a profile grant alone cannot authorize its provider or tools.
+
+Resolution returns native settings. The caller chooses a workspace, launches the harness and owns the session. See the [Go example](sdk.md#harness-profiles).
 
 ## Current server request processing
 

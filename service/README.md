@@ -1,8 +1,8 @@
 # Native HTTP connections and shared authentication
 
-`alloy/service` describes fixed-upstream HTTP connections and authentication. Inline auth is the ordinary Go embedding API; named profiles are optional explicit sharing. These are implemented Go declarations, **not a JSON loader or general server schema**.
+`alloy/service` describes fixed-upstream HTTP connections and authentication. Inline auth is the ordinary Go embedding API; named profiles are optional explicit sharing. The CLI maps supported `server.json` settings to the same Go declarations.
 
-This guide owns examples. Exact types/defaults live in the [service API reference](../docs/sdk-reference/service.md), server setup methods in the [server reference](../docs/sdk-reference/server.md#explicit-authentication), and forwarding/renewal mechanics in [Servers](../docs/server.md#common-service-and-setup-lifecycle).
+See [HTTP settings](../docs/sdk-reference/service.md), [authentication declarations](../docs/sdk-reference/authentication.md) and [setup methods](../docs/sdk-reference/server.md#explicit-authentication) for the underlying contracts.
 
 For a small server declaring real HTTP, AgentMail/Notion/local MCP, and provider connections, use the [native connections example](../examples/native-connections/README.md). Three ordinary nodes consume overlapping connections through native clients under independent grants; upstream credentials are configured once through Alloy's explicit setup.
 
@@ -67,7 +67,7 @@ status, err := srv.AuthStatus(ctx, "http/deployment-control")
 
 Setup is explicit and reuses valid credentials. A key-creation URL guides the user; it does not issue a key. Environment-source setup checks its declared variable rather than saving a managed credential. Applications may supply protected-input/browser callbacks through `service.LoginOptions`, not inline secrets or command arguments. See the [server reference](../docs/sdk-reference/server.md#explicit-authentication) for selectors, deduplication, replacement, and errors.
 
-Inspection reports local availability without discovery, refresh, or remote entitlement checks. A declarative server can start pending login; setup can run alongside it without restarting unrelated capabilities. Ordinary traffic never prompts or opens browsers. See [renewal and availability](../docs/server.md#alloy-owned-renewal-and-availability) and the [status/error contract](../docs/sdk-reference/service.md#setup-status-and-errors).
+Inspection reports local availability without discovery, refresh, or remote entitlement checks. A declarative server can start pending login; setup can run alongside it without restarting unrelated capabilities. Ordinary traffic never prompts or opens browsers. See [renewal and availability](../docs/server.md#alloy-owned-renewal-and-availability) and the [status/error contract](../docs/sdk-reference/authentication.md#setup-status-and-errors).
 
 Use `LogoutAuth` for local removal, not upstream revocation. Its result identifies affected consumers of a shared profile; in-flight authority cannot be recalled.
 
@@ -84,7 +84,7 @@ err = srv.AddHTTP("rollout-health", service.HTTP{
 })
 ```
 
-Profiles must be declared before consumers. Sharing is deliberate and conservative, not inferred from an account/vendor name, and confers no grants. See [profile compatibility and record binding](../docs/sdk-reference/service.md#optional-named-sharing-and-adapter-policy) before sharing REST/MCP authority or changing resource identities.
+Profiles must be declared before consumers. Sharing is deliberate and conservative, not inferred from an account/vendor name, and confers no grants. See [profile compatibility and record binding](../docs/sdk-reference/authentication.md#optional-named-sharing-and-adapter-policy) before sharing REST/MCP authority or changing resource identities.
 
 ## Provider and MCP adapters
 
@@ -111,7 +111,7 @@ Imports are `alloy/provider/openai`, `alloy/provider/custom`, and `alloy/mcp`. A
 
 MCP accepts common auth through `Auth`; MCP OAuth uses `mcp.Authorization`, **not** generic `service.OAuth`. `mcp.NativeAuthorization{}` enables protocol-native negotiation without treating missing credentials as anonymous fallback. Resource discovery, issuer approval, registration, and sessions remain MCP-owned. See [MCP declaration limits](../docs/sdk-reference/mcp.md#declarative-mcp-authorization), including explicit logout/setup for replacement and caller-owned browser callbacks.
 
-Vendor `Provider()` constructors default to shared managed API-key declarations, with explicit environment selection through `WithAuth`. Callback registrations and standalone vendor setup APIs are removed; existing credential files are not imported or deleted. Use `LoginAuth`, `AuthStatus`, and `LogoutAuth` consistently. HTTP/provider declarations optionally support bounded nonsecret request policy and safe upstream verification; see the [reference](../docs/sdk-reference/service.md#request-policy-and-verification). Inspection never probes.
+Vendor `Provider()` constructors default to shared managed API-key declarations, with explicit environment selection through `WithAuth`. Use `LoginAuth` to set up a credential, `AuthStatus` to inspect it locally and `LogoutAuth` to remove local authority. HTTP/provider declarations optionally support bounded nonsecret request policy and safe upstream verification; see the [reference](../docs/sdk-reference/service.md#request-policy-and-verification). Inspection never probes.
 
 ## Generic OAuth without custom code
 
@@ -126,12 +126,12 @@ auth := service.OAuth{
 }
 ```
 
-Use it as inline `Auth` or a named declaration for a service supporting registered public-client authorization code with S256 PKCE. Optional `service.OAuthPolicy` enables shared engine capabilities such as server-issued dynamic registration, host/ID-token binding, required scopes, bounded/rotating tokens, request restrictions, and registration-retaining logout. Selecting OAuth does not make an API support it. See the [supported fields and restrictions](../docs/sdk-reference/service.md#built-in-authentication) and [lifecycle mechanics](../docs/server.md#unknown-services-and-generic-oauth). The OpenAI preset defaults to an API key and offers a separate [Sign in with ChatGPT option](../docs/sdk-reference/providers.md#openai) declared through this same OAuth policy engine.
+Use it as inline `Auth` or a named declaration for a service supporting registered public-client authorization code with S256 PKCE. Optional `service.OAuthPolicy` enables shared engine capabilities such as server-issued dynamic registration, host/ID-token binding, required scopes, bounded/rotating tokens, request restrictions, and registration-retaining logout. Selecting OAuth does not make an API support it. See the [supported fields and restrictions](../docs/sdk-reference/authentication.md#built-in-authentication) and [lifecycle mechanics](../docs/server.md#unknown-services-and-generic-oauth). The OpenAI preset defaults to an API key and offers a separate [Sign in with ChatGPT option](../docs/sdk-reference/providers.md#openai) declared through this same OAuth policy engine.
 
 ## Trusted Go dependencies
 
 `server.WithCredentialStore(id, store)` injects the existing [locked store contract](../credentials/README.md) instead of the default backend. It is a Go runtime dependency, not serializable configuration. Use a separate store record per selected ID/account; sharing a backend object does not establish compatible authority.
 
-For proprietary exchanges/signing, declare `service.Custom{Driver: "company"}` and inject `server.WithAuthDriver("company", factory)`. The [driver contract](../docs/sdk-reference/service.md#trusted-driver-dependency) covers setup, inspection, request authentication, and renewal ownership—not just a request callback. Drivers are trusted Go application code, not sandboxed plugins.
+For proprietary exchanges/signing, declare `service.Custom{Driver: "company"}` and inject `server.WithAuthDriver("company", factory)`. The [driver contract](../docs/sdk-reference/authentication.md#trusted-driver-dependency) provides independent request readers for signing and optional capabilities for logout, evidence comparison and MCP challenge observation. Drivers are trusted Go application code, not sandboxed plugins.
 
-Built-in declarations carry data/references, not callbacks, stores, or live clients. The CLI's [JSON definition compiler](../docs/server.md#json-first-server-definition) resolves built-ins into the same APIs, without accepting executable/custom-driver bindings. Executable extensions, background renewal scheduling, TypeScript HTTP resolution, and remote provisioning remain future work. Old private CLI configurations are rejected rather than migrated.
+Keep runtime stores and factories in Go code. The [JSON compiler](../docs/server.md#json-first-server-definition) accepts built-in declarations and references only.

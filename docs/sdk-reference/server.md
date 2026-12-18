@@ -1,6 +1,8 @@
-# Package `server`
+# Go server
 
-Import `alloy/server`. A `Server` coordinates registered connections, client access, and durable events. Methods are concurrent-safe; do not copy a server. See [server mechanics](../server.md#current-server-request-processing) for forwarding and storage behavior.
+Import `alloy/server`. A server owns registrations, client grants, credential coordination and durable events. Methods are safe for concurrent use. Do not copy a server.
+
+Configure the server before calling `Run`. Register named auth profiles first, resources second, then harness profiles and clients. Set any event storage and tunnel options before startup. Finish [setup](#explicit-authentication) before calling `Run`, or start it after the server is running. `Run` rejects startup during an active login.
 
 ## Construction and lifecycle
 
@@ -10,27 +12,30 @@ func New(options ...Option) *Server
 func WithName(name string) Option
 func WithCredentialStore(id string, store credentials.Store) Option
 func WithAuthDriver(name string, factory service.DriverFactory) Option
-func (s *Server) Run(ctx context.Context) error
-func (s *Server) Ready() <-chan struct{}
-func (s *Server) Addr() string
 ```
 
-`New` and built-in options perform no I/O or background work. `WithName` selects a stable managed-credential namespace, not remote identity. Store/driver options inject Go runtime dependencies separately from declarations. Store IDs are named profile IDs or `http/<name>`, `provider/<name>`, `mcp/<name>` for inline auth; use separate records per selected ID/account.
-
-`Run` reports nonfatal auth warnings without renewing, binds `127.0.0.1` on an available port, and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
-
-`Ready` closes after binding, stays closed after shutdown, and never closes on startup failure. Observe `Run`'s result/context as well. `Addr` is empty before binding and retains its last value after shutdown; neither is a continuing liveness check.
+Construction performs no I/O or background work. `WithName` selects a stable managed-credential namespace. Use [WithCredentialStore](credentials.md) to inject one locked record per profile or inline ID. [WithAuthDriver](authentication.md#trusted-driver-dependency) supplies a trusted factory for a named `service.Custom` driver.
 
 ## Registration and grants
 
 ```go
-func (s *Server) AddHTTP(name string, config service.HTTP) error
 func (s *Server) AddAuth(name string, declaration service.Auth) error
+func (s *Server) AddHTTP(name string, config service.HTTP) error
 func (s *Server) AddProvider(name string, config provider.Config) error
 func (s *Server) AddMCP(name string, config mcp.Config) error
 func (s *Server) AddHarnessProfile(name string, profile harness.Profile) error
 func (s *Server) AddClient(name string, config Client) error
+```
 
+- `AddAuth` declares an optional [shared profile](authentication.md#optional-named-sharing-and-adapter-policy). An unbound profile cannot be used for login.
+- `AddHTTP`, `AddProvider` and `AddMCP` register [HTTP](service.md), [inference](providers.md) and [MCP](mcp.md) resources. Each has its own grants and capacity.
+- `AddHarnessProfile` validates a [profile](harness.md) against registered dependencies. The client needs separate grants for the profile and every dependency.
+
+Registration is closed during login and once startup begins. Registration checks configuration without contacting upstreams. A custom factory can construct a driver but must perform no setup.
+
+### Client permissions
+
+```go
 type Client struct {
     Token           string
     Providers       []string
@@ -46,9 +51,11 @@ type EventGrants struct {
 }
 ```
 
-Register auth declarations before references, and connections before harness profiles/clients that reference them. These methods reject changes during login or once startup begins. Registration does not grant access, inspect an upstream catalog, execute projects, or start login. Trusted driver factories may construct side-effect-free runtime objects; no lifecycle method is called during registration. Harness profiles require separate grants for the profile and all dependencies. HTTP/provider/MCP grants are independent; empty grant lists grant nothing. Event grants name exact subjects independently by direction.
+`AddClient` requires a unique name and a unique token. Empty lists grant nothing. List exact subjects independently under `Publish` and `Subscribe`. Resource names use 1–128 ASCII letters, digits, dots, underscores or hyphens; standalone `.` and `..` are invalid resource names.
 
-Client names and tokens must be unique. Tokens require 32–4096 printable non-whitespace ASCII characters; generate them randomly. The registry stores hashes, not plaintext. Expiry must be in the future if set; zero lasts until revocation/process exit. `Client.String()` and `GoString()` redact the token, which is also excluded from JSON; ordinary application configuration/logging is still sensitive.
+Tokens require 32–4096 printable non-whitespace ASCII characters; generate them randomly. The registry stores hashes, not plaintext. Expiry must be in the future if set; zero lasts until revocation/process exit. `Client.String()` and `GoString()` redact the token, which is also excluded from JSON; ordinary application configuration/logging is still sensitive.
+
+### Revocation, local access and connected nodes
 
 ```go
 func (s *Server) RevokeClient(name string) bool
@@ -65,6 +72,18 @@ type ConnectedNode struct {
 
 `ConnectedNodes` snapshots observed live handshakes, not all SDK consumers, registered definitions, or running processes. Names are descriptive metadata.
 
+## Running the server
+
+```go
+func (s *Server) Run(ctx context.Context) error
+func (s *Server) Ready() <-chan struct{}
+func (s *Server) Addr() string
+```
+
+`Run` reports nonfatal auth warnings without renewing, binds `127.0.0.1` on an available port, and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
+
+`Ready` closes when the local server publishes its listening address. It stays closed after shutdown and stays open if local startup fails before that point. Tunnel startup is independent. Observe `Run`'s result/context as well. `Addr` is empty before binding and retains its last value after shutdown; neither is a continuing liveness check.
+
 ## Explicit authentication
 
 ```go
@@ -74,11 +93,14 @@ func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, er
 func (s *Server) VerifyAuth(ctx context.Context, resource string) (service.VerificationResult, error)
 ```
 
-`LoginAuth` sets up declarative profiles/resources sequentially and deduplicates shared selections. Select bound profile IDs or `http/name`, `provider/name`, `mcp/name`; no selections means all bound declarations. Valid credentials are reused; `Replace` requests supported replacement. It can run alongside `Run` without restarting capabilities. Unknown/unbound selections fail; setup operations within a server do not overlap. Driver errors are sanitized, preserving [safe setup/unavailability errors](service.md#setup-status-and-errors). Cancellation stops further setup; failures otherwise accumulate.
+**Selectors.** Use `http/<name>`, `provider/<name>` or `mcp/<name>` for a registration. Use the bare profile ID for a bound shared profile. These are Go selectors. See the [CLI syntax](../cli.md#resource-login-status-and-logout) for shell commands.
 
-`AuthStatus` accepts a declarative resource ID or bound profile ID and reads local state only, never refreshing or initiating login. `LogoutAuth` accepts a managed profile/resource, clears its local authority and returns sorted affected resource IDs. Drivers without a local logout operation use optional store deletion. It does not revoke upstream authority or recall in-flight credentials; environment/external-only sources have no managed record to delete.
+- **Inspect:** `AuthStatus` reads local state without renewal or discovery. Select an HTTP or provider resource to include that registration's cached verification result. A shared profile ID alone does not select a probe.
+- **Set up:** `LoginAuth` resolves selections, deduplicates by profile and runs them sequentially in sorted order. With no selections it processes all bound declarations. Successful setup runs each configured resource check for the selected profile. Failures accumulate unless canceled. Login and logout cannot overlap.
+- **Verify:** `VerifyAuth` contacts the configured GET or HEAD operation for one HTTP or provider resource. Check both the returned error and [structured result](service.md#interpret-the-result). It never starts consent.
+- **Remove:** `LogoutAuth` clears local managed authority and returns the sorted IDs of affected resources. The driver may override deletion. External-only sources have no managed record. Upstream revocation is separate, and admitted requests may finish.
 
-`VerifyAuth` explicitly contacts one HTTP/provider resource's configured safe operation; it does not initiate consent or grant access. It returns structured evidence even on verification failure. `AuthStatus` exposes cached evidence without network I/O. See [verification semantics](service.md#request-policy-and-verification). Callback registration, `Login`, and `CheckAuth` are removed; select one declaration and use this common lifecycle.
+See [login options, states and errors](authentication.md#setup-status-and-errors) for replacement and recovery.
 
 ## Event storage and logging
 
