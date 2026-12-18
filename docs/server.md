@@ -246,6 +246,8 @@ flowchart TB
 
 Fan-out means separate deliveries for existing subscriptions, not broadcast to every running process. There is at most one active lease per subscription today. A completed delivery does not remove the event's history or complete another subscription's delivery; failures have bounded retries and a retained failed state. This is not an implemented keyed-sharding or managed-worker system.
 
+Inbox ownership follows the registered scoped client or a label within the shared local domain. Two instances with the same owner and subscription compete for one lease. A local app and a scoped worker named `worker` can each subscribe as `jobs` and receive independent deliveries. Earlier databases require [explicit attribution](../server/README.md#recover-an-unversioned-event-store) when subscriptions exist.
+
 Each server owns its [local database](sdk-reference/server.md#event-storage-and-logging) exclusively. SQLite uses WAL/full synchronous writes with a process lock; this does not imply tested recovery from every filesystem/power-loss failure. There is no automatic pruning or payload encryption. Optional selected-subject logging records IDs/subjects after commit, not a delivery journal.
 
 The server leases deliveries and records acknowledgments/failures; unfinished leases become eligible for redelivery after expiry/restart. The consuming program runs handlers and owns external side effects. See [node-side delivery flow](node.md#event-delivery-flow) and [exact lease/retry contracts](sdk-reference/node.md#durable-events). Retention, replay tooling, keyed sharding, and managed worker activation remain future design.

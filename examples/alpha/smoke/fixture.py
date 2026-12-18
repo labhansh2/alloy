@@ -95,7 +95,7 @@ def verify(message_id):
 
     with sqlite3.connect("file:/tmp/events.sqlite?mode=ro", uri=True) as db:
         deliveries = db.execute(
-            "SELECT owner, state, attempts, events.id FROM deliveries "
+            "SELECT owner_key, state, attempts, events.id FROM deliveries "
             "JOIN events ON events.sequence = deliveries.event_sequence "
             "ORDER BY event_sequence"
         ).fetchall()
@@ -111,7 +111,7 @@ def verify(message_id):
     logged = [json.loads(line) for line in Path("/tmp/relay.jsonl").read_text().splitlines()]
     rows = {row["event_id"]: row for row in logged}
     assert len(events) >= 6, len(events)
-    assert deliveries[0] == ("event-subscriber-node", "acknowledged", 1, message_id), deliveries
+    assert deliveries[0] == ("scoped:event-subscriber-node", "acknowledged", 1, message_id), deliveries
     for index, row in enumerate(events[:6]):
         producer = "opencode" if index % 2 else "codex"
         receiver = "codex" if index % 2 else "opencode"
@@ -124,7 +124,7 @@ def verify(message_id):
         assert row["causation_id"] == (events[index - 1]["event_id"] if index else ""), dict(row)
         assert json.loads(row["payload"]) == f"General Notes discussion point {index + 1} connects to the study journal.", dict(row)
         if index < 5:
-            assert deliveries[index + 1] == (receiver + "-relay-node", "acknowledged", 1, row["event_id"]), deliveries
+            assert deliveries[index + 1] == ("scoped:" + receiver + "-relay-node", "acknowledged", 1, row["event_id"]), deliveries
 
     print(f"Offline event {message_id} delivered after subscriber restart.")
     print("Relay: six alternating Notion-enabled messages, five acknowledged replies, one conversation.")

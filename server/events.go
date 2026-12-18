@@ -149,7 +149,7 @@ func (s *Server) subscribeEvent(w http.ResponseWriter, r *http.Request) {
 
 	store, err := s.events.OpenStore(r.Context())
 	if err == nil {
-		err = store.Subscribe(r.Context(), client.name, sub)
+		err = store.Subscribe(r.Context(), client.inboxOwner(), sub)
 	}
 
 	if err != nil {
@@ -186,7 +186,7 @@ func (s *Server) claimEvent(w http.ResponseWriter, r *http.Request) {
 		// concurrent publish cannot be missed between checking and waiting.
 		changed := s.events.Changes()
 
-		work, next, err := store.Claim(ctx, client.name, sub)
+		work, next, err := store.Claim(ctx, client.inboxOwner(), sub)
 		if err != nil {
 			if ctx.Err() == nil {
 				writeEventError(w, err)
@@ -249,7 +249,7 @@ func (s *Server) finishEvent(w http.ResponseWriter, r *http.Request) {
 
 	store, err := s.events.OpenStore(r.Context())
 	if err == nil {
-		err = store.Finish(r.Context(), client.name, request)
+		err = store.Finish(r.Context(), client.inboxOwner(), request)
 	}
 
 	if err != nil {

@@ -40,7 +40,7 @@ type Store struct {
 	lock *flock.Flock
 }
 
-const schema = `
+const schemaV0 = `
 CREATE TABLE IF NOT EXISTS subscriptions (
 	owner TEXT NOT NULL,
 	name TEXT NOT NULL,
@@ -82,6 +82,10 @@ CREATE INDEX IF NOT EXISTS deliveries_by_event ON deliveries(event_sequence);
 // Open exclusively owns this database until Close. The lock prevents a second
 // server from recovering deliveries that are still running on the first.
 func Open(ctx context.Context, path string) (*Store, error) {
+	return open(ctx, path, nil)
+}
+
+func open(ctx context.Context, path string, owners map[LegacySubscription]string) (*Store, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -91,7 +95,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
+	flags := os.O_WRONLY
+	if owners == nil {
+		flags |= os.O_CREATE
+	}
+
+	file, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +140,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	store := &Store{db: db, lock: lock}
 
-	if err := store.initialize(ctx); err != nil {
+	if err := store.initialize(ctx, owners); err != nil {
 		return nil, errors.Join(err, store.Close())
 	}
 
@@ -142,7 +151,7 @@ func (s *Store) Close() error {
 	return errors.Join(s.db.Close(), s.lock.Close())
 }
 
-func (s *Store) initialize(ctx context.Context) error {
+func (s *Store) initialize(ctx context.Context, owners map[LegacySubscription]string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -150,7 +159,7 @@ func (s *Store) initialize(ctx context.Context) error {
 
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx, schema); err != nil {
+	if err := upgrade(ctx, tx, owners); err != nil {
 		return err
 	}
 
@@ -188,8 +197,8 @@ func (s *Store) Publish(ctx context.Context, event wire.Event) error {
 	}
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO deliveries (owner, subscription, event_sequence, available_at, updated_at)
-		SELECT owner, name, ?, ?, ? FROM subscriptions WHERE subject = ?`, sequence, now, now, event.Subject); err != nil {
+		INSERT INTO deliveries (owner_key, subscription, event_sequence, available_at, updated_at)
+		SELECT owner_key, name, ?, ?, ? FROM subscriptions WHERE subject = ?`, sequence, now, now, event.Subject); err != nil {
 		return err
 	}
 
@@ -199,8 +208,8 @@ func (s *Store) Publish(ctx context.Context, event wire.Event) error {
 // Subscribe persists a client-owned subscription with no historical backfill.
 func (s *Store) Subscribe(ctx context.Context, owner string, sub wire.Subscription) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO subscriptions (owner, name, subject) VALUES (?, ?, ?)
-		ON CONFLICT(owner, name) DO NOTHING`, owner, sub.Name, sub.Subject)
+		INSERT INTO subscriptions (owner_key, name, subject) VALUES (?, ?, ?)
+		ON CONFLICT(owner_key, name) DO NOTHING`, owner, sub.Name, sub.Subject)
 	if err != nil {
 		return err
 	}
@@ -215,7 +224,7 @@ type queryer interface {
 func subscriptionMatches(ctx context.Context, db queryer, owner string, sub wire.Subscription) error {
 	var subject string
 
-	err := db.QueryRowContext(ctx, "SELECT subject FROM subscriptions WHERE owner = ? AND name = ?", owner, sub.Name).Scan(&subject)
+	err := db.QueryRowContext(ctx, "SELECT subject FROM subscriptions WHERE owner_key = ? AND name = ?", owner, sub.Name).Scan(&subject)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrSubscriptionMissing
 	}
@@ -249,7 +258,7 @@ func (s *Store) Claim(ctx context.Context, owner string, sub wire.Subscription) 
 	var activeUntil int64
 
 	err = tx.QueryRowContext(ctx, `
-		SELECT lease_until FROM deliveries WHERE owner = ? AND subscription = ? AND state = 'running'`,
+		SELECT lease_until FROM deliveries WHERE owner_key = ? AND subscription = ? AND state = 'running'`,
 		owner, sub.Name).Scan(&activeUntil)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, time.Time{}, err
@@ -262,7 +271,7 @@ func (s *Store) Claim(ctx context.Context, owner string, sub wire.Subscription) 
 	if activeUntil != 0 {
 		_, err := tx.ExecContext(ctx, `
 			UPDATE deliveries SET state = 'pending', updated_at = ?, lease = '', lease_until = 0
-			WHERE owner = ? AND subscription = ? AND state = 'running'`, now.UnixNano(), owner, sub.Name)
+			WHERE owner_key = ? AND subscription = ? AND state = 'running'`, now.UnixNano(), owner, sub.Name)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
@@ -277,7 +286,7 @@ func (s *Store) Claim(ctx context.Context, owner string, sub wire.Subscription) 
 		SELECT e.sequence, e.id, e.subject, e.producer, e.correlation_id, e.causation_id,
 		       e.published_at, e.payload, d.available_at
 		FROM deliveries d JOIN events e ON e.sequence = d.event_sequence
-		WHERE d.owner = ? AND d.subscription = ? AND d.state = 'pending'
+		WHERE d.owner_key = ? AND d.subscription = ? AND d.state = 'pending'
 		ORDER BY d.available_at, d.event_sequence LIMIT 1`, owner, sub.Name).
 		Scan(&sequence, &event.ID, &event.Subject, &event.Producer, &event.CorrelationID, &event.CausationID,
 			&published, &event.Payload, &available)
@@ -300,7 +309,7 @@ func (s *Store) Claim(ctx context.Context, owner string, sub wire.Subscription) 
 	_, err = tx.ExecContext(ctx, `
 		UPDATE deliveries
 		SET state = 'running', attempts = attempts + 1, updated_at = ?, lease = ?, lease_until = ?
-		WHERE owner = ? AND subscription = ? AND event_sequence = ?`,
+		WHERE owner_key = ? AND subscription = ? AND event_sequence = ?`,
 		now.UnixNano(), work.Lease, work.ExpiresAt.UnixNano(), owner, sub.Name, sequence)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -329,7 +338,7 @@ func (s *Store) Finish(ctx context.Context, owner string, request wire.FinishReq
 
 	err = tx.QueryRowContext(ctx, `
 		SELECT event_sequence, failures FROM deliveries
-		WHERE owner = ? AND subscription = ? AND state = 'running' AND lease = ? AND lease_until > ?`,
+		WHERE owner_key = ? AND subscription = ? AND state = 'running' AND lease = ? AND lease_until > ?`,
 		owner, request.Name, request.Lease, now.UnixNano()).Scan(&sequence, &failures)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrLeaseLost
@@ -358,7 +367,7 @@ func (s *Store) Finish(ctx context.Context, owner string, request wire.FinishReq
 
 	_, err = tx.ExecContext(ctx, `
 		UPDATE deliveries SET state = ?, failures = ?, available_at = ?, updated_at = ?, lease = '', lease_until = 0
-		WHERE owner = ? AND subscription = ? AND event_sequence = ?`,
+		WHERE owner_key = ? AND subscription = ? AND event_sequence = ?`,
 		state, failures, retryAt.UnixNano(), now.UnixNano(), owner, request.Name, sequence)
 	if err != nil {
 		return err
@@ -370,10 +379,10 @@ func (s *Store) Finish(ctx context.Context, owner string, request wire.FinishReq
 func (s *Store) History(ctx context.Context, limit int) ([]Record, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT e.sequence, e.id, e.subject, e.producer, e.correlation_id, e.causation_id,
-		       e.published_at, e.payload, d.owner, d.subscription, d.state, d.attempts, d.updated_at
+		       e.published_at, e.payload, d.owner_key, d.subscription, d.state, d.attempts, d.updated_at
 		FROM (SELECT * FROM events ORDER BY sequence DESC LIMIT ?) e
 		LEFT JOIN deliveries d ON e.sequence = d.event_sequence
-		ORDER BY e.sequence DESC, d.owner, d.subscription`, limit)
+		ORDER BY e.sequence DESC, d.owner_key, d.subscription`, limit)
 	if err != nil {
 		return nil, err
 	}

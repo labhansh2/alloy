@@ -121,7 +121,7 @@ func TestNodeEventsSurviveOfflineSubscriberAndServerRestart(t *testing.T) {
 	}
 
 	// Simulate an interrupted delivery that was claimed but never acknowledged.
-	lease, _, err := store.Claim(ctx, "dreamer", wire.Subscription{Name: "worker", Subject: requested})
+	lease, _, err := store.Claim(ctx, "scoped:dreamer", wire.Subscription{Name: "worker", Subject: requested})
 	if err != nil || lease == nil || lease.Event.ID != request {
 		t.Fatalf("claim before restart: delivery=%v err=%v", lease, err)
 	}
@@ -221,32 +221,32 @@ func TestNodeEventGrantAndSubscriptionOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lease, _, err := store.Claim(ctx, "dreamer", subscription)
+	lease, _, err := store.Claim(ctx, "scoped:dreamer", subscription)
 	if err != nil || lease == nil {
 		t.Fatalf("claim delivery: %v", err)
 	}
 
-	if work, _, err := store.Claim(ctx, "dreamer", subscription); err != nil || work != nil {
+	if work, _, err := store.Claim(ctx, "scoped:dreamer", subscription); err != nil || work != nil {
 		t.Fatalf("second concurrent claim: work=%v err=%v", work, err)
 	}
 
 	finish := wire.FinishRequest{Subscription: subscription, Lease: lease.Lease, Outcome: wire.Ack}
-	if err := store.Finish(ctx, "observer", finish); !errors.Is(err, events.ErrSubscriptionMissing) {
+	if err := store.Finish(ctx, "scoped:observer", finish); !errors.Is(err, events.ErrSubscriptionMissing) {
 		t.Fatalf("another client finished the lease: %v", err)
 	}
 
 	finish.Outcome = wire.Release
-	if err := store.Finish(ctx, "dreamer", finish); err != nil {
+	if err := store.Finish(ctx, "scoped:dreamer", finish); err != nil {
 		t.Fatal(err)
 	}
 
-	reclaimed, _, err := store.Claim(ctx, "dreamer", subscription)
+	reclaimed, _, err := store.Claim(ctx, "scoped:dreamer", subscription)
 	if err != nil || reclaimed == nil || reclaimed.Event.ID != lease.Event.ID || reclaimed.Lease == lease.Lease {
 		t.Fatalf("claim after release: work=%v err=%v", reclaimed, err)
 	}
 
 	finish.Outcome = wire.Ack
-	if err := store.Finish(ctx, "dreamer", finish); !errors.Is(err, events.ErrLeaseLost) {
+	if err := store.Finish(ctx, "scoped:dreamer", finish); !errors.Is(err, events.ErrLeaseLost) {
 		t.Fatalf("old lease acknowledged a new attempt: %v", err)
 	}
 
