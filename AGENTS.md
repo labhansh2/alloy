@@ -21,6 +21,14 @@
 - ai doesn't have to store what it learned about you in only text, vectors and graphs; written software and code can provide a more sophisticated way to store its learning about you and adaptation of your habits
 - we create a space for this learnings to grow and execute in distributes space with access to tools necessary to execute, store and communicate these learnings
 
+### current development priorities
+
+- **Go embedding is the focus.** The public Go SDK and core runtime are the source of truth for Alloy's capabilities. Make core functionality usable directly from Go without requiring the CLI or `server.json`.
+- **The CLI, `server.json` and TypeScript SDK are experimental and may stay stale.** Do not update them for feature parity or backward compatibility unless the task explicitly calls for it. Their current behavior, schemas and APIs must not constrain improvements to Go embedding or the core runtime.
+- If a core change breaks a secondary interface, adapt, simplify or remove affected functionality as needed to keep the repository buildable. Preserve security guarantees and data integrity. Report any lost functionality. Do not add compatibility layers solely to keep a secondary interface working.
+- Keep Go primitives modular so future interfaces can build on them. Support procedural hooks and trusted runtime dependencies where useful without requiring every Go capability to have a JSON representation.
+- Test design decisions against real use cases. Start with a concrete workflow and check how easily it can evolve, reuse capabilities and operate within explicit permissions.
+
 ### status and architectural policy
 
 - Alloy is in the research and implementation phase. Use `docs/README.md` for current guides and `docs/sdk-reference/` for shipped APIs.
