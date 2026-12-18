@@ -1,6 +1,6 @@
 # Shared HTTP gateway: architecture and delivery plan
 
-**Status: phases 1 and 2 merged; phase 3 implemented pending merge.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
+**Status: phases 1–3 merged; phase 4 implemented pending merge.** Baseline: `02192bd`. This document governs the transition. For shipped behavior see [server processing](server.md#current-server-request-processing), [security boundaries](security.md), and the [service API](sdk-reference/service.md). Check the current tree and merged PRs before starting a phase. Record the implementing PR or commit and remaining work here as phases land. Update the behavior references only when the corresponding change ships.
 
 ## Decision and evidence
 
@@ -93,7 +93,7 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 **Dependencies:** PRs 1 and 2.
 
-**Progress:** Implemented in `b77ce3a` on `refactor/shared-http-execution`, pending merge. HTTP and provider bindings now register directly with the same gateway and share request preparation with verification probes. The provider wrapper is removed and its tests moved to the gateway. MCP retains its existing adapter until PR 4.
+**Progress:** Merged in #18 (`d5fed04`). HTTP and provider bindings now register directly with the same gateway and share request preparation with verification probes. The provider wrapper is removed and its tests moved to the gateway. MCP migration follows in PR 4.
 
 **Scope and owners:** `internal/http/gateway` owns HTTP/provider exchange mechanics and their contract tests. `internal/http` factors shared request preparation for forwarding and `Probe`. `server/http_connection.go` composes policy and evidence. Register providers directly with the gateway; remove `internal/provider/proxy` and migrate its tests.
 
@@ -108,6 +108,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 ## PR 4 — Move MCP onto the shared engine
 
 **Dependencies:** PR 3.
+
+**Progress:** Implemented in `cc29032` on `refactor/shared-mcp-exchange`, pending merge. The gateway executes exact-resource exchanges with MCP session and metadata policy. HTTP/provider capacity defaults remain deferred to PR 7.
 
 **Scope and owners:** move common MCP forwarding into `internal/http/gateway`. `internal/mcp/proxy` supplies exact endpoint, allowed metadata, session reservation/translation and response decisions. `internal/mcp/auth` retains native challenge and discovery behavior. `server/mcp.go` supplies authorized client identity.
 
