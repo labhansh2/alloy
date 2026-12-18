@@ -307,6 +307,8 @@ The server leases deliveries and records acknowledgments/failures; unfinished le
 
 ### Internal implementation boundaries
 
+The [shared HTTP gateway specification and phased plan](http-gateway.md) describes the agreed changes to forwarding and upstream authentication. The boundaries below describe the current implementation.
+
 Public packages expose configuration and native connection values; internal engines receive smaller explicit settings, not SDK facades. General HTTP and provider forwarding share `internal/http/gateway`; `internal/provider/proxy` retains its compatibility boundary. MCP forwarding stays separate under `internal/mcp/proxy` because its protocol rules differ. Their `wire` packages describe private node/server routes and independent grants, not a public extension protocol.
 
 `internal/http` shares outbound transports, header/credential helpers, managed-key and OAuth/OIDC mechanics, including optional policy capabilities for dynamic public-client registration, host/identity binding, token/request restrictions, and registration-retaining logout, without owning vendor policy or grants. Shared built-in preset metadata and OpenAI SIWC policy values live in `internal/provider/presets`; provider adapters only declare policy. `internal/provider` retains native OpenAI-compatible SDK setup, and `internal/mcp/auth` owns MCP discovery and OAuth policy. `internal/credentialstore` handles encrypted persistence/locking, `internal/events` handles delivery storage, and `internal/nodesession` handles the optional handshake. The public `credentials` contract remains the injection boundary; no public OAuth framework or dependency on removed prototype packages is introduced. `internal/architecture` tests guard these dependency boundaries.
