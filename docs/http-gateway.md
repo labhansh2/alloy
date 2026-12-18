@@ -59,6 +59,8 @@ Each numbered section is one independently mergeable PR against a tested base co
 
 ## PR 1 — Close response metadata gaps
 
+**Progress:** Implemented locally in `602a1f2`; pending merge. All three entry points use the shared response safeguards, with MCP retaining its final-header allowlist and suppressing all trailers. No implementation work remains for this phase.
+
 **Dependencies:** none.
 
 **Scope and owners:** `internal/http` owns common response safeguards. Apply them to `internal/http/gateway` and `internal/mcp/proxy` at their existing forwarding boundaries. Keep MCP-specific filtering local.

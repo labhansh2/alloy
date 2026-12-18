@@ -65,7 +65,10 @@ func New(config Config) (*Gateway, error) {
 			// service-specific policy belongs in the registered authenticator.
 			upstream.StripCallerAuthority(r.Out.Header)
 		},
-		Transport:     authenticatedTransport{base: transport, auth: config.Auth, policy: policy},
+		Transport: upstream.ResponseTransport{
+			Base:            authenticatedTransport{base: transport, auth: config.Auth, policy: policy},
+			ForwardTrailers: true,
+		},
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -77,15 +80,11 @@ func New(config Config) (*Gateway, error) {
 				config.ObserveResponse(response)
 			}
 
-			switch response.StatusCode {
-			case http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusFound,
-				http.StatusSeeOther, http.StatusUseProxy,
-				http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
-				return errors.New("upstream HTTP redirects are not supported")
+			if err := upstream.ValidateResponseStatus(response.StatusCode); err != nil {
+				return err
 			}
 
-			response.Header.Del("Set-Cookie")
-			response.Header.Del("WWW-Authenticate")
+			upstream.StripResponseCredentials(response.Header)
 
 			return nil
 		},

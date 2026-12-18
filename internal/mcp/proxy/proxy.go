@@ -168,7 +168,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string
 				p.Out.Header.Set(sessionHeader, upstreamID)
 			}
 		},
-		Transport:     authTransport{g.transport, g.config.Auth},
+		Transport:     upstream.ResponseTransport{Base: authTransport{g.transport, g.config.Auth}},
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
@@ -181,11 +181,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string
 				}
 			}
 
-			switch response.StatusCode {
-			case http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusFound,
-				http.StatusSeeOther, http.StatusUseProxy, http.StatusTemporaryRedirect,
-				http.StatusPermanentRedirect, http.StatusSwitchingProtocols, http.StatusUnauthorized:
-				return errors.New("upstream redirect, upgrade, or authentication required")
+			if err := upstream.ValidateResponseStatus(response.StatusCode); err != nil {
+				return err
+			}
+
+			if response.StatusCode == http.StatusUnauthorized {
+				return errors.New("upstream MCP authentication required")
 			}
 
 			upstreamIDs := response.Header.Values(sessionHeader)
@@ -231,35 +232,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string
 				}
 			}
 
-			// HTTP trailers are not part of the supported MCP transport contract.
-			// The transport can populate them only after reading the body, so
-			// suppress them both now and when the body finishes.
-			response.Trailer = nil
-			response.Body = &trailerlessBody{ReadCloser: response.Body, response: response}
-
 			return nil
 		},
 	}
 	proxy.ServeHTTP(w, r)
-}
-
-type trailerlessBody struct {
-	io.ReadCloser
-	response *http.Response
-}
-
-func (b *trailerlessBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	b.response.Trailer = nil
-
-	return n, err
-}
-
-func (b *trailerlessBody) Close() error {
-	err := b.ReadCloser.Close()
-	b.response.Trailer = nil
-
-	return err
 }
 
 func (g *Gateway) admit(id, owner string) (string, int) {
