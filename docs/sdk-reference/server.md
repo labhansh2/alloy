@@ -2,7 +2,7 @@
 
 Import `alloy/server`. A server owns registrations, client grants, credential coordination and durable events. Methods are safe for concurrent use. Do not copy a server.
 
-Configure the server before calling `Run`. Register named auth profiles first, resources second, then harness profiles and clients. Set any event storage and tunnel options before startup. Finish [setup](#explicit-authentication) before calling `Run`, or start it after the server is running. `Run` rejects startup during an active login.
+Configure the server before calling `Run`. Register named auth profiles first, resources second, then harness profiles and clients. Set any event storage and tunnel options before startup. Finish [setup](#explicit-authentication) before calling `Run`, or start it after the server is running. `Run` rejects startup during an active login on the same server instance.
 
 ## Construction and lifecycle
 
@@ -102,7 +102,9 @@ func (s *Server) Addr() string
 func (s *Server) LocalGeneration() string
 ```
 
-`Run` reports nonfatal auth warnings without renewing, binds `127.0.0.1` on an available port, and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
+`Run` binds `127.0.0.1` on an available port and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
+
+Before binding, `Run` makes a best-effort scan for nonfatal auth warnings without renewing or contacting upstreams. The scan shares one 100 ms budget across all profiles, shortened by the `Run` context. If another instance's setup holds a credential lock, the scan stops when its budget expires and does not report a timed-out profile as unavailable. Warnings can omit profiles; use [`AuthStatus`](#explicit-authentication) with your own deadline to inspect specific resources. The scan is synchronous: [custom inspectors](authentication.md#trusted-driver-dependency) must return promptly when their context ends.
 
 `Ready` closes after local serving is prepared and any same-user binding has been published. It stays closed after shutdown and stays open if local startup fails before that point. Tunnel startup is independent. Observe `Run`'s result/context as well. `Addr` is empty before readiness. `LocalGeneration` is empty until same-user readiness and for servers without same-user access; it returns the non-secret generation of this instance. Both retain their last values after shutdown and do not indicate liveness.
 

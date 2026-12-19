@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"time"
 
 	"alloy/credentials"
 	upstream "alloy/internal/http"
@@ -214,6 +215,11 @@ func (s *Server) AuthStatus(ctx context.Context, resource string) (service.Statu
 }
 
 func (s *Server) warnAuth(ctx context.Context) {
+	// Startup diagnostics are advisory. Share one budget across all profiles
+	// so contention on a credential lock cannot hold up local readiness.
+	ctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+
 	s.mu.Lock()
 
 	runtimes := make(map[string]*authRuntime, len(s.authRuntimes))
@@ -229,6 +235,10 @@ func (s *Server) warnAuth(ctx context.Context) {
 		}
 
 		status, err := runtime.driver.Inspect(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+
 		if err != nil || (status.State != "ready" && status.State != "renewal_required" && status.State != "not_required") {
 			log.Printf("Alloy auth %q is unavailable; inspect authentication status and run explicit setup if required", id)
 		}
