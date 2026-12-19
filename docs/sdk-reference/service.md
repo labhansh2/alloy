@@ -16,7 +16,7 @@ type HTTP struct {
 }
 ```
 
-- `BaseURL` is the approved upstream root. Use HTTPS or HTTP on a literal loopback IP. User information, queries, fragments and traversal paths are rejected.
+- `BaseURL` is the approved upstream root. Use HTTPS or HTTP on a literal loopback IP. User information, queries, fragments and traversal paths are rejected. Omit the port to use the scheme default; an explicit port must be 1 to 65535, and empty suffixes, zero, out-of-range and malformed ports fail registration before any upstream I/O. The same endpoint check applies to provider and [MCP](mcp.md) registrations.
 - `Auth` is required. Choose a [declaration or named profile](authentication.md). Use `service.NoAuth{}` explicitly for a public API.
 - `Request` and `Verify` are optional. They control nonsecret request changes and a read-only access check.
 
