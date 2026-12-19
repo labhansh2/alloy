@@ -43,7 +43,11 @@ func (s *Server) newAuthRuntimeLocked(id, endpoint string, declaration service.A
 			return nil, err
 		}
 
-		return &authRuntime{driver: nativeMCPDriver{manager}, observeMCP: manager.ObserveResponse}, nil
+		return &authRuntime{
+			driver:      nativeMCPDriver{manager},
+			observeMCP:  manager.ObserveResponse,
+			guardLogout: manager.GuardLogout,
+		}, nil
 	default:
 		return nil, errors.New("unsupported authentication method")
 	}

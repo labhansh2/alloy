@@ -89,6 +89,26 @@ func TestMCPNativeNegotiation(t *testing.T) {
 					return
 				}
 
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+
+				if bytes.Contains(body, []byte(`"notifications/initialized"`)) {
+					if got := r.Header.Get("Mcp-Session-Id"); got != "fixture-session" {
+						t.Errorf("upstream session = %q, want fixture-session", got)
+					}
+
+					w.WriteHeader(http.StatusAccepted)
+
+					return
+				}
+
+				if bytes.Contains(body, []byte(`"initialize"`)) {
+					w.Header().Set("Mcp-Session-Id", "fixture-session")
+				}
+
 				data := `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"public","version":"1"}}}`
 
 				if transport == "json" {
@@ -96,7 +116,7 @@ func TestMCPNativeNegotiation(t *testing.T) {
 					fmt.Fprint(w, data)
 				} else {
 					w.Header().Set("Content-Type", "text/event-stream")
-					fmt.Fprintf(w, "event: message\ndata: %s\n\n", data)
+					fmt.Fprintf(w, ": priming\r\n\r\nid: first\r\ndata:\r\n\r\nevent: message\r\ndata: %s\r\n\r\n: tail\r\n\r\n", data)
 				}
 			}))
 			defer upstream.Close()
@@ -124,11 +144,15 @@ func TestMCPNativeNegotiation(t *testing.T) {
 				t.Fatal(state, err)
 			}
 
-			request := func(body string) *http.Response {
+			request := func(body, session string) *http.Response {
 				t.Helper()
 				r, _ := http.NewRequestWithContext(t.Context(), "POST", conn.URL(), strings.NewReader(body))
 				r.Header.Set("Content-Type", "application/json")
 				r.Header.Set("Accept", "application/json, text/event-stream")
+
+				if session != "" {
+					r.Header.Set("Mcp-Session-Id", session)
+				}
 
 				if strings.Contains(body, `"initialize"`) {
 					r.ContentLength = -1
@@ -143,14 +167,14 @@ func TestMCPNativeNegotiation(t *testing.T) {
 				return response
 			}
 			tool := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"anything"}}`
-			response := request(tool)
+			response := request(tool, "")
 			response.Body.Close()
 
 			if response.StatusCode != http.StatusBadGateway || calls.Load() != 0 {
 				t.Fatal("operation forwarded before negotiation")
 			}
 
-			response = request(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+			response = request(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, "")
 			body, _ := io.ReadAll(response.Body)
 			response.Body.Close()
 
@@ -163,7 +187,19 @@ func TestMCPNativeNegotiation(t *testing.T) {
 				t.Fatal(state, err)
 			}
 
-			response = request(tool)
+			session := response.Header.Get("Mcp-Session-Id")
+			if session == "" || session == "fixture-session" {
+				t.Fatalf("missing translated session: %q", session)
+			}
+
+			response = request(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, session)
+			response.Body.Close()
+
+			if response.StatusCode != http.StatusAccepted {
+				t.Fatalf("initialized notification was not delivered: %d", response.StatusCode)
+			}
+
+			response = request(tool, "")
 			response.Body.Close()
 
 			if response.StatusCode != http.StatusOK {
@@ -172,7 +208,7 @@ func TestMCPNativeNegotiation(t *testing.T) {
 
 			requireAuth.Store(true)
 
-			response = request(tool)
+			response = request(tool, "")
 			response.Body.Close()
 
 			if response.StatusCode != http.StatusBadGateway || response.Header.Get("WWW-Authenticate") != "" {
@@ -180,7 +216,7 @@ func TestMCPNativeNegotiation(t *testing.T) {
 			}
 
 			before := calls.Load()
-			response = request(tool)
+			response = request(tool, "")
 			response.Body.Close()
 
 			if calls.Load() != before || response.StatusCode != http.StatusBadGateway {
