@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"alloy/credentials"
-	upstream "alloy/internal/http"
 	mcpauth "alloy/internal/mcp/auth"
 	"alloy/internal/nodesession"
 	serviceidentity "alloy/internal/service"
@@ -108,12 +107,7 @@ func (s *Server) compileAuthLocked(resource, endpoint string, auth service.Auth,
 		return nil, "", err
 	}
 
-	var store credentials.Store
-	if rawStore != nil {
-		store = upstream.BoundStore(rawStore, profile.binding)
-	}
-
-	runtime, err := s.newAuthRuntimeLocked(id, endpoint, profile.declaration, store)
+	runtime, err := s.newAuthRuntimeLocked(id, endpoint, profile.binding, profile.declaration, rawStore)
 	if err != nil {
 		return nil, "", err
 	}

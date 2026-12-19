@@ -53,7 +53,11 @@ func Connect(ctx context.Context, connection Connection) (*native.ClientSession,
 
 ### Native negotiation
 
-Status begins `unknown`. While unknown, only a single unambiguous `initialize` object can pass without credentials. A matching native JSON/SSE initialize result records public access; 401 records an OAuth setup requirement. Subsequent traffic never retries anonymously after OAuth setup/backend failure or automatically opens a browser. Explicit setup uses the same MCP discovery/issuer policy. Public-to-401 transitions require setup; inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
+Status begins `unknown`. While unknown, only a single unambiguous `initialize` object can pass without credentials. A 200 response must contain a JSON-RPC initialize result with the same request ID, a protocol version, capabilities, and server name and version to record public access. Proof must fit in the first 1 MiB of the response and arrive within the exchange timeout. For SSE, Alloy skips comments, empty priming frames, non-message events, and unrelated JSON-RPC notifications. It requires a complete message frame and replays the original bytes, including any read-ahead, to the client.
+
+A mismatched ID, a JSON-RPC error, malformed or ambiguous content, or EOF or size exhaustion before a complete result ends the scan without proving public access. The response still follows ordinary forwarding rules; cancellation ends the exchange without a proof. Two initial probes with valid public results can both succeed against the same public state. A stale observation cannot replace a conflicting stored mode or undo logout on the serving runtime.
+
+An upstream 401 records an OAuth setup requirement, including when a previously public endpoint starts requiring authentication. Subsequent traffic never retries anonymously after OAuth setup or backend failure and never automatically opens a browser. Explicit setup uses the same MCP discovery and issuer policy. Inspection stays local. See the [negotiation boundary](../server.md#explicit-no-auth-upstreams).
 
 ### Setup errors
 
