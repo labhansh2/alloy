@@ -303,16 +303,8 @@ func validateResource(r *Resource, path string, profiles map[string]Auth, bindin
 
 func validEndpoint(value string) bool {
 	u, err := upstream.URL(value)
-	if err != nil || strings.Contains(value, "#") || strings.HasSuffix(u.Host, ":") || u.RawPath != "" || !upstream.SafePath(u.Path) {
-		return false
-	}
 
-	if u.Port() != "" {
-		port, err := strconv.Atoi(u.Port())
-		return err == nil && port > 0 && port <= 65535
-	}
-
-	return true
+	return err == nil && !strings.Contains(value, "#") && u.RawPath == "" && upstream.SafePath(u.Path)
 }
 
 func sameOrigin(a, b string) bool {
