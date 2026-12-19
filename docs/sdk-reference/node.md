@@ -38,6 +38,24 @@ These perform independent authenticated access checks without `Run`, using a fiv
 - [MCP](mcp.md#connection): `MCP` returns local settings. `PublicMCP` discovers the ready HTTPS tunnel endpoint under the same grant. Open a session separately.
 - [HarnessProfile](harness.md#resolved-connection): checks the profile and all provider/MCP dependencies. The caller owns process and workspace setup.
 
+### Access errors
+
+Each method validates the resource name and requires a nonempty client token before contacting the server; those two failures occur without sending a request.
+
+```go
+type AccessError struct {
+    StatusCode int // HTTP status returned by the rejected access check
+}
+func (e *AccessError) Error() string
+```
+
+- A server rejection returns `*node.AccessError`. Match it with `errors.As` to read `StatusCode`. Every unexpected status is a rejection, including a denial (for example 401 or 403), a redirect (3xx is never followed), and an unexpected success status: HTTP, provider and MCP access checks expect 204, while `HarnessProfile` expects 200. A public MCP endpoint must still be a valid HTTPS URL with no userinfo, query, or fragment, and a harness profile body must still be a valid profile within 64 KiB; response parsing failures are separate errors.
+- Cancellation and caller deadlines wrap `ctx.Err()`: match them with `errors.Is(err, context.Canceled)` or `errors.Is(err, context.DeadlineExceeded)`. The five-second access limit is independent of the caller context; exceeding it returns an access request failure, not a context error.
+- Transport failures return an access request failure that is neither an `*AccessError` nor a wrapped context error.
+- Error messages contain only the resource label and status. Response bodies, tokens, and server details are omitted, so errors are safe to log.
+
+Compatibility: rejection messages keep the printable form `<resource> access rejected (HTTP <status>)`, so existing substring checks such as `403` still match; prefer `errors.As` on `*AccessError`. New code should not depend on the resource label text. Previously, redirects and caller cancellation produced generic string errors for some methods; they are now observable through `errors.As` and `errors.Is` as described above.
+
 ## Durable events
 
 ```go
