@@ -83,27 +83,48 @@ func NewKeyProfile(store credentials.Store, header, env string) (*KeyProfile, er
 	return &KeyProfile{store: store, header: header, env: env}, nil
 }
 
-func (p *KeyProfile) value(ctx context.Context) (string, error) {
+// WithCurrentCredential reads local authority without renewal or upstream I/O.
+// For managed keys, use runs while the record is locked and must not access the
+// store or perform I/O.
+func (p *KeyProfile) WithCurrentCredential(ctx context.Context, use func(string)) error {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return err
 	}
 
 	if p.env != "" {
 		value := os.Getenv(p.env)
 		if ValidateToken(value) != nil {
-			return "", ErrLoginRequired
+			return ErrLoginRequired
 		}
 
-		return value, nil
+		use(p.headerValue(value))
+
+		return nil
 	}
 
-	key := Key{store: p.store, header: p.header}
+	return p.store.WithRecord(ctx, func(record credentials.Record) error {
+		data, err := record.Load()
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrLoginRequired
+		}
 
-	return key.load(ctx)
+		if err != nil {
+			return ErrUnavailable
+		}
+
+		value := string(data)
+		if ValidateToken(value) != nil {
+			return ErrLoginRequired
+		}
+
+		use(p.headerValue(value))
+
+		return nil
+	})
 }
 
 func (p *KeyProfile) Inspect(ctx context.Context) (string, error) {
-	_, err := p.value(ctx)
+	err := p.Check(ctx)
 	if errors.Is(err, ErrLoginRequired) {
 		return "setup_required", nil
 	}
@@ -115,21 +136,35 @@ func (p *KeyProfile) Inspect(ctx context.Context) (string, error) {
 	return "ready", nil
 }
 
-func (p *KeyProfile) Check(ctx context.Context) error { _, err := p.value(ctx); return err }
+func (p *KeyProfile) Check(ctx context.Context) error {
+	return p.WithCurrentCredential(ctx, func(string) {})
+}
 
-// CurrentCredential reads local authority without renewal or upstream I/O.
 func (p *KeyProfile) CurrentCredential(ctx context.Context) (string, error) {
-	value, err := p.value(ctx)
-	if err == nil && p.header == "Authorization" {
-		value = "Bearer " + value
-	}
+	var value string
+
+	err := p.WithCurrentCredential(ctx, func(current string) { value = current })
 
 	return value, err
 }
 
-func (p *KeyProfile) Login(ctx context.Context, replace bool, read func(context.Context) (string, error)) error {
+func (p *KeyProfile) headerValue(value string) string {
+	if p.header == "Authorization" {
+		return "Bearer " + value
+	}
+
+	return value
+}
+
+// Login reports whether a new key was saved. Stage runs outside the record lock
+// and can return a function to publish local evidence immediately after Save,
+// while the record is still locked. The publish function must not perform I/O.
+func (p *KeyProfile) Login(
+	ctx context.Context, replace bool, read func(context.Context) (string, error),
+	stage func(func(*http.Request) error) (publish func(), err error),
+) (bool, error) {
 	if p.env != "" {
-		return p.Check(ctx)
+		return false, p.Check(ctx)
 	}
 
 	var (
@@ -155,28 +190,39 @@ func (p *KeyProfile) Login(ctx context.Context, replace bool, read func(context.
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	if !replace && existed {
-		return nil
+	if err != nil || (!replace && existed) {
+		return false, err
 	}
 
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 
 	value, err := read(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if err := ValidateToken(value); err != nil {
-		return err
+		return false, err
 	}
 
-	return p.store.WithRecord(ctx, func(record credentials.Record) error {
+	var publish func()
+
+	if stage != nil {
+		publish, err = stage(func(r *http.Request) error {
+			r.Header.Set(p.header, p.headerValue(value))
+
+			return nil
+		})
+		if err != nil {
+			return false, err
+		}
+	}
+
+	saved := false
+
+	err = p.store.WithRecord(ctx, func(record credentials.Record) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -193,21 +239,31 @@ func (p *KeyProfile) Login(ctx context.Context, replace bool, read func(context.
 			return ErrUnavailable
 		}
 
-		return record.Save([]byte(value))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		if err := record.Save([]byte(value)); err != nil {
+			return err
+		}
+
+		saved = true
+
+		if publish != nil {
+			publish()
+		}
+
+		return nil
 	})
+
+	if saved {
+		// Save takes effect immediately; later cancellation cannot undo it.
+		return true, nil
+	}
+
+	return false, err
 }
 
 func (p *KeyProfile) Authenticate(r *http.Request) error {
-	value, err := p.value(r.Context())
-	if err != nil {
-		return err
-	}
-
-	if p.header == "Authorization" {
-		value = "Bearer " + value
-	}
-
-	r.Header.Set(p.header, value)
-
-	return nil
+	return p.WithCurrentCredential(r.Context(), func(value string) { r.Header.Set(p.header, value) })
 }
