@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -94,6 +95,22 @@ func (c *httpConnection) remember(result service.VerificationResult, digest [32]
 	c.evidence, c.digest = &result, digest
 }
 
+// A response for a superseded managed key must not replace evidence for the
+// current key. Compare and publish under the same lock as setup's commit.
+func (c *httpConnection) rememberObserved(ctx context.Context, result service.VerificationResult, digest [32]byte) {
+	if c.runtime.key != nil && c.runtime.store != nil {
+		_ = c.runtime.key.WithCurrentCredential(ctx, func(value string) {
+			if c.credentialDigest(value) == digest {
+				c.remember(result, digest)
+			}
+		})
+
+		return
+	}
+
+	c.remember(result, digest)
+}
+
 func (c *httpConnection) cached(ctx context.Context) *service.VerificationResult {
 	c.mu.Lock()
 
@@ -176,9 +193,19 @@ func (s *Server) VerifyAuth(ctx context.Context, resource string) (service.Verif
 		return service.VerificationResult{}, errors.New("verification requires an HTTP/provider resource")
 	}
 
+	return c.verify(ctx)
+}
+
+func (c *httpConnection) verify(ctx context.Context) (service.VerificationResult, error) {
+	deadline := time.Now().Add(upstream.VerificationTimeout)
+
 	result, digest, err := c.probe(ctx, c.runtime.driver.Authenticate)
 	if result.State != "unconfigured" {
-		c.remember(result, digest)
+		// A managed record lock wait shares the probe's time budget.
+		ctx, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
+
+		c.rememberObserved(ctx, result, digest)
 	}
 
 	return result, err
@@ -194,39 +221,66 @@ func (c *httpConnection) observe(ctx context.Context, method string, status int)
 		return
 	}
 
-	c.remember(service.VerificationResult{State: verificationState(status, nil), CheckedAt: time.Now().UTC(), Method: method, StatusCode: status}, digest)
+	c.rememberObserved(ctx, service.VerificationResult{State: verificationState(status, nil), CheckedAt: time.Now().UTC(), Method: method, StatusCode: status}, digest)
 }
 
-// Validate every affected resource before a candidate key replaces shared
-// authority. Failed candidates never erase evidence for the active credential.
-func (s *Server) validateKey(ctx context.Context, id, header, value string) error {
+func (s *Server) profileVerifiers(id string) []*httpConnection {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	var connections []*httpConnection
+	var resources []string
 
 	for resource, c := range s.httpConnections {
 		if s.resourceAuth[resource] == id && c.config.Verify != nil {
-			connections = append(connections, c)
+			resources = append(resources, resource)
 		}
 	}
 
-	s.mu.Unlock()
+	slices.Sort(resources)
 
-	for _, c := range connections {
-		_, _, err := c.probe(ctx, func(r *http.Request) error {
-			key := value
-			if header == "Authorization" {
-				key = "Bearer " + key
-			}
+	connections := make([]*httpConnection, 0, len(resources))
+	for _, resource := range resources {
+		connections = append(connections, s.httpConnections[resource])
+	}
 
-			r.Header.Set(header, key)
+	return connections
+}
 
-			return nil
-		})
+func (s *Server) verifyProfile(ctx context.Context, id string) error {
+	var failures []error
+
+	for _, c := range s.profileVerifiers(id) {
+		if _, err := c.verify(ctx); err != nil {
+			failures = append(failures, err)
+		}
+	}
+
+	return errors.Join(failures...)
+}
+
+// Stage candidate evidence for every affected resource. The returned closure
+// is local-only and runs only once the guarded save has succeeded.
+func (s *Server) stageKeyEvidence(ctx context.Context, id string, authenticate func(*http.Request) error) (func(), error) {
+	type check struct {
+		connection *httpConnection
+		result     service.VerificationResult
+		digest     [32]byte
+	}
+
+	var checks []check
+
+	for _, c := range s.profileVerifiers(id) {
+		result, digest, err := c.probe(ctx, authenticate)
 		if err != nil {
-			return err
+			return nil, err
 		}
+
+		checks = append(checks, check{c, result, digest})
 	}
 
-	return nil
+	return func() {
+		for _, checked := range checks {
+			checked.connection.remember(checked.result, checked.digest)
+		}
+	}, nil
 }

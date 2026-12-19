@@ -44,7 +44,7 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 
 	store := &memoryStore{}
 
-	key, err := auth.NewKey(store, "X-Goog-Api-Key")
+	key, err := auth.NewKeyProfile(store, "X-Goog-Api-Key", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,12 +54,16 @@ func TestManagedLifecycleAndServicePolicy(t *testing.T) {
 		t.Fatal("missing credential accepted")
 	}
 
-	if err := key.Login(ctx, "managed-key"); err != nil {
+	if saved, err := key.Login(ctx, false, func(context.Context) (string, error) { return "managed-key", nil }, nil); err != nil || !saved {
 		t.Fatal(err)
 	}
 
-	if err := key.Login(ctx, "bad\nkey"); err == nil {
+	if _, err := key.Login(ctx, true, func(context.Context) (string, error) { return "bad\nkey", nil }, nil); err == nil {
 		t.Fatal("invalid login accepted")
+	}
+
+	if string(store.data) != "managed-key" {
+		t.Fatal("managed record is not the raw key")
 	}
 
 	r, _ := http.NewRequest("GET", "https://generativelanguage.googleapis.com/v1?key=node-key&access_token=node-token&keep=yes", nil)
