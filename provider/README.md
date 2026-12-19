@@ -121,9 +121,24 @@ response, err := client.Models.GenerateContent(ctx, model, genai.Text("Hello"), 
 
 ## Streaming and authentication boundaries
 
-The helpers disable SDK retries. For streaming, use `Chat.Completions.NewStreaming`, `Messages.NewStreaming` or `Models.GenerateContentStream` respectively. The caller owns cancellation, cleanup and retry decisions. [Gateway limits](../docs/server.md#shared-http-gateway) apply for the whole stream.
+The helpers disable SDK retries. For streaming, use `Chat.Completions.NewStreaming`, `Messages.NewStreaming` or `Models.GenerateContentStream` respectively. The provider client has no total timeout. Use a caller context to cancel a stream, close it when done, and decide when to retry. [Gateway limits](../docs/server.md#shared-http-gateway) apply for the whole stream.
 
-The helpers configure the Alloy endpoint and credential. The gateway removes caller authority and applies the selected upstream method. For example, the Google helper supplies a nonsecret API-key placeholder alongside the Alloy bearer token. The gateway strips both and removes caller billing selection. For Anthropic, the gateway preserves the API version and applies the managed key in `X-Api-Key`.
+The helpers use `connection.HTTPClient()`, which adds the Alloy bearer only to requests under that connection's gateway URL. Use the same client for a custom HTTP call; no authentication header is needed. For example, if an OpenAI-compatible resource supports model listing:
+
+```go
+// Additional import: "net/http". Use the router connection from above.
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, connection.BaseURL()+"models", nil)
+if err != nil {
+    return err
+}
+response, err := connection.HTTPClient().Do(request)
+if err != nil {
+    return err
+}
+defer response.Body.Close()
+```
+
+The SDK credential placeholder is removed before transmission. The Alloy server removes the Alloy bearer before applying the registered upstream authentication. For Anthropic, that preserves the SDK's API-version header and applies the managed key in `X-Api-Key`. Google also strips caller billing selection.
 
 These examples cover HTTP inference. Check the [SDK-specific settings](../docs/sdk-reference/providers.md#native-client-helpers) before using other APIs. A connection does not imply access to a subscription, a harness, resumable uploads or WebSocket sessions.
 

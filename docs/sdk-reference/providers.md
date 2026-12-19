@@ -77,12 +77,13 @@ func (c Connection) HTTPClient() *http.Client
 
 Resolve with `n.Provider(ctx, name)` to check access. `NewConnection` only packages the supplied settings.
 
-- `BaseURL()` points to Alloy. `Token()` exposes the client's existing Alloy authority. Treat it as a secret even though `String()` and `GoString()` redact it.
-- `HTTPClient()` has a one-minute total timeout, disables environment proxies and rejects redirects. **It does not attach the token.** Use a native adapter's `Client` helper or configure the SDK's URL and token yourself.
+- `BaseURL()` is the Alloy resource gateway URL, with a trailing slash. `HTTPClient()` sends the Alloy bearer automatically after checking the request's scheme, host and port, HTTP Host and path. Requests must stay below that gateway prefix. Safe escapes in native operation paths are supported; escapes cannot change the fixed prefix, and decoded dot segments, backslashes and nested escapes are rejected.
+- `HTTPClient()` disables environment proxies and rejects redirects. It has no total timeout. Pass a request context to cancel the call or set a deadline; the server's configured exchange deadline still applies, including to streams.
+- `Token()` returns the client's existing Alloy authority for trusted custom integrations, such as launching a separate native process that cannot use the Go transport. Its grants can extend beyond this connection. Keep it secret and constrain where the receiving integration sends it. The connection's `String()` and `GoString()` redact the token.
 
 ### Native client helpers
 
-Use the preset's package to construct the client. Each helper configures the Alloy endpoint and token and disables SDK retries. The caller owns deadlines and stream cleanup.
+Use the preset's package to construct the client. Each helper uses the gateway-bound transport and disables SDK retries. The SDK's authentication settings contain only a nonsecret placeholder, which the transport removes before sending the request. Replacing the SDK's transport replaces this behavior; a base-URL override alone cannot send a request outside the assigned gateway. The caller owns deadlines and stream cleanup.
 
 See [native calls by SDK](../../provider/README.md#use-native-sdks-on-a-node).
 

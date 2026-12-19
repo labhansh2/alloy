@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -104,7 +105,7 @@ func TestClientUsesOnlyAlloyCredentials(t *testing.T) {
 	t.Setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Ambient-Secret: must-not-forward")
 
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer alloy-client-token" ||
+		if !slices.Equal(r.Header.Values("Authorization"), []string{"Bearer alloy-client-token"}) ||
 			r.Header.Get("X-Api-Key") != "" || r.Header.Get("X-Ambient-Secret") != "" {
 			t.Error("SDK used ambient credentials instead of the Alloy connection")
 		}
@@ -197,5 +198,27 @@ func TestNativeErrorsAreNotRetried(t *testing.T) {
 
 	if calls.Load() != 1 {
 		t.Fatalf("native request retried %d times", calls.Load()-1)
+	}
+}
+
+func TestNativeModelPathUsesSDKSegmentEscaping(t *testing.T) {
+	const prefix = "/alloy/providers/claude/http/"
+
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() != prefix+"v1/models/namespace%2Fmodel" ||
+			!slices.Equal(r.Header.Values("Authorization"), []string{"Bearer alloy-client-token"}) {
+			t.Error("native SDK path or Alloy client authority was not preserved at the gateway")
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"namespace/model","type":"model"}`)
+	}))
+	defer gateway.Close()
+
+	client := anthropic.Client(provider.NewConnection(gateway.URL+prefix, "alloy-client-token"))
+
+	model, err := client.Models.Get(t.Context(), "namespace/model", native.ModelGetParams{})
+	if err != nil || model.ID != "namespace/model" {
+		t.Fatalf("native model lookup failed: %v", err)
 	}
 }
