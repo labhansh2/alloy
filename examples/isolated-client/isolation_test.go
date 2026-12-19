@@ -9,9 +9,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -105,7 +108,7 @@ func runIsolatedClient(t *testing.T, srv *server.Server, alias string) {
 	register("expiring", short, "reports", expiry)
 	register("revocable", long, "reports", time.Now().Add(time.Minute))
 
-	endpoint := startServer(t, srv)
+	network := startServer(t, srv)
 
 	run := func(id, want string, count int32) {
 		t.Helper()
@@ -118,10 +121,10 @@ func runIsolatedClient(t *testing.T, srv *server.Server, alias string) {
 			t.Fatalf("upstream calls: got %d, want %d", got, count)
 		}
 	}
-	expiring := createConsumer(t, image, endpoint, short, secrets)
+	expiring := createConsumer(t, image, network, short, secrets)
 	run(expiring, "scoped", 1)
 
-	revocable := createConsumer(t, image, endpoint, long, secrets)
+	revocable := createConsumer(t, image, network, long, secrets)
 	run(revocable, "scoped", 2)
 
 	if !srv.RevokeClient("revocable") {
@@ -198,7 +201,7 @@ func checkSameUserClient(ctx context.Context, srv *server.Server, alias, token s
 	return nil
 }
 
-func startServer(t *testing.T, srv *server.Server) string {
+func startServer(t *testing.T, srv *server.Server) consumerNetwork {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
@@ -231,7 +234,53 @@ func startServer(t *testing.T, srv *server.Server) string {
 		t.Fatal("expected loopback listener")
 	}
 
-	return "http://host.docker.internal:" + port
+	return testNetwork(t, srv.Addr(), port)
+}
+
+// Linux bridge containers cannot reach the host loopback address. Give only
+// the test network a temporary route to this fixture's fixed loopback port.
+type consumerNetwork struct {
+	name, gateway, endpoint string
+}
+
+func testNetwork(t *testing.T, addr, port string) consumerNetwork {
+	t.Helper()
+
+	if runtime.GOOS != "linux" {
+		return consumerNetwork{name: "bridge", endpoint: "http://host.docker.internal:" + port}
+	}
+
+	name := "alloy-isolated-" + strings.ToLower(rand.Text())
+	docker(t, nil, "network", "create", "--driver=bridge", "--internal", name)
+	t.Cleanup(func() { cleanupDocker(t, "network", "rm", name) })
+
+	ip := docker(t, nil, "network", "inspect", "--format", "{{(index .IPAM.Config 0).Gateway}}", name)
+	if gateway := net.ParseIP(ip); gateway.To4() == nil || !gateway.IsPrivate() {
+		t.Fatal("expected a private Docker bridge gateway")
+	}
+
+	listener, err := net.Listen("tcp4", net.JoinHostPort(ip, "0"))
+	check(t, err)
+
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr})
+	proxy.Transport = &http.Transport{DisableKeepAlives: true}
+	relay := &http.Server{Handler: proxy, ReadHeaderTimeout: 5 * time.Second}
+	done := make(chan error, 1)
+
+	go func() { done <- relay.Serve(listener) }()
+
+	t.Cleanup(func() {
+		check(t, relay.Close())
+
+		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+			t.Error(err)
+		}
+	})
+
+	_, port, err = net.SplitHostPort(listener.Addr().String())
+	check(t, err)
+
+	return consumerNetwork{name: name, gateway: ip, endpoint: "http://host.docker.internal:" + port}
 }
 
 func buildConsumer(t *testing.T) string {
@@ -251,7 +300,7 @@ func buildConsumer(t *testing.T) string {
 	return image
 }
 
-func createConsumer(t *testing.T, image, endpoint, token string, secrets []string) string {
+func createConsumer(t *testing.T, image string, network consumerNetwork, token string, secrets []string) string {
 	home, err := os.UserHomeDir()
 	check(t, err)
 
@@ -269,12 +318,17 @@ func createConsumer(t *testing.T, image, endpoint, token string, secrets []strin
 	// Container UID differs from the host UID. Only the owner can traverse dir.
 	check(t, os.WriteFile(path, []byte(token), 0600))
 	check(t, os.Chmod(path, 0444))
-	id := docker(t, secrets, "create",
+
+	args := []string{"create",
 		"--user", "65534:65534", "--read-only", "--cap-drop=ALL",
-		"--security-opt=no-new-privileges", "--network=bridge",
-		"--mount", "type=bind,src="+path+",dst="+secretPath+",readonly",
-		image, endpoint,
-	)
+		"--security-opt=no-new-privileges", "--network=" + network.name,
+		"--mount", "type=bind,src=" + path + ",dst=" + secretPath + ",readonly",
+	}
+	if network.gateway != "" {
+		args = append(args, "--add-host=host.docker.internal:"+network.gateway)
+	}
+
+	id := docker(t, secrets, append(args, image, network.endpoint)...)
 	t.Cleanup(func() { cleanupDocker(t, "rm", "-f", id) })
 
 	var state struct {
@@ -290,7 +344,7 @@ func createConsumer(t *testing.T, image, endpoint, token string, secrets []strin
 	}
 	check(t, json.Unmarshal([]byte(docker(t, secrets, "inspect", "--format", "{{json .}}", id)), &state))
 
-	if state.HostConfig.Privileged || !state.HostConfig.ReadonlyRootfs || state.HostConfig.NetworkMode != "bridge" || len(state.Mounts) != 1 {
+	if state.HostConfig.Privileged || !state.HostConfig.ReadonlyRootfs || state.HostConfig.NetworkMode != network.name || len(state.Mounts) != 1 {
 		t.Fatal("unexpected container isolation settings")
 	}
 
