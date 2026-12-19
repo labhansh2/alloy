@@ -20,7 +20,7 @@ func Provider(options ...Option) provider.Config {
 	return provider.FromPreset(presets.DeepSeek, options...)
 }
 
-// Client configures the OpenAI SDK with the Alloy connection's URL and token.
+// Client configures the OpenAI SDK to use the assigned Alloy gateway.
 func Client(connection provider.Connection) native.Client {
-	return openaicompat.Client(connection.BaseURL(), connection.Token(), connection.HTTPClient())
+	return openaicompat.Client(connection.BaseURL(), connection.HTTPClient())
 }

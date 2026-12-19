@@ -8,7 +8,13 @@ import (
 	"github.com/openai/openai-go/v3/option"
 )
 
-func Client(baseURL, token string, client *http.Client) native.Client {
-	return native.NewClient(option.WithBaseURL(baseURL), option.WithAPIKey(token),
-		option.WithHTTPClient(client), option.WithMaxRetries(0), option.WithOrganization(""), option.WithProject(""))
+func Client(baseURL string, client *http.Client) native.Client {
+	return native.NewClient(
+		option.WithBaseURL(baseURL),
+		option.WithAPIKey("alloy-gateway"),
+		option.WithHTTPClient(client),
+		option.WithMaxRetries(0),
+		option.WithOrganization(""),
+		option.WithProject(""),
+	)
 }
