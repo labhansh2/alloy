@@ -17,12 +17,7 @@ import (
 
 // newAuthRuntimeLocked maps a validated declaration to its driver once per
 // binding. Construction must not read credentials or execute lifecycle methods.
-func (s *Server) newAuthRuntimeLocked(id, endpoint, binding string, declaration service.Auth, rawStore credentials.Store) (*authRuntime, error) {
-	var store credentials.Store
-	if rawStore != nil {
-		store = upstream.BoundStore(rawStore, binding)
-	}
-
+func (s *Server) newAuthRuntimeLocked(id, endpoint string, declaration service.Auth, store credentials.Store) (*authRuntime, error) {
 	switch a := declaration.(type) {
 	case service.APIKey:
 		return s.newKeyRuntime(id, a, store)
@@ -48,14 +43,11 @@ func (s *Server) newAuthRuntimeLocked(id, endpoint, binding string, declaration 
 			return nil, err
 		}
 
-		driver := logoutDriver{
-			Driver: nativeMCPDriver{manager},
-			logout: func(ctx context.Context) error {
-				return manager.GuardLogout(func() error { return credentials.Delete(ctx, rawStore) })
-			},
-		}
-
-		return &authRuntime{driver: driver, observeMCP: manager.ObserveResponse}, nil
+		return &authRuntime{
+			driver:      nativeMCPDriver{manager},
+			observeMCP:  manager.ObserveResponse,
+			guardLogout: manager.GuardLogout,
+		}, nil
 	default:
 		return nil, errors.New("unsupported authentication method")
 	}
