@@ -170,6 +170,10 @@ Inspect a resource with [Server.AuthStatus](server.md#explicit-authentication). 
 
 Only explicit login may use `ReadSecret` or `OpenBrowser`. Default key input is hidden on a terminal and bounded on stdin. Honor cancellation and keep secrets and consent URLs out of logs. `Replace` is supported for managed keys and generic OAuth; MCP requires explicit logout and setup.
 
+A new managed key must pass each configured HTTP/provider check for the profile, including checks for resources that share it. Alloy runs each check at most once per setup attempt, before saving the key. User input and probes run outside the record lock. A probe failure, cancellation before the save, or a conflicting credential change leaves the candidate unsaved and does not publish its results. After a successful save, Alloy reports success for that profile and publishes the original results as per-resource evidence. A late response for a replaced managed key cannot overwrite evidence for the current key.
+
+When setup reuses a stored key or uses an environment key, Alloy runs each configured check once against existing authority. A check failure does not change that authority. With no checks configured, key setup makes no upstream requests. [`Server.VerifyAuth`](server.md#explicit-authentication) always performs a fresh probe when a check is configured.
+
 Use `errors.Is` on setup failures. `ErrSetupRequired` calls for user action. `ErrUnavailable` may be transient; preserve the record and source. `ErrVerificationFailed` means a configured check did not establish access. Native gateway calls return HTTP responses.
 
 ## Trusted driver dependency

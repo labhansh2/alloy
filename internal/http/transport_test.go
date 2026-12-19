@@ -95,3 +95,44 @@ func TestEndpointPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestEndpointPortValidation(t *testing.T) {
+	for _, value := range []string{
+		"https://example.com",
+		"https://example.com/api",
+		"https://example.com:1",
+		"https://example.com:443",
+		"https://example.com:65535",
+		"https://[2001:db8::1]",
+		"https://[::1]:1",
+		"https://[::1]:65535",
+		"http://127.0.0.1:8080",
+		"http://[::1]:1",
+		"http://[::1]:65535",
+	} {
+		if _, err := URL(value); err != nil {
+			t.Errorf("rejected valid endpoint %s: %v", value, err)
+		}
+	}
+
+	for _, value := range []string{
+		"https://example.com:",
+		"https://example.com:/api",
+		"https://[::1]:",
+		"https://example.com:0",
+		"https://example.com:65536",
+		"https://example.com:99999",
+		"https://example.com:99999999999999999999",
+		"https://example.com:-1",
+		"https://example.com:+80",
+		"https://example.com:http",
+		"https://example.com:8o80",
+		"http://127.0.0.1:0",
+		"http://127.0.0.1:65536",
+		"http://[::1]:99999",
+	} {
+		if _, err := URL(value); err == nil {
+			t.Errorf("accepted invalid endpoint %s", value)
+		}
+	}
+}
