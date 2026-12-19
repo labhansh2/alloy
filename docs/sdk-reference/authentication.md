@@ -194,6 +194,8 @@ type Driver interface {
 
 `Custom` (`AuthMethod: custom`) references a factory injected through `server.WithAuthDriver`. Construction must be side-effect-free. `DriverConfig.Endpoint` is the approved upstream. `DriverConfig.Store` is bound to the configuration when the server has `WithName` or an injected store. Drivers using external sources must handle a nil store. Drivers are trusted Go application code. Implementations must support concurrent calls, honor context cancellation and deadlines, and keep secrets, signed URLs and challenges out of errors and logs. Only explicit login may prompt. Inspection reads local state; authentication may renew under coordinated storage.
 
+`Inspect` is called synchronously by [startup diagnostics](server.md#running-the-server) and by explicit `Server.AuthStatus`. It must return promptly when its supplied context ends, including while waiting on a store or another dependency.
+
 ### Request signing
 
 After upload limits, routing, caller-authority removal, MCP session mapping and static policy, `Authenticate` sees the prepared method, URL, host, headers and content length. Read `Body` directly or call `GetBody` for a fresh reader and close it. Both work for empty uploads and GET/HEAD verification probes. Caller request trailers are discarded. Never retain the request. Replacing or consuming the reader does not change the forwarded bytes. The transport receives no replay factory.
