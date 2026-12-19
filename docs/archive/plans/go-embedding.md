@@ -1,17 +1,17 @@
 # Go embedding, local discovery and access: architecture and delivery plan
 
-**Status:** implemented and verified on the review branches, pending merge. The original review below describes the baseline at `6e7e025`. Phase numbers below refer to the [delivery plan](https://github.com/labhansh2/alloy/pull/24).
+**Archived: completed on `main` through `47b46dc`.** For current behavior see the [Go server reference](../../sdk-reference/server.md). The original review below describes the baseline at `6e7e025`. Phase numbers below refer to the [delivery plan](https://github.com/labhansh2/alloy/pull/24).
 
-- Phase 1: [authorization #26](https://github.com/labhansh2/alloy/pull/26). Phase 2: [discovery #25](https://github.com/labhansh2/alloy/pull/25).
-- Phase 3: [ownership #27](https://github.com/labhansh2/alloy/pull/27). Phase 4: [storage #29](https://github.com/labhansh2/alloy/pull/29).
-- Phase 5: [server lifecycle #30](https://github.com/labhansh2/alloy/pull/30). Phase 6: [isolated client #28](https://github.com/labhansh2/alloy/pull/28).
-- Phase 7: [workflow and guides #31](https://github.com/labhansh2/alloy/pull/31).
+- Phase 1: [authorization #26](https://github.com/labhansh2/alloy/pull/26) (`40aaacf`). Phase 2: [discovery #25](https://github.com/labhansh2/alloy/pull/25) (`f1251d8`).
+- Phase 3: [ownership #27](https://github.com/labhansh2/alloy/pull/27) (`3ff628b`). Phase 4: [storage #29](https://github.com/labhansh2/alloy/pull/29) (`4c6deac`).
+- Phase 5: [server lifecycle #30](https://github.com/labhansh2/alloy/pull/30) (`4ae2255`). Phase 6: [isolated client #28](https://github.com/labhansh2/alloy/pull/28) (`21c3377`).
+- Phase 7: [workflow and guides #31](https://github.com/labhansh2/alloy/pull/31) (`47b46dc`).
 
 ### Review evidence
 
-On macOS arm64, `go test -race ./server ./cmd/alloy ./internal/localstate ./node` covered grants, migration, discovery, lifecycle and CLI control isolation. The [process suite](../../examples/go-embedding/README.md) passed twice with `go test -race -count=2 ./examples/go-embedding`, including graceful and forced restarts. The [Docker suite](../../examples/isolated-client/README.md) passed with `DOCKER_CONTEXT=colima-alloy-alpha ALLOY_TEST_DOCKER=1 go test -race -count=1 ./examples/isolated-client` against Linux arm64. Selected server and discovery tests also passed inside Linux. Upstreams were synthetic and the harness check rendered configuration only. Windows was cross-built; discovery requires Linux or macOS with cgo on macOS.
+On macOS arm64, `go test -race ./server ./cmd/alloy ./internal/localstate ./node` covered grants, migration, discovery, lifecycle and CLI control isolation. The [process suite](../../../examples/go-embedding/README.md) passed twice with `go test -race -count=2 ./examples/go-embedding`, including graceful and forced restarts. The [Docker suite](../../../examples/isolated-client/README.md) passed with `DOCKER_CONTEXT=colima-alloy-alpha ALLOY_TEST_DOCKER=1 go test -race -count=1 ./examples/isolated-client` against Linux arm64. Selected server and discovery tests also passed inside Linux. Upstreams were synthetic and the harness check rendered configuration only. Windows was cross-built; discovery requires Linux or macOS with cgo on macOS.
 
-The review found an unbounded wait on the storage ownership lock. Phase 4 now bounds registration waits and honors startup cancellation. Legacy inbox ownership requires explicit attribution. See the [server reference](../sdk-reference/server.md) for the resulting contracts. Keep this plan active until the changes land, then record merge commits and archive it.
+The review found an unbounded wait on the storage ownership lock. Phase 4 now bounds registration waits and honors startup cancellation. Legacy inbox ownership requires explicit attribution. See the [server reference](../../sdk-reference/server.md) for the resulting contracts.
 
 ## Outcome
 
@@ -65,17 +65,17 @@ Use these as design checks. The deliverable is the reusable Go capability demons
 
 ### What already works
 
-- [Server registration](../../server/server.go) and [CLI composition](../../cmd/alloy/compose.go) already support incremental Go registration. Keep `AddAuth`, `AddHTTP`, `AddProvider`, `AddMCP` and `AddHarnessProfile`. HTTP, providers and MCP already share the forwarding engine. A new whole-server definition, gateway migration or JSON compiler would duplicate existing responsibilities.
-- [Custom authentication](../../service/service.go) already separates a declaration (`service.Custom`) from a trusted factory (`WithAuthDriver`). [Method construction](../../server/auth_methods.go) binds the endpoint and credential store. Drivers inspect, log in and authenticate upstream requests, with optional capabilities. They do not identify incoming Alloy clients. Preserve explicit setup, offline inspection and server-side upstream secrets. Future hooks can have their own typed contracts when needed.
-- [Scoped clients](../../server/clients.go) already have token digests, registration-time grant checks, expiry and revocation. [Node construction](../../node/node.go) already rejects mixing `ServerName` and explicit credentials. Preserve both rules. Discovery resolves a binding at construction; plan to construct a fresh node after restart. Do not silently retry an operation under a new identity.
+- [Server registration](../../../server/server.go) and [CLI composition](../../../cmd/alloy/compose.go) already support incremental Go registration. Keep `AddAuth`, `AddHTTP`, `AddProvider`, `AddMCP` and `AddHarnessProfile`. HTTP, providers and MCP already share the forwarding engine. A new whole-server definition, gateway migration or JSON compiler would duplicate existing responsibilities.
+- [Custom authentication](../../../service/service.go) already separates a declaration (`service.Custom`) from a trusted factory (`WithAuthDriver`). [Method construction](../../../server/auth_methods.go) binds the endpoint and credential store. Drivers inspect, log in and authenticate upstream requests, with optional capabilities. They do not identify incoming Alloy clients. Preserve explicit setup, offline inspection and server-side upstream secrets. Future hooks can have their own typed contracts when needed.
+- [Scoped clients](../../../server/clients.go) already have token digests, registration-time grant checks, expiry and revocation. [Node construction](../../../node/node.go) already rejects mixing `ServerName` and explicit credentials. Preserve both rules. Discovery resolves a binding at construction; plan to construct a fresh node after restart. Do not silently retry an operation under a new identity.
 
 ### Where the boundaries fail
 
-1. **Startup and publication have different owners.** [Run](../../server/server.go) binds an ephemeral loopback port, opens configured event storage and signals listener readiness. The [daemon](../../cmd/alloy/daemon.go) separately generates secrets, enables broad access, waits for startup, publishes a file and removes it. Embedded Go has no equivalent automatic publication. A daemon lock in a project directory cannot arbitrate all publishers of a name.
-2. **Discovery depends on administration.** [Local state](../../internal/localstate/state.go) follows CLI project locations and reads one record containing both resource and control credentials. [CLI setup](../../cmd/alloy/setup.go) uses the control half. Node discovery should never need a management secret, a project directory or a CLI command-name reservation.
-3. **Names have multiple meanings.** [WithName](../../server/auth.go) selects managed credential storage. The CLI passes its private account identifier, distinct from the public alias. [Events](../../internal/events/runtime.go) otherwise default to one user-wide database, with an [exclusive store lock](../../internal/events/store.go). Two named Go servers can contend or see prior state in sequence. Reusing a name is insufficient proof of ownership of an old database.
+1. **Startup and publication have different owners.** [Run](../../../server/server.go) binds an ephemeral loopback port, opens configured event storage and signals listener readiness. The [daemon](../../../cmd/alloy/daemon.go) separately generates secrets, enables broad access, waits for startup, publishes a file and removes it. Embedded Go has no equivalent automatic publication. A daemon lock in a project directory cannot arbitrate all publishers of a name.
+2. **Discovery depends on administration.** [Local state](../../../internal/localstate/state.go) follows CLI project locations and reads one record containing both resource and control credentials. [CLI setup](../../../cmd/alloy/setup.go) uses the control half. Node discovery should never need a management secret, a project directory or a CLI command-name reservation.
+3. **Names have multiple meanings.** [WithName](../../../server/auth.go) selects managed credential storage. The CLI passes its private account identifier, distinct from the public alias. [Events](../../../internal/events/runtime.go) otherwise default to one user-wide database, with an [exclusive store lock](../../../internal/events/store.go). Two named Go servers can contend or see prior state in sequence. Reusing a name is insufficient proof of ownership of an old database.
 4. **Access decisions leak into handlers.** `clientLocked` parses a bearer, recognizes a local digest or scoped client and returns identity and grant data together. HTTP, provider, MCP, harness and event paths each interpret `local`. Harness resolution additionally checks provider and MCP dependencies. A missed check here can change access independently of the client policy.
-5. **A label can become an owner.** Local requests take `X-Alloy-Node` or default to `local`; scoped requests use their registered name. [Events](../../server/events.go) pass that string into subscription, claim and finish; [MCP](../../server/mcp.go) passes it to [session admission](../../internal/mcp/proxy/proxy.go). Equal strings can select the same owner when other checks pass. The Go handshake and events send a label; native MCP requests need not. [Connected nodes](../../server/local.go) track running connections and cannot authenticate later gateway requests.
+5. **A label can become an owner.** Local requests take `X-Alloy-Node` or default to `local`; scoped requests use their registered name. [Events](../../../server/events.go) pass that string into subscription, claim and finish; [MCP](../../../server/mcp.go) passes it to [session admission](../../../internal/mcp/proxy/proxy.go). Equal strings can select the same owner when other checks pass. The Go handshake and events send a label; native MCP requests need not. [Connected nodes](../../../server/local.go) track running connections and cannot authenticate later gateway requests.
 
 ## Design constraints and decision gates
 
@@ -147,7 +147,7 @@ Add the proposed option to `server.New`. Require a valid name for discovery, val
 
 **Dependencies:** 1. **Branch:** `test/isolated-scoped-client`. Can land before same-user mode.
 
-Build a standalone Go consumer and a host-side test using `AddClient`, fake upstreams and short-lived synthetic credentials. Use the [existing container example](../../examples/alpha/events.md) for networking guidance. Deliver only a read-only scoped secret and explicit endpoint. No host home, discovery root, upstream credentials, Docker socket, privileged mode or host network. Keep the server loopback-only. Document the tested route and platform limitations.
+Build a standalone Go consumer and a host-side test using `AddClient`, fake upstreams and short-lived synthetic credentials. Use the [existing container example](../../../examples/alpha/events.md) for networking guidance. Deliver only a read-only scoped secret and explicit endpoint. No host home, discovery root, upstream credentials, Docker socket, privileged mode or host network. Keep the server loopback-only. Document the tested route and platform limitations.
 
 **Acceptance:** run a real container. Verify an allowed operation, denial on another resource and subject, spoofed labels, bad tokens, expiry and revocation. Check that named discovery fails inside the container and unauthorized attempts never reach upstreams. Inspect mounts and captured output for leakage. Provide a repeatable opt-in command and cleanup. A skipped Docker run leaves this gate open. PR 7 must rerun this exact fixture against a server with same-user mode enabled.
 
@@ -155,7 +155,7 @@ Build a standalone Go consumer and a host-side test using `AddClient`, fake upst
 
 **Dependencies:** 5, 6. **Branch:** `test/go-embedding-workflow`.
 
-Ship a runnable Go example and process-level regression suite. Keep commands and troubleshooting in the example README, contracts in the [SDK reference](../sdk-reference/README.md), and trust and lifecycle guidance in [security](../security.md), [server](../server.md) and [node](../node.md). Mark secondary interface status in relevant entry points. Update ownership instructions when boundaries change. Keep longer-term proposals in their topic guides. Archive this plan after all gates pass.
+Ship a runnable Go example and process-level regression suite. Keep commands and troubleshooting in the example README, contracts in the [SDK reference](../../sdk-reference/README.md), and trust and lifecycle guidance in [security](../../security.md), [server](../../server.md) and [node](../../node.md). Mark secondary interface status in relevant entry points. Update ownership instructions when boundaries change. Keep longer-term proposals in their topic guides. Archive this plan after all gates pass.
 
 **Milestone acceptance:** record commands, platforms and observed results for each item. Earlier PR tests count where indicated; rerun them together.
 
@@ -169,7 +169,7 @@ Ship a runnable Go example and process-level regression suite. Keep commands and
 
 ## Common merge gate
 
-Follow [project guidance](../../AGENTS.md) and the architectural evolution and review workflows. Review the entire diff for competing owners and unintentional authority changes. Update affected documentation and tests in each PR. Use temporary homes and synthetic secrets; no real provider accounts are required.
+Follow [project guidance](../../../AGENTS.md) and the architectural evolution and review workflows. Review the entire diff for competing owners and unintentional authority changes. Update affected documentation and tests in each PR. Use temporary homes and synthetic secrets; no real provider accounts are required.
 
 Run `git diff --check`, repository formatting after code changes, `pnpm format:check`, `gofmt -l .` (empty), `go test ./...`, `go vet ./...`, `go build ./...`, `GOOS=windows GOARCH=amd64 go build ./...` and `staticcheck ./...` where available. Run race tests on touched packages and process tests for locking and lifecycle. Check local links, examples and affected SDK tests. Report missing platform coverage, skipped integrations and regressions explicitly.
 

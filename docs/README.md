@@ -14,4 +14,4 @@ Choose a starting point:
 
 The [vision](vision.md) describes where Alloy is heading. Explore proposals for [discovery and distribution](architecture.md#proposed-communication-and-discovery), [agent execution](server.md#proposed-capabilities), [node declarations](node.md#proposed-optional-node-declarations), [SDK improvements](sdk.md#proposed-sdk-improvements), [CLI workflows](cli.md#proposed-workflows) and [remote access](security.md#proposed-service-authentication-and-remote-provisioning).
 
-For implementation history, see the [archived gateway plan](archive/plans/http-gateway.md).
+For implementation history, see the archived [gateway](archive/plans/http-gateway.md) and [Go embedding](archive/plans/go-embedding.md) plans.
