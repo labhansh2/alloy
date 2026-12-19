@@ -34,12 +34,12 @@ func TestBoundProfilePreventsRebinding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := profile.Login(t.Context(), false, func(context.Context) (string, error) { return "private-key", nil }); err != nil {
+	if _, err := profile.Login(t.Context(), false, func(context.Context) (string, error) { return "private-key", nil }, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	changed, _ := auth.NewKeyProfile(auth.BoundStore(store, "changed-endpoint"), "Authorization", "")
-	if err := changed.Login(t.Context(), true, func(context.Context) (string, error) { t.Fatal("mismatch prompted for a key"); return "", nil }); err == nil {
+	if _, err := changed.Login(t.Context(), true, func(context.Context) (string, error) { t.Fatal("mismatch prompted for a key"); return "", nil }, nil); err == nil {
 		t.Fatal("configuration mismatch replaced authority")
 	}
 
@@ -65,14 +65,14 @@ func TestKeySetupDoesNotOverwriteConcurrentAuthority(t *testing.T) {
 				}
 
 				if replace {
-					if err := profile.Login(t.Context(), false, func(context.Context) (string, error) { return "original", nil }); err != nil {
+					if _, err := profile.Login(t.Context(), false, func(context.Context) (string, error) { return "original", nil }, nil); err != nil {
 						t.Fatal(err)
 					}
 				}
 
-				err = profile.Login(t.Context(), replace, func(context.Context) (string, error) {
+				_, err = profile.Login(t.Context(), replace, func(context.Context) (string, error) {
 					if change == "login" {
-						if err := profile.Login(t.Context(), true, func(context.Context) (string, error) { return "newer", nil }); err != nil {
+						if _, err := profile.Login(t.Context(), true, func(context.Context) (string, error) { return "newer", nil }, nil); err != nil {
 							t.Fatal(err)
 						}
 					} else {
@@ -82,7 +82,7 @@ func TestKeySetupDoesNotOverwriteConcurrentAuthority(t *testing.T) {
 					}
 
 					return "older-candidate", nil
-				})
+				}, nil)
 				// Deleting an already absent record changes no effective authority.
 				if !replace && change == "logout" {
 					return

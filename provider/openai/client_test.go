@@ -2,9 +2,11 @@ package openai_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,8 @@ import (
 )
 
 func TestClientUsesNativeResponses(t *testing.T) {
+	upstreamCanceled := make(chan struct{})
+
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer upstream-secret" {
 			t.Error("client did not use the native route and server-side auth")
@@ -36,6 +40,10 @@ func TestClientUsesNativeResponses(t *testing.T) {
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_test\",\"status\":\"completed\"}}\n\n")
+		_ = http.NewResponseController(w).Flush()
+
+		<-r.Context().Done()
+		close(upstreamCanceled)
 	}))
 	defer upstream.Close()
 
@@ -88,7 +96,10 @@ func TestClientUsesNativeResponses(t *testing.T) {
 
 	client := openai.Client(connection)
 
-	stream := client.Responses.NewStreaming(ctx, responses.ResponseNewParams{
+	streamCtx, stopStream := context.WithCancel(t.Context())
+	defer stopStream()
+
+	stream := client.Responses.NewStreaming(streamCtx, responses.ResponseNewParams{
 		Model: "test-model",
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: responses.ResponseInputParam{
 			responses.ResponseInputItemParamOfMessage("hello", responses.EasyInputMessageRoleUser),
@@ -97,26 +108,26 @@ func TestClientUsesNativeResponses(t *testing.T) {
 	})
 	defer stream.Close()
 
-	completed := false
-
-	for stream.Next() {
-		if stream.Current().Type == "response.completed" {
-			completed = true
-		}
+	if !stream.Next() || stream.Current().Type != "response.completed" {
+		t.Fatalf("native SDK did not receive response.completed: %v", stream.Err())
 	}
 
-	if err := stream.Err(); err != nil {
-		t.Fatal(err)
+	stopStream()
+
+	if stream.Next() || !errors.Is(stream.Err(), context.Canceled) {
+		t.Fatalf("native stream did not report caller cancellation: %v", stream.Err())
 	}
 
-	if !completed {
-		t.Fatal("native SDK did not receive response.completed")
+	select {
+	case <-upstreamCanceled:
+	case <-ctx.Done():
+		t.Fatal("upstream did not observe stream cancellation")
 	}
 }
 
 func TestNativeClientUsesAlloyAuth(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/models" || r.Header.Get("Authorization") != "Bearer alloy-token" {
+		if r.URL.Path != "/models" || !slices.Equal(r.Header.Values("Authorization"), []string{"Bearer alloy-token"}) {
 			t.Error("native client connection settings were not applied")
 		}
 

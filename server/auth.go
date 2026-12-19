@@ -42,6 +42,7 @@ func WithAuthDriver(name string, factory service.DriverFactory) Option {
 
 type authRuntime struct {
 	driver            service.Driver
+	key               *upstream.KeyProfile
 	observeMCP        func(*http.Response) error
 	binding           string
 	store             credentials.Store
@@ -289,26 +290,11 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 			return errors.Join(append(failures, err)...)
 		}
 
-		err := selected[id].driver.Login(ctx, options)
-		if err == nil {
-			s.mu.Lock()
+		runtime := selected[id]
 
-			var resources []string
-
-			for resource, connection := range s.httpConnections {
-				if s.resourceAuth[resource] == id && connection.config.Verify != nil {
-					resources = append(resources, resource)
-				}
-			}
-
-			s.mu.Unlock()
-			slices.Sort(resources)
-
-			for _, resource := range resources {
-				if _, verifyErr := s.VerifyAuth(ctx, resource); verifyErr != nil {
-					err = errors.Join(err, verifyErr)
-				}
-			}
+		err := runtime.driver.Login(ctx, options)
+		if err == nil && runtime.key == nil {
+			err = s.verifyProfile(ctx, id)
 		}
 
 		if err != nil {

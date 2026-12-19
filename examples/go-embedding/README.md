@@ -42,7 +42,7 @@ The host declares one `service.Custom` auth profile shared by the HTTP and provi
 "$app" profile
 ```
 
-`check` prints `daily report`, `morning summary` and `meeting at nine` from three gateway exchanges. `profile` resolves the same provider and MCP registration plus the harness options, and prints native OpenCode settings that reference `ALLOY_CLIENT_TOKEN`. It neither prints a token nor starts OpenCode.
+`check` prints `daily report`, `morning summary` and `meeting at nine` from three gateway exchanges. It uses the native OpenAI adapter, whose HTTP transport sends the Alloy token only to the assigned provider gateway. The caller context and server exchange deadline bound the call. `profile` resolves the same provider and MCP registration plus the harness options, and prints native OpenCode settings that reference `ALLOY_CLIENT_TOKEN`. It neither prints a token nor starts OpenCode.
 
 ## Queue work across a restart
 

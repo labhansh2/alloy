@@ -4,7 +4,6 @@ package google
 
 import (
 	"context"
-	"net/http"
 
 	"alloy/internal/provider/presets"
 	"alloy/provider"
@@ -24,9 +23,9 @@ func Provider(options ...Option) provider.Config {
 }
 
 // Client returns the native Gen AI SDK configured for an Alloy connection.
-// Only the Alloy token is used locally; upstream Google credentials stay on the
-// server. The backend, endpoint, and version are explicit to avoid ambient SDK
-// settings. HTTP inference and streaming are supported, not Gemini Live.
+// The transport supplies Alloy authority to the gateway; upstream credentials
+// stay on the server. The explicit backend, endpoint and version override ambient
+// SDK settings. HTTP inference and streaming are supported, not Gemini Live.
 func Client(ctx context.Context, connection provider.Connection) (*genai.Client, error) {
 	return genai.NewClient(ctx, &genai.ClientConfig{
 		Backend:    genai.BackendGeminiAPI,
@@ -35,7 +34,6 @@ func Client(ctx context.Context, connection provider.Connection) (*genai.Client,
 		HTTPOptions: genai.HTTPOptions{
 			BaseURL:      connection.BaseURL(),
 			APIVersion:   "v1beta",
-			Headers:      http.Header{"Authorization": {"Bearer " + connection.Token()}},
 			RetryOptions: &genai.HTTPRetryOptions{Attempts: genai.Ptr(int32(1))},
 		},
 	})

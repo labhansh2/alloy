@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,7 +95,6 @@ func TestNativeClientThroughAlloy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request.Header.Set("Authorization", "Bearer "+connection.Token())
 	request.Header.Set("X-Goog-Api-Key", "caller-secret")
 	request.Header.Set("X-Goog-User-Project", "caller-project")
 
@@ -113,8 +113,8 @@ func TestClientUsesOnlyAlloyCredentials(t *testing.T) {
 	t.Setenv("GOOGLE_API_KEY", "ambient-secret")
 
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer alloy-client-token" ||
-			r.Header.Get("X-Goog-Api-Key") != "alloy-gateway" || r.URL.Query().Has("key") {
+		if !slices.Equal(r.Header.Values("Authorization"), []string{"Bearer alloy-client-token"}) ||
+			r.Header.Get("X-Goog-Api-Key") != "" || r.URL.Query().Has("key") {
 			t.Error("native SDK used ambient credentials instead of the Alloy connection")
 		}
 

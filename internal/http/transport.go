@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -65,10 +67,12 @@ func (t endpointTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func (endpointTransport) CloseIdleConnections() { nativeTransport.CloseIdleConnections() }
 
 // URL accepts an operator-approved HTTPS endpoint or literal loopback HTTP.
-// Discovery and resource-specific path validation remain integration policy.
+// An explicit port must be 1-65535; absent ports are valid and an empty port
+// suffix is rejected. Discovery and resource-specific path validation remain
+// integration policy.
 func URL(value string) (*url.URL, error) {
 	u, err := url.Parse(value)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || !validOutboundPort(u) {
 		return nil, errors.New("invalid outbound endpoint")
 	}
 
@@ -78,6 +82,21 @@ func URL(value string) (*url.URL, error) {
 	}
 
 	return u, nil
+}
+
+func validOutboundPort(u *url.URL) bool {
+	if strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+
+	port := u.Port()
+	if port == "" {
+		return true
+	}
+
+	value, err := strconv.Atoi(port)
+
+	return err == nil && value > 0 && value <= 65535
 }
 
 func Origin(u *url.URL) string { return u.Scheme + "://" + u.Host }
