@@ -1,9 +1,7 @@
 package auth
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -69,6 +67,8 @@ func TestNativeOnlyAllowsOneUnambiguousInitialize(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","method":"initialize"}`,
 		`{"jsonrpc":"2.0","method":"initialize"}`,
 		`{"jsonrpc":"2.0","id":null,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":{},"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":1.5,"method":"initialize"}`,
 		`{"jsonrpc":"1.0","id":1,"method":"initialize"}`,
 		`{"jsonrpc":"2.0","id":1,"method":"initialize"}{}`,
 	} {
@@ -96,54 +96,57 @@ func TestNativeOnlyAllowsOneUnambiguousInitialize(t *testing.T) {
 }
 
 func TestNativeResponseCannotOverwriteConcurrentSetup(t *testing.T) {
-	store := &memoryStore{}
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			m, store, _ := newTestManager(t)
+			m.config.Store = nativeOAuthStore{store}
+			n := &Native{store: store, oauth: m}
 
-	n, err := NewNative(Config{URL: "https://example.com/mcp", Store: store})
-	if err != nil {
-		t.Fatal(err)
-	}
+			admitted := make(chan struct{})
+			release := make(chan struct{})
+			outcome := make(chan error, 1)
 
-	r := httptest.NewRequest("POST", "https://example.com/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
-	if err := n.Authenticate(r); err != nil {
-		t.Fatal(err)
-	}
+			go func() {
+				r := httptest.NewRequest("POST", m.endpoint, strings.NewReader(`{"jsonrpc":"2.0","id":"a","method":"initialize"}`))
+				err := n.Authenticate(r)
 
-	current, _ := json.Marshal(nativeRecord{Version: 1, Mode: "oauth"})
-	store.data = current
+				close(admitted)
 
-	response := &http.Response{Request: r, StatusCode: 401, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}
-	if err := n.ObserveResponse(response); !errors.Is(err, upstream.ErrUnavailable) {
-		t.Fatal("stale response overwrote setup", err)
-	}
+				if err != nil {
+					outcome <- err
+					return
+				}
 
-	if !bytes.Equal(store.data, current) {
-		t.Fatal("concurrent record changed")
-	}
-}
+				select {
+				case <-release:
+				case <-t.Context().Done():
+					return
+				}
 
-func TestPublicInitializationPreservesLargeSSEAndRejectsErrors(t *testing.T) {
-	data := `{"jsonrpc":"2.0","id":"a","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"` + strings.Repeat("x", 6000) + `","version":"1"}}}`
-	wire := "event: message\ndata: " + data + "\n\n"
+				response := &http.Response{
+					Request: r, StatusCode: status,
+					Header: http.Header{"Content-Type": {"application/json"}},
+					Body:   io.NopCloser(strings.NewReader(initializeResult)),
+				}
+				outcome <- n.ObserveResponse(response)
+			}()
 
-	response := &http.Response{Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(wire))}
-	if !publicInitialization(response, json.RawMessage(`"a"`)) {
-		t.Fatal("large SSE initialize rejected")
-	}
+			<-admitted
 
-	replayed, _ := io.ReadAll(response.Body)
-	if string(replayed) != wire {
-		t.Fatal("SSE framing changed")
-	}
+			if err := n.Login(t.Context(), m.browser); err != nil {
+				t.Fatal(err)
+			}
 
-	for _, invalid := range []string{
-		`{"jsonrpc":"2.0","id":"a","error":{"code":-1}}`,
-		`{"jsonrpc":"2.0","id":"other","result":{"protocolVersion":"v","capabilities":{},"serverInfo":{"name":"a"}}}`,
-		`{"message":"HTTP 200 is not enough"}`,
-	} {
-		r := &http.Response{Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(invalid))}
-		if publicInitialization(r, json.RawMessage(`"a"`)) {
-			t.Fatal("invalid public proof accepted")
-		}
+			close(release)
+
+			if err := <-outcome; !errors.Is(err, upstream.ErrUnavailable) {
+				t.Fatal("stale response escaped after OAuth setup", err)
+			}
+
+			if state, err := n.Inspect(t.Context()); err != nil || state != "ready" {
+				t.Fatal("concurrent OAuth setup was lost", state, err)
+			}
+		})
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 
 	native "github.com/modelcontextprotocol/go-sdk/mcp"
 	openaisdk "github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/responses"
 )
 
@@ -32,7 +31,7 @@ func checkGateways(ctx context.Context, n *node.Node) error {
 	summary, err := client.Responses.New(ctx, responses.ResponseNewParams{
 		Model: "briefing-demo",
 		Input: responses.ResponseNewParamsInputUnion{OfString: openaisdk.String("Summarize the morning report.")},
-	}, option.WithMaxRetries(0))
+	})
 	if err != nil {
 		// Vendor errors can include request details; keep this example's logs narrow.
 		return errors.New("native Responses call failed")

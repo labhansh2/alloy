@@ -23,13 +23,13 @@ func Provider(options ...Option) provider.Config {
 
 // Client returns the native Anthropic SDK configured for an Alloy connection.
 // Environment credentials, profiles, endpoint overrides, and custom headers are
-// not inherited. The SDK sends only Alloy authority to the gateway and supplies
-// its normal API-version header. The server injects the upstream API key.
+// not inherited. The transport supplies Alloy authority to the gateway; the
+// SDK provides its normal API-version header. The server injects the upstream key.
 func Client(connection provider.Connection) native.Client {
 	return native.NewClient(
 		option.WithoutEnvironmentDefaults(),
 		option.WithBaseURL(connection.BaseURL()),
-		option.WithAuthToken(connection.Token()),
+		option.WithAPIKey("alloy-gateway"),
 		option.WithHTTPClient(connection.HTTPClient()),
 		option.WithMaxRetries(0),
 	)

@@ -1,15 +1,13 @@
 package auth
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
-	"strings"
+	"sync/atomic"
 
 	"alloy/credentials"
 	upstream "alloy/internal/http"
@@ -19,8 +17,9 @@ import (
 // The response records whether the endpoint is public or requires explicit
 // OAuth setup. It never discovers issuers, prompts, or replays an operation.
 type Native struct {
-	store credentials.Store
-	oauth *Manager
+	store       credentials.Store
+	oauth       *Manager
+	logoutEpoch atomic.Uint64
 }
 
 type nativeRecord struct {
@@ -87,25 +86,42 @@ func (n *Native) Login(ctx context.Context, open func(context.Context, string) e
 	return n.oauth.LoginWithBrowser(ctx, open)
 }
 
+// GuardLogout invalidates in-flight observations even if deletion leaves the same
+// record bytes (for example, an unknown profile stays absent).
+func (n *Native) GuardLogout(remove func() error) error {
+	epoch := n.logoutEpoch.Load()
+	// Odd epochs mark a deletion in progress.
+	if epoch%2 != 0 || !n.logoutEpoch.CompareAndSwap(epoch, epoch+1) {
+		return upstream.ErrUnavailable
+	}
+	defer n.logoutEpoch.Store(epoch + 2)
+
+	return remove()
+}
+
 type nativeRequestKey struct{}
 
 type nativeRequest struct {
 	owner    *Native
 	snapshot []byte
-	probe    bool
-	id       json.RawMessage
+	epoch    uint64
+	id       any // Set only for an unknown-mode initialize probe.
 }
 
 func (n *Native) Authenticate(r *http.Request) error {
-	var (
-		saved    nativeRecord
-		snapshot []byte
-	)
+	var saved nativeRecord
+
+	request := nativeRequest{owner: n}
 
 	err := n.store.WithRecord(r.Context(), func(record credentials.Record) error {
+		request.epoch = n.logoutEpoch.Load()
+		if request.epoch%2 != 0 {
+			return upstream.ErrUnavailable
+		}
+
 		var err error
 
-		saved, snapshot, err = loadNative(record)
+		saved, request.snapshot, err = loadNative(record)
 
 		return err
 	})
@@ -117,85 +133,15 @@ func (n *Native) Authenticate(r *http.Request) error {
 		return n.oauth.Authenticate(r)
 	}
 
-	probe := saved.Mode == ""
-
-	var id json.RawMessage
-	if probe {
-		id = initialization(r)
-		if id == nil {
+	if saved.Mode == "" {
+		request.id = initialization(r)
+		if request.id == nil {
 			return upstream.ErrLoginRequired
 		}
 	}
 
 	// Response observation is tied to this exact request and record generation.
-	*r = *r.WithContext(context.WithValue(r.Context(), nativeRequestKey{}, nativeRequest{n, snapshot, probe, id}))
-
-	return nil
-}
-
-// initialization recognizes one unambiguous initialization object, not a batch
-// or an application/tool operation. The gateway supplies a private reader.
-func initialization(r *http.Request) json.RawMessage {
-	if r.Method != http.MethodPost || r.Header.Get("Mcp-Session-Id") != "" || r.Body == nil {
-		return nil
-	}
-
-	methods := r.Header.Values("Mcp-Method")
-	if len(methods) > 1 || len(methods) == 1 && methods[0] != "initialize" || len(r.Header.Values("Mcp-Name")) != 0 {
-		return nil
-	}
-
-	for name := range r.Header {
-		if strings.HasPrefix(http.CanonicalHeaderKey(name), "Mcp-Param-") {
-			return nil
-		}
-	}
-
-	data, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
-
-	if err != nil || len(data) > 1<<20 {
-		return nil
-	}
-
-	d := json.NewDecoder(bytes.NewReader(data))
-
-	start, err := d.Token()
-	if err != nil || start != json.Delim('{') {
-		return nil
-	}
-
-	fields := make(map[string]json.RawMessage)
-
-	for d.More() {
-		key, err := d.Token()
-
-		name, ok := key.(string)
-		if err != nil || !ok || fields[name] != nil {
-			return nil
-		}
-
-		var value json.RawMessage
-		if d.Decode(&value) != nil {
-			return nil
-		}
-
-		fields[name] = value
-	}
-
-	if end, err := d.Token(); err != nil || end != json.Delim('}') {
-		return nil
-	}
-
-	if _, err := d.Token(); err != io.EOF {
-		return nil
-	}
-
-	var method, version string
-	if json.Unmarshal(fields["method"], &method) == nil && method == "initialize" &&
-		json.Unmarshal(fields["jsonrpc"], &version) == nil && version == "2.0" &&
-		len(fields["id"]) != 0 && string(fields["id"]) != "null" {
-		return fields["id"]
-	}
+	*r = *r.WithContext(context.WithValue(r.Context(), nativeRequestKey{}, request))
 
 	return nil
 }
@@ -216,108 +162,47 @@ func (n *Native) ObserveResponse(response *http.Response) error {
 	mode := ""
 	if response.StatusCode == http.StatusUnauthorized {
 		mode = "oauth"
-	} else if request.probe && response.StatusCode == http.StatusOK && publicInitialization(response, request.id) {
+	} else if request.id != nil && response.StatusCode == http.StatusOK && publicInitialization(response, request.id) {
 		mode = "public"
+	}
+
+	ctx := response.Request.Context()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	if mode == "" {
 		return nil
 	}
 
-	return n.store.WithRecord(response.Request.Context(), func(record credentials.Record) error {
-		_, current, err := loadNative(record)
+	return n.store.WithRecord(ctx, func(record credentials.Record) error {
+		saved, current, err := loadNative(record)
 		if err != nil {
 			return err
 		}
 
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		if n.logoutEpoch.Load() != request.epoch {
+			return upstream.ErrUnavailable
+		}
+
 		if !bytes.Equal(current, request.snapshot) {
-			return upstream.ErrUnavailable // Setup/logout raced this response.
+			// Only positive proofs from two initial probes are interchangeable.
+			// A challenge or a record changed by setup must never be overwritten.
+			if mode == "public" && saved.Mode == "public" {
+				return nil
+			}
+
+			return upstream.ErrUnavailable
 		}
 
 		data, _ := json.Marshal(nativeRecord{Version: 1, Mode: mode})
 
 		return record.Save(data)
 	})
-}
-
-type replayBody struct {
-	io.Reader
-	io.Closer
-}
-
-// Confirm an actual initialize result, not merely an HTTP 200 error document.
-// Preserve every consumed byte and SSE framing for the native downstream SDK.
-func publicInitialization(response *http.Response, id json.RawMessage) bool {
-	if response.Body == nil {
-		return false
-	}
-
-	body := response.Body
-
-	var data []byte
-
-	contentType := strings.Split(response.Header.Get("Content-Type"), ";")[0]
-	switch contentType {
-	case "application/json":
-		data, _ = io.ReadAll(io.LimitReader(body, (1<<20)+1))
-		response.Body = replayBody{Reader: io.MultiReader(bytes.NewReader(data), body), Closer: body}
-	case "text/event-stream":
-		reader := bufio.NewReaderSize(body, 4096)
-
-		var (
-			prefix  bytes.Buffer
-			event   bytes.Buffer
-			partial bytes.Buffer
-		)
-
-		for prefix.Len() <= 1<<20 {
-			line, err := reader.ReadSlice('\n')
-			prefix.Write(line)
-			partial.Write(line)
-
-			if err == bufio.ErrBufferFull {
-				continue
-			}
-
-			if err != nil {
-				break
-			}
-
-			trimmed := strings.TrimRight(partial.String(), "\r\n")
-			partial.Reset()
-
-			if strings.HasPrefix(trimmed, "data:") {
-				event.WriteString(strings.TrimPrefix(strings.TrimPrefix(trimmed, "data:"), " "))
-				event.WriteByte('\n')
-			}
-
-			if trimmed == "" && event.Len() > 0 {
-				data = event.Bytes()
-				break
-			}
-		}
-
-		response.Body = replayBody{Reader: io.MultiReader(bytes.NewReader(prefix.Bytes()), reader), Closer: body}
-	default:
-		return false
-	}
-
-	var result struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Error   json.RawMessage `json:"error"`
-		Result  struct {
-			ProtocolVersion string         `json:"protocolVersion"`
-			Capabilities    map[string]any `json:"capabilities"`
-			ServerInfo      struct {
-				Name string `json:"name"`
-			} `json:"serverInfo"`
-		} `json:"result"`
-	}
-
-	return len(data) <= 1<<20 && json.Unmarshal(data, &result) == nil && result.JSONRPC == "2.0" &&
-		bytes.Equal(bytes.TrimSpace(result.ID), bytes.TrimSpace(id)) && len(result.Error) == 0 &&
-		result.Result.ProtocolVersion != "" && result.Result.Capabilities != nil && result.Result.ServerInfo.Name != ""
 }
 
 type nativeOAuthStore struct{ store credentials.Store }

@@ -43,11 +43,14 @@ func WithAuthDriver(name string, factory service.DriverFactory) Option {
 
 type authRuntime struct {
 	driver            service.Driver
+	key               *upstream.KeyProfile
 	observeMCP        func(*http.Response) error
 	binding           string
 	store             credentials.Store
 	header            string
 	currentCredential func(context.Context) (string, error)
+
+	guardLogout func(func() error) error
 }
 
 // AddAuth declares optional named sharing. Inline authentication is the default.
@@ -297,26 +300,11 @@ func (s *Server) LoginAuth(ctx context.Context, options service.LoginOptions, se
 			return errors.Join(append(failures, err)...)
 		}
 
-		err := selected[id].driver.Login(ctx, options)
-		if err == nil {
-			s.mu.Lock()
+		runtime := selected[id]
 
-			var resources []string
-
-			for resource, connection := range s.httpConnections {
-				if s.resourceAuth[resource] == id && connection.config.Verify != nil {
-					resources = append(resources, resource)
-				}
-			}
-
-			s.mu.Unlock()
-			slices.Sort(resources)
-
-			for _, resource := range resources {
-				if _, verifyErr := s.VerifyAuth(ctx, resource); verifyErr != nil {
-					err = errors.Join(err, verifyErr)
-				}
-			}
+		err := runtime.driver.Login(ctx, options)
+		if err == nil && runtime.key == nil {
+			err = s.verifyProfile(ctx, id)
 		}
 
 		if err != nil {
@@ -383,12 +371,19 @@ func (s *Server) LogoutAuth(ctx context.Context, selection string) ([]string, er
 
 	defer func() { s.mu.Lock(); s.loggingIn = false; s.mu.Unlock() }()
 
-	remove := func(ctx context.Context) error { return credentials.Delete(ctx, runtime.store) }
+	remove := func() error { return credentials.Delete(ctx, runtime.store) }
 	if driver, ok := runtime.driver.(service.LogoutDriver); ok {
-		remove = driver.Logout
+		remove = func() error { return driver.Logout(ctx) }
 	}
 
-	if err := remove(ctx); err != nil {
+	var err error
+	if runtime.guardLogout != nil {
+		err = runtime.guardLogout(remove)
+	} else {
+		err = remove()
+	}
+
+	if err != nil {
 		return nil, errors.New("could not remove managed credential record")
 	}
 

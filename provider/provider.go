@@ -5,7 +5,6 @@ package provider
 import (
 	"errors"
 	"net/http"
-	"time"
 
 	upstream "alloy/internal/http"
 	"alloy/service"
@@ -26,10 +25,11 @@ type Config struct {
 	RequiredRequest service.RequestPolicy
 }
 
-// HTTPClient supplies a native client with no environment proxy, no redirects,
-// and a one-minute request timeout. It contains no provider or Alloy secrets.
+// HTTPClient attaches Alloy authority only to the configured gateway. It
+// rejects redirects, ignores environment proxies and has no total timeout.
+// Use the request context to cancel a call or stream.
 func (c Connection) HTTPClient() *http.Client {
-	return upstream.Client(time.Minute)
+	return upstream.ProviderGatewayClient(c.baseURL, c.token)
 }
 
 // BearerToken creates server-side bearer authentication, for example an API key.
@@ -48,7 +48,7 @@ func BearerToken(token string) (Authenticator, error) {
 
 // Connection contains native client settings for an authorized Alloy gateway.
 // Its token is an Alloy credential, never the upstream provider credential.
-// Treat it as sensitive; Token deliberately exposes authority for native SDKs.
+// Treat it as sensitive; Token exposes authority for trusted custom integrations.
 type Connection struct {
 	baseURL string
 	token   string

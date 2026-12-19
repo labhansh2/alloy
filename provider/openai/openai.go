@@ -23,5 +23,5 @@ func Provider(options ...Option) provider.Config {
 
 // Client configures the native SDK with Alloy authority.
 func Client(connection provider.Connection) native.Client {
-	return openaicompat.Client(connection.BaseURL(), connection.Token(), connection.HTTPClient())
+	return openaicompat.Client(connection.BaseURL(), connection.HTTPClient())
 }

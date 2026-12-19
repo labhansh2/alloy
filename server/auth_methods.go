@@ -43,7 +43,11 @@ func (s *Server) newAuthRuntimeLocked(id, endpoint string, declaration service.A
 			return nil, err
 		}
 
-		return &authRuntime{driver: nativeMCPDriver{manager}, observeMCP: manager.ObserveResponse}, nil
+		return &authRuntime{
+			driver:      nativeMCPDriver{manager},
+			observeMCP:  manager.ObserveResponse,
+			guardLogout: manager.GuardLogout,
+		}, nil
 	default:
 		return nil, errors.New("unsupported authentication method")
 	}
@@ -77,26 +81,18 @@ func (s *Server) newKeyRuntime(id string, a service.APIKey, store credentials.St
 				}
 			}
 
-			return manager.Login(ctx, options.Replace, func(ctx context.Context) (string, error) {
-				value, err := read(ctx)
-				if err != nil {
-					return "", err
-				}
-
-				if err := upstream.ValidateToken(value); err != nil {
-					return "", err
-				}
-
-				if err := s.validateKey(ctx, id, a.Header, value); err != nil {
-					return "", err
-				}
-
-				return value, nil
+			saved, err := manager.Login(ctx, options.Replace, read, func(authenticate func(*http.Request) error) (func(), error) {
+				return s.stageKeyEvidence(ctx, id, authenticate)
 			})
+			if err != nil || saved {
+				return err
+			}
+
+			return s.verifyProfile(ctx, id)
 		},
 	}
 
-	return &authRuntime{driver: driver, header: a.Header, currentCredential: manager.CurrentCredential}, nil
+	return &authRuntime{driver: driver, key: manager, header: a.Header, currentCredential: manager.CurrentCredential}, nil
 }
 
 func newOAuthRuntime(a service.OAuth, store credentials.Store) (*authRuntime, error) {
