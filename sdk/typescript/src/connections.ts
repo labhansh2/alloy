@@ -1,6 +1,23 @@
 import { invalid } from "./errors.js";
 import { discard, safeFetch, type Fetch } from "./transport.js";
 
+/** Native HTTP settings; the authenticated fetch retains the client's Alloy grants. */
+export interface HTTPConnection {
+  readonly baseURL: string;
+  readonly fetch: Fetch;
+}
+
+export function httpConnection(
+  baseURL: string,
+  token: string,
+  fetcher: Fetch,
+): HTTPConnection {
+  return Object.freeze({
+    baseURL,
+    fetch: authenticatedFetch(baseURL, token, fetcher, false),
+  });
+}
+
 /** Settings for a native HTTP SDK. Token retains ALL of this client's Alloy grants. */
 export class ProviderConnection {
   #token: string;
@@ -84,12 +101,18 @@ function authenticatedFetch(
     const headers = new Headers(request.headers);
     headers.set("Authorization", `Bearer ${token}`);
     headers.delete("Cookie");
+    headers.delete("Cookie2");
     headers.delete("Proxy-Authorization");
+    headers.delete("Host");
     const response = await safeFetch(
       fetcher,
       new Request(request, { headers }),
     );
-    if (response.status >= 300 && response.status < 400) {
+    if (
+      response.status >= 300 &&
+      response.status < 400 &&
+      response.status !== 304
+    ) {
       await discard(response);
       invalid("Native gateway redirects are not supported");
     }

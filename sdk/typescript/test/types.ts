@@ -1,10 +1,23 @@
 import OpenAI from "openai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { AlloyNode, type JSONValue } from "../dist/index.js";
+import {
+  AlloyNode,
+  type HTTPConnection,
+  type JSONValue,
+} from "../dist/index.js";
 
 // Declaration-only consumer checks; this file is typechecked, never executed.
 export async function nativeClients(node: AlloyNode, signal: AbortSignal) {
+  const records: HTTPConnection = await node.http("records", { signal });
+  const response: Response = await records.fetch(
+    new URL("records/42", records.baseURL),
+    { signal },
+  );
+  await response.json();
+  // @ts-expect-error HTTP does not expose a raw token.
+  records.token;
+
   const p = await node.provider("fixture", { signal });
   const openai = new OpenAI({
     baseURL: p.baseURL,

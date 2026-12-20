@@ -1,8 +1,8 @@
 # Alloy TypeScript node SDK
 
-An **experimental, unpublished** ESM client for consuming a Go Alloy server. Go embedding is the development focus; the TypeScript SDK may lag the Go SDK. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
+An **experimental, unpublished** ESM client for consuming a Go Alloy server. We maintain this client alongside Go to check [shared protocol behavior](../protocol/README.md) across languages. Server embedding stays in Go. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
 
-Implemented: provider/MCP/public-MCP connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
+Implemented: HTTP, provider and MCP (local and public) connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
 
 Start a server with the [Go SDK](../../server/README.md) and supply the client with an explicit URL and scoped token. Same-user discovery by server name is a Go node feature. The experimental CLI can also compose supported resources from [`server.json`](../../docs/server.md#experimental-cli-server-definition); the TypeScript package does not author or configure servers.
 
@@ -28,7 +28,7 @@ const node = new AlloyNode({
 });
 ```
 
-Configure the Go server with `AddProvider`/`AddMCP`/`AddHarnessProfile` and separate `AddClient` grants as usual. `clientToken` is an Alloy credential, not a provider key; supply 32–4096 printable non-whitespace ASCII characters. Generate tokens randomly, use distinct tokens per client/server and provision them through protected configuration; the SDK does not issue them. Display names are not identity. URLs must use a literal loopback IP and explicit port, or the exact `host.docker.internal` container exception. Remote IPs, `localhost`, user credentials, paths, queries and fragments are rejected.
+Configure the Go server with `AddHTTP`, `AddProvider`, `AddMCP` or `AddHarnessProfile` and use `AddClient` to grant access separately. `clientToken` is an Alloy credential, not a provider key; supply 32–4096 printable non-whitespace ASCII characters. Generate tokens randomly, use distinct tokens per client/server and provision them through protected configuration; the SDK does not issue them. Display names are not identity. URLs must use a literal loopback IP and explicit port, or the exact `host.docker.internal` container exception. Remote IPs, `localhost`, user credentials, paths, queries and fragments are rejected.
 
 ### Choose the transport explicitly
 
@@ -37,6 +37,26 @@ Configure the Go server with `AddProvider`/`AddMCP`/`AddHarnessProfile` and sepa
 Standard Web APIs cannot portably disable runtime/global proxies. In the disposable proxy test, Node 22.23.3 global fetch ignored the supplied environment proxy; Bun 1.4.5 and Deno 2.9.6 used it, exposing the **fixture-only** bearer token to that test proxy. Never assume loopback addresses are excluded. Clear/verify runtime proxy configuration or supply a transport configured for direct connections before using real credentials. Native SDK global dispatchers and modified fetch implementations also belong to the caller's trust boundary. Go's `Proxy: nil` guarantee is **not** provided by this core.
 
 The SDK restricts authenticated native fetches to the selected gateway, rejects redirects, strips caller cookies/proxy authorization and sets Alloy bearer authorization. These checks cannot stop a malicious or misconfigured injected transport from copying credentials elsewhere. Config objects and explicit `.token` getter results are sensitive even though SDK instance JSON/string output is redacted. Native client retries are configured separately; disable them for mutating/non-idempotent calls unless the application has a safe retry policy.
+
+## General HTTP services
+
+Register an upstream with [`AddHTTP`](../../service/README.md) and list its name in the worker's `server.Client.HTTP` grants. Give the TypeScript worker the name, not the upstream address or credentials. For example, if the `inventory` service exposes `GET records/42`:
+
+```ts
+const records = await node.http("inventory", { signal });
+const response = await records.fetch(new URL("records/42", records.baseURL), {
+  signal,
+});
+if (!response.ok) {
+  await response.body?.cancel();
+  throw new Error(`inventory: HTTP ${response.status}`);
+}
+const record = await response.json();
+```
+
+`HTTPConnection` gives you `baseURL` and an authenticated `fetch` with no raw token getter. Use a relative path without a leading slash so it stays under the gateway base. Resolution checks the grant without making an upstream request; HTTP and provider grants are separate even when names match. The server checks every native request again: resolution failures throw `AlloyError`, while a request through a previously resolved connection can return a native 401 after revocation. The caller handles native statuses and owns the response body, cancellation and retries.
+
+The same SDK works with another HTTP registration by changing the supplied service name and configuring its upstream auth and client grant in Go. To use this in an event worker, pass `context.signal` to resolution and fetch, then send the record with `context.publish` to preserve lineage.
 
 ## Native provider SDKs
 
@@ -135,7 +155,7 @@ Integration requires `node`, `bun`, `deno` and `go` on PATH and fails clearly if
 npm exec --yes --package=bun@1.4.5 --package=deno@2.9.6 -- pnpm sdk:integration
 ```
 
-The same consumer runs against a temporary real Go server on each runtime. It exercises native OpenAI and MCP JavaScript SDKs against local upstream fixtures, scoped grants, revocation, offline inboxes, Go→TypeScript→Go lineage, retries, failed deliveries, cancellation/release, streaming, redirect rejection and payload boundaries. A separate isolated probe records environment proxy behavior with disposable tokens. No real account, public tunnel, paid inference, actual Notion data or production credentials are used. The shared [protocol snapshot](../protocol/README.md) has Go/TypeScript drift tests.
+The same consumer runs against a temporary real Go server on each runtime. It exercises native OpenAI and MCP JavaScript SDKs against local upstream fixtures, scoped grants, revocation, offline inboxes, retries, failed deliveries, cancellation/release, streaming, redirect rejection and payload boundaries. Both public clients use the same HTTP registrations (one bearer, one API-key header). A Go publisher queues lookups; the TypeScript worker reads records and publishes correlated results, and a separate Go subscriber receives them. A separate isolated probe records environment proxy behavior with disposable tokens. No real account, public tunnel, paid inference, actual Notion data or production credentials are used. The shared [protocol snapshot](../protocol/README.md) has Go/TypeScript drift tests.
 
 `pnpm sdk:test` builds the package, checks its declarations against native SDK consumers and runs the unit/architecture suite. The same JavaScript assertions can also run with `bun test sdk/typescript/test/` or `deno test --no-check --allow-read --allow-env --node-modules-dir=manual sdk/typescript/test/`. Deno's runtime-only unit invocation skips typechecking the Node-oriented test-tool declarations; package/API declarations are checked separately by TypeScript, not waived for the SDK.
 

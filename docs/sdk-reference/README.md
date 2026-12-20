@@ -19,7 +19,7 @@ Resolution returns Alloy settings. The server rechecks access on each exchange a
 ## Consume resources and events
 
 - [Go node](node.md): explicit and same-user connections, [durable subscriptions](node.md#durable-events), project metadata and optional handshake sessions.
-- [TypeScript node](typescript.md) (experimental): providers, MCP, profiles and events with a caller-supplied `fetch`. General HTTP resolution and server embedding are Go-only.
+- [TypeScript node](typescript.md) (experimental): HTTP services, providers, MCP, profiles and events with a caller-supplied `fetch`. Named same-user discovery, persistent handshake sessions and server embedding are Go-only.
 
 ## Look up a contract
 

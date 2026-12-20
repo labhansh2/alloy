@@ -3,7 +3,8 @@
 Choose a starting point:
 
 - **Build an application in Go:** [embed a server](../server/README.md), [connect a node](../node/README.md), consult the [API reference](sdk-reference/README.md) or run the [examples](../examples/README.md).
-- **Try an experimental interface:** [CLI and `server.json`](cli.md) for local daemon management, or the [TypeScript node SDK](../sdk/typescript/README.md) for consuming a Go server. These interfaces may lag the Go SDK.
+- **Connect from TypeScript:** use the experimental [TypeScript node SDK](../sdk/typescript/README.md) to consume a Go server with explicit credentials.
+- **Manage a local daemon:** the experimental [CLI and `server.json`](cli.md) may lag the Go SDK.
 - **Understand the system:** [architecture](architecture.md), [SDK guide](sdk.md), [server behavior](server.md), [nodes](node.md) and [security](security.md).
 
 ## Integration guides

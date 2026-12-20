@@ -1,6 +1,7 @@
 {
   "version": 1,
   "routes": {
+    "httpPrefix": "/alloy/http/",
     "providerPrefix": "/alloy/providers/",
     "mcpPrefix": "/v1/mcp/",
     "publicEndpointHeader": "Alloy-MCP-Endpoint",
@@ -17,6 +18,11 @@
     "leaseMilliseconds": 300000
   },
   "examples": {
+    "http": {
+      "name": "records.v1",
+      "accessPath": "/alloy/http/records.v1",
+      "basePath": "/alloy/http/records.v1/http/"
+    },
     "encodedPayload": "\"\\u003c\\u003e\\u0026\\u2028\\u2029\"",
     "publish": {
       "subject": "input.v1",

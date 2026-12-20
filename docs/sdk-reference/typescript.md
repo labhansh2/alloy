@@ -1,6 +1,6 @@
 # TypeScript node API
 
-**Experimental.** This client may lag the Go SDK. Import from the unpublished ESM package `@alloy/sdk`. [Build it locally](../../sdk/typescript/README.md) to consume a Go server from a Web API runtime. The client resolves providers, MCP and harness profiles and exchanges events. It has no general HTTP resolver, CLI-binding reader, handshake session or server API.
+**Experimental.** This client covers a subset of Go node operations. Import from the unpublished ESM package `@alloy/sdk`. [Build it locally](../../sdk/typescript/README.md) to consume a Go server from a Web API runtime. The client resolves HTTP services, providers, MCP and harness profiles and exchanges events. Named same-user discovery, persistent handshake sessions and server embedding are Go features. The client does not read CLI bindings.
 
 **Transport requirement:** supply a trusted `fetch`. A runtime or global proxy can receive the Alloy token even when the destination passes SDK validation. Control proxy routing before using real credentials. See [transport setup](../../sdk/typescript/README.md#choose-the-transport-explicitly).
 
@@ -25,6 +25,7 @@ interface RequestOptions {
 
 Each method accepts a final optional `RequestOptions` argument. Use `signal` for cancellation.
 
+- `http(name): Promise<HTTPConnection>`
 - `provider(name): Promise<ProviderConnection>`
 - `mcp(name): Promise<MCPConnection>`
 - `publicMCP(name): Promise<MCPConnection>`
@@ -35,6 +36,10 @@ Each method accepts a final optional `RequestOptions` argument. Use `signal` for
 No method issues narrower tokens or runs a harness. Control requests are bounded to five seconds; event operations use fifteen seconds around ten-second polls. No automatic reconnection/replay is supplied. Cancellation/auth/protocol/transport failures are surfaced to the application.
 
 ## Native connections and profiles
+
+`HTTPConnection` is a type with readonly `baseURL: string` and `fetch: Fetch`. `node.http(name, options?)` checks the HTTP grant and requires status 204 before yielding a connection with a trailing-slash gateway base URL. Resolution does not contact the upstream. A resource name consists of 1–128 ASCII letters, digits, underscores, hyphens or periods; `.` and `..` are excluded. HTTP and provider grants are independent.
+
+The helper fetch attaches the client's existing Alloy authorization inside this subtree only; HTTP has no token getter. Use absolute URLs, for example `new URL("records/42", connection.baseURL)`. HTTP access rejections are `AlloyError` with status; gateway denials are native `Response` values. Revocation invalidates subsequent use of a resolved connection. Native responses use caller-supplied signals and cleanup.
 
 `ProviderConnection` exposes readonly `baseURL`, `token`, and `fetch`; `MCPConnection` exposes readonly `url`, `token`, and `fetch`. Constructors accept `(endpoint, token, fetcher)` and only package settings; prefer node resolution for access checks. Authenticated fetch is restricted to the provider gateway subtree or exact MCP endpoint, rejects redirects, and strips caller cookies/proxy auth. It has no implicit one-minute native request deadline; callers own cancellation/cleanup. Injected transport still receives the credential and must be trusted.
 

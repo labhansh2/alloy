@@ -8,7 +8,7 @@ Imagine a script that reads a research question from a file and asks a model for
 
 Later, a watcher could submit questions whenever a document changes. The same summarization function can run inside a subscription handler. Now there is a reason to keep the process running: it is waiting for work. A separate program can subscribe to the summaries and build a daily briefing without knowing how the questions were collected.
 
-The Go SDK supports both versions, including general HTTP services, inference providers, MCP and harness profiles. The experimental TypeScript SDK supports providers, MCP, profiles and events with a caller-supplied `fetch` and explicit endpoint and token. It does not resolve a Go server by name. See [the SDK guide](sdk.md) for how each client connects and [the event flow](#event-delivery-flow) for what survives downtime.
+Go and experimental TypeScript nodes both support general HTTP services, inference providers, MCP, harness profiles and durable events. TypeScript uses a caller-supplied `fetch` and an explicit endpoint and token. Named same-user discovery and persistent handshake sessions are Go features. See [the SDK guide](sdk.md) for how each client connects and [the event flow](#event-delivery-flow) for what survives downtime.
 
 ## Identity and access
 
@@ -25,6 +25,8 @@ Use an explicit URL and token for a scoped client. For a trusted Go program, sup
 A node makes an authenticated control request for a named resource. The server checks the grant and returns native settings pointing to Alloy. This operation can succeed while the upstream is offline or awaiting setup. The first native exchange is a separate request through the [gateway](server.md#shared-http-gateway).
 
 This separation keeps upstream credentials on the server while the application retains control of the native client. A client can stream inference or maintain an MCP session without holding a separate Alloy session open. Resolved settings retain the original client's grants, so handing them to another process also shares that authority.
+
+For example, an event worker can resolve an `inventory` HTTP service with Go's `n.HTTP(ctx, "inventory")` or [TypeScript's `node.http("inventory", { signal })`](../sdk/typescript/README.md#general-http-services), fetch a record under the returned gateway URL and publish a result linked to the job. Switching to a second inventory service changes server registration, the HTTP grant and the name supplied to the worker. The worker's HTTP call stays the same.
 
 ## Publish and subscribe to events
 

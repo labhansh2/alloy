@@ -1,4 +1,6 @@
 // Runs unchanged on Node, Bun and Deno. Runtime/environment access is test-only.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import OpenAI from "openai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -9,6 +11,9 @@ const env = (name) =>
     ? globalThis.Deno.env.get(name)
     : globalThis.process.env[name];
 const settings = JSON.parse(env("ALLOY_TEST_SETTINGS"));
+const http = JSON.parse(
+  await readFile(new URL("../../protocol/http.json", import.meta.url), "utf8"),
+);
 const runtime = globalThis.Deno
   ? `deno ${Deno.version.deno}`
   : globalThis.Bun
@@ -135,43 +140,144 @@ await rejects(() => denied.subscribe("stolen", "input.v1"), "forbidden", 403);
 await rejects(() => worker.publish("private.v1", null), "forbidden", 403);
 pass("native MCP SDK, profiles and independent dependency/subject grants");
 
+const [primary, archive] = settings.httpNames;
+const beforeHTTP = (await control("/metrics")).httpHits;
+const records = await worker.http(primary);
+const archivedRecords = await worker.http(archive);
+check(
+  (await control("/metrics")).httpHits === beforeHTTP,
+  "HTTP resolution contacted upstream",
+);
+
+const providerOnly = makeNode("provider-only");
+await providerOnly.provider(primary);
+await rejects(
+  () => providerOnly.http(primary),
+  "forbidden",
+  http.status.forbidden,
+);
+await rejects(
+  () => worker.http("unregistered"),
+  "forbidden",
+  http.status.forbidden,
+);
+await rejects(
+  () => makeNode("invalid").http(primary),
+  "unauthorized",
+  http.status.unauthorized,
+);
+for (const target of [
+  archivedRecords.baseURL,
+  settings.collectorURL,
+  ...http.blockedPaths.map((path) => records.baseURL + path),
+]) {
+  await rejects(() => records.fetch(target), "invalid_argument");
+}
+const browser = await records.fetch(records.baseURL, {
+  headers: { Origin: "http://browser.invalid" },
+});
+check(browser.status === http.status.forbidden, "browser access was accepted");
+await browser.body?.cancel();
+check(
+  (await control("/metrics")).httpHits === beforeHTTP,
+  "blocked HTTP request contacted upstream",
+);
+
+for (const [path, status] of [
+  ["cached", http.status.notModified],
+  ["redirect", http.status.upstreamRedirect],
+]) {
+  const response = await records.fetch(new URL(path, records.baseURL));
+  check(response.status === status, "native HTTP status changed");
+  await response.body?.cancel();
+}
+check(
+  (await control("/metrics")).redirectHits === 0,
+  "native HTTP reached a second origin",
+);
+pass(
+  "Go and TypeScript HTTP resolution, independent grants, scope and native statuses",
+);
+
 const input = await worker.subscribe("inbox", "input.v1");
 const stop = new AbortController();
-let attempts = 0;
-let firstID;
+const attempts = new Map();
 const run = input.run(
   async (event, context) => {
     check(
       event.producer === "sender" && event.payload.text === "from Go",
       "Go input changed",
     );
-    firstID ??= event.id;
-    check(event.id === firstID, "retry changed input ID");
-    if (++attempts === 1) throw new Error("synthetic transient failure");
-    await context.publish("output.v1", { answer: "from TypeScript" });
+    const service = event.payload.service;
+    check(
+      settings.httpNames.includes(service),
+      "unexpected HTTP service requested",
+    );
+    const attempt = (attempts.get(event.id) ?? 0) + 1;
+    attempts.set(event.id, attempt);
+    if (service === primary && attempt === 1)
+      throw new Error("synthetic transient failure");
+
+    const { signal } = context;
+    const connection = await worker.http(service, { signal });
+    const { method, path, query, body } = http.request;
+    const response = await connection.fetch(
+      new URL(path + "?" + query, connection.baseURL),
+      {
+        method,
+        body,
+        signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "caller",
+          "X-Api-Key": "caller",
+          Cookie: "caller",
+          Cookie2: "caller",
+          "Proxy-Authorization": "caller",
+        },
+      },
+    );
+    if (
+      response.status !== http.status.ok ||
+      response.headers.has("set-cookie")
+    ) {
+      await response.body?.cancel();
+      throw new Error("native HTTP record request failed");
+    }
+    const record = await response.json();
+    await context.publish("output.v1", { service, record });
   },
   { signal: stop.signal },
 );
 try {
-  const seed = await control("/publish?subject=input.v1");
-  const result = await control("/result");
-  check(
-    result.producer === "worker" &&
-      result.causationId === seed.id &&
-      result.correlationId === seed.id &&
-      result.payload.answer === "from TypeScript",
-    "Go did not receive linked TypeScript output",
-  );
-  await until(
-    async () =>
-      (await control(`/state?id=${seed.id}`)).state === "acknowledged",
-  );
-  check(attempts === 2 && firstID === seed.id, "retry/ack mismatch");
+  for (const service of settings.httpNames) {
+    const seed = await control(
+      "/publish?subject=input.v1&service=" + encodeURIComponent(service),
+    );
+    const result = await control("/result");
+    check(
+      result.producer === "worker" &&
+        result.causationId === seed.id &&
+        result.correlationId === seed.id,
+      "Go did not receive linked TypeScript output",
+    );
+    assert.deepEqual(result.payload, { service, record: http.record });
+    await until(
+      async () =>
+        (await control(`/state?id=${seed.id}`)).state === "acknowledged",
+    );
+    check(
+      attempts.get(seed.id) === (service === primary ? 2 : 1),
+      "retry/ack mismatch",
+    );
+  }
 } finally {
   stop.abort();
   await run;
 }
-pass("Go → TypeScript retry → Go delivery, ACK and lineage");
+pass(
+  "Go → TypeScript HTTP lookup with two upstream auth configurations → Go delivery, ACK and lineage",
+);
 
 await worker.subscribe("offline", "offline.v1");
 const offlineID = await sender.publish("offline.v1", { queued: true });
@@ -280,15 +386,28 @@ pass("three-failure retention and exact encoded payload boundary");
 const aborted = new AbortController();
 aborted.abort("private abort reason");
 await rejects(() => worker.mcp("notes", { signal: aborted.signal }), "aborted");
-const streamStop = new AbortController();
-const stream = await p.fetch(p.baseURL + "stream", {
-  signal: streamStop.signal,
-});
-const reader = stream.body.getReader();
-check(!(await reader.read()).done, "stream was buffered");
-streamStop.abort();
-await reader.cancel().catch(() => {});
-await until(async () => (await control("/metrics")).streamCanceled > 0);
+await rejects(
+  () => worker.http(primary, { signal: aborted.signal }),
+  "aborted",
+);
+for (const [connection, metric] of [
+  [p, "streamCanceled"],
+  [records, "httpStreamCanceled"],
+]) {
+  const streamStop = new AbortController();
+  const stream = await connection.fetch(connection.baseURL + "stream", {
+    signal: streamStop.signal,
+  });
+  const reader = stream.body.getReader();
+  try {
+    check(!(await reader.read()).done, "stream was buffered");
+  } finally {
+    streamStop.abort();
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  await until(async () => (await control("/metrics"))[metric] > 0);
+}
 const redirectNode = new AlloyNode({
   name: "redirect",
   serverURL: settings.redirectURL,
@@ -296,6 +415,7 @@ const redirectNode = new AlloyNode({
   fetch: globalThis.fetch.bind(globalThis),
 });
 await rejects(() => redirectNode.provider("fixture"), "transport");
+await rejects(() => redirectNode.http(primary), "transport");
 check(
   (await control("/metrics")).redirectHits === 0,
   "control redirect received credentials",
@@ -304,6 +424,8 @@ pass("stream cancellation and no authenticated redirect following");
 
 const revoked = makeNode("revoked");
 const cached = await revoked.provider("fixture");
+const cachedHTTP = await revoked.http(primary);
+const beforeRevoke = (await control("/metrics")).httpHits;
 await control("/revoke");
 const deniedCached = await cached.fetch(cached.baseURL + "responses");
 check(
@@ -311,6 +433,21 @@ check(
   "cached provider settings bypassed revocation",
 );
 await deniedCached.body.cancel();
+const revokedHTTP = await cachedHTTP.fetch(cachedHTTP.baseURL);
+check(
+  revokedHTTP.status === http.status.unauthorized,
+  "cached HTTP settings bypassed revocation",
+);
+await revokedHTTP.body?.cancel();
+await rejects(
+  () => revoked.http(primary),
+  "unauthorized",
+  http.status.unauthorized,
+);
+check(
+  (await control("/metrics")).httpHits === beforeRevoke,
+  "revoked HTTP request contacted upstream",
+);
 await rejects(() => revoked.publish("input.v1", null), "unauthorized", 401);
 pass("revocation enforced on previously resolved settings");
 
