@@ -1,6 +1,6 @@
 # TypeScript node API
 
-**Experimental.** This client may lag the Go SDK. Import from the unpublished ESM package `@alloy/sdk`. [Build it locally](../../sdk/typescript/README.md) to consume a Go server from a Web API runtime. The client resolves providers, MCP and harness profiles and exchanges events. It has no general HTTP resolver, CLI-binding reader, handshake session or server API.
+**Experimental.** This client covers a subset of Go node operations. Import from the unpublished ESM package `@alloy/sdk`. [Build it locally](../../sdk/typescript/README.md) to consume a Go server from a Web API runtime. The client resolves providers, MCP and harness profiles and exchanges events. It has no general HTTP resolver, CLI-binding reader, handshake session or server API.
 
 **Transport requirement:** supply a trusted `fetch`. A runtime or global proxy can receive the Alloy token even when the destination passes SDK validation. Control proxy routing before using real credentials. See [transport setup](../../sdk/typescript/README.md#choose-the-transport-explicitly).
 

@@ -1,6 +1,6 @@
 # Alloy TypeScript node SDK
 
-An **experimental, unpublished** ESM client for consuming a Go Alloy server. Go embedding is the development focus; the TypeScript SDK may lag the Go SDK. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
+An **experimental, unpublished** ESM client for consuming a Go Alloy server. We maintain this client alongside Go to check [shared protocol behavior](../protocol/README.md) across languages. Server embedding stays in Go. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
 
 Implemented: provider/MCP/public-MCP connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
 

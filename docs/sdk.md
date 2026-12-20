@@ -2,7 +2,7 @@
 
 Alloy lets a program use shared infrastructure while keeping its own language, libraries and execution model. This supports the [vision of a personal system that grows over time](vision.md): a useful program can become part of a larger workflow without moving its code or its credentials into every other program.
 
-Go embedding is the development focus. Use `alloy/server` to configure and run a server and `alloy/node` to consume it. The CLI, `server.json` and TypeScript client remain experimental and may lag the Go SDK.
+Go embedding is the development focus. Use `alloy/server` to configure and run a server and `alloy/node` to consume it. The experimental TypeScript node client exercises the shared protocol from a second language. We maintain interoperability for shared operations without requiring every Go feature in TypeScript. The CLI and `server.json` remain experimental and may lag the Go SDK.
 
 ## Two kinds of interaction
 

@@ -18,9 +18,13 @@
 
 [Embed a server](server/README.md) and [connect a Go node](node/README.md). Trusted programs can connect by server name; give isolated workers their own credentials and grants. No CLI, project manifest, or `server.json` is required.
 
+### connect from typescript
+
+The [TypeScript node SDK](sdk/typescript/README.md) is an experimental, unpublished client for Go servers. It resolves providers, MCP connections and harness profiles and exchanges events. We maintain shared operations across Go and TypeScript to [test the protocol across languages](sdk/protocol/README.md). Server features can evolve independently.
+
 ### experimental cli
 
-The CLI, `server.json` and [TypeScript node SDK](sdk/typescript/README.md) are experimental. They may lag the Go SDK and are not guaranteed feature parity.
+The CLI and `server.json` may lag the Go SDK.
 
 To try the CLI from this checkout on macOS/Linux with Go installed:
 
