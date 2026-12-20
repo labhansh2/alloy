@@ -1,6 +1,11 @@
 import { invalid } from "./errors.js";
 import { EventClient, type JSONValue, type Subscription } from "./events.js";
-import { ProviderConnection, MCPConnection } from "./connections.js";
+import {
+  httpConnection,
+  type HTTPConnection,
+  ProviderConnection,
+  MCPConnection,
+} from "./connections.js";
 import { parseProfile, type HarnessConnection } from "./profiles.js";
 import {
   publicEndpoint,
@@ -69,6 +74,17 @@ export class AlloyNode {
     options?: RequestOptions,
   ): Promise<Subscription<T>> {
     return this.#events.subscribe<T>(name, subject, options);
+  }
+
+  async http(name: string, options?: RequestOptions): Promise<HTTPConnection> {
+    resourceName(name);
+    const path = wire.httpPrefix + name;
+    await this.#transport.request(path, undefined, 204, discard, options);
+    return httpConnection(
+      this.#transport.baseURL + path + "/http/",
+      this.#transport.token,
+      this.#transport.fetcher,
+    );
   }
 
   async provider(

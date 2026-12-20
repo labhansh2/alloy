@@ -2,6 +2,7 @@ import { invalid, protocol } from "./errors.js";
 
 /** Snapshot shared with Go through sdk/protocol/v1.json and its Go drift test. */
 export const wire = Object.freeze({
+  httpPrefix: "/alloy/http/",
   providerPrefix: "/alloy/providers/",
   mcpPrefix: "/v1/mcp/",
   publicEndpointHeader: "Alloy-MCP-Endpoint",

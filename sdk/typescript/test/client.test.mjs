@@ -47,6 +47,120 @@ test("wire routes and limits match the Go-checked shared snapshot", () => {
   assert.deepEqual(wire, { ...fixture.routes, ...fixture.limits });
 });
 
+test("HTTP resolution uses the Go-checked access and gateway paths", async () => {
+  const { name, accessPath, basePath } = fixture.examples.http;
+  const calls = [];
+  const node = new AlloyNode({
+    ...config,
+    fetch: async (request) => {
+      calls.push(request);
+      return new Response(null, { status: 204 });
+    },
+  });
+  for (const badName of [
+    "",
+    ".",
+    "..",
+    "bad/name",
+    "bad%20name",
+    "a".repeat(129),
+  ])
+    await assert.rejects(node.http(badName), { code: "invalid_argument" });
+  assert.equal(calls.length, 0);
+
+  const connection = await node.http(name);
+  assert.equal(connection.baseURL, base + basePath);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "GET");
+  assert.equal(calls[0].url, base + accessPath);
+  assert.equal(calls[0].headers.get("Authorization"), `Bearer ${token}`);
+  assert.equal(calls[0].body, null);
+  assert.equal(connection.token, undefined);
+  assert.ok(!JSON.stringify(connection).includes(token));
+  assert.ok(!String(connection.fetch).includes(token));
+});
+
+test("HTTP resolution rejects unexpected control statuses and cancels their bodies", async () => {
+  for (const status of [200, 302, 401, 403, 500]) {
+    let canceled = false;
+    const node = new AlloyNode({
+      ...config,
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(token));
+            },
+            cancel() {
+              canceled = true;
+            },
+          }),
+          { status },
+        ),
+    });
+    await assert.rejects(
+      node.http("records"),
+      (error) =>
+        error instanceof AlloyError &&
+        error.status === status &&
+        error.code ===
+          ({ 401: "unauthorized", 403: "forbidden" }[status] ?? "http") &&
+        !String(error).includes(token),
+    );
+    assert.ok(canceled);
+  }
+});
+
+test("HTTP fetch dispatches only within its gateway and cancels redirect bodies", async () => {
+  let request;
+  let policy;
+  let canceled = false;
+  const node = new AlloyNode({
+    ...config,
+    fetch: async (input, init) => {
+      if (!input.url.endsWith("/http/redirect"))
+        return new Response(null, { status: 204 });
+      request = input;
+      policy = init;
+      return new Response(
+        new ReadableStream({
+          cancel() {
+            canceled = true;
+          },
+        }),
+        { status: 307, headers: { Location: "https://example.com/" } },
+      );
+    },
+  });
+  const connection = await node.http("records");
+  const abort = new AbortController();
+  abort.abort(token);
+  await assert.rejects(
+    connection.fetch(connection.baseURL, { signal: abort.signal }),
+    {
+      code: "aborted",
+    },
+  );
+  const native = new Request(connection.baseURL + "redirect", {
+    redirect: "follow",
+    credentials: "include",
+    headers: {
+      Authorization: "caller",
+      Cookie: "caller",
+      Cookie2: "caller",
+      "Proxy-Authorization": "caller",
+      Host: "example.com",
+    },
+  });
+  await assert.rejects(connection.fetch(native), { code: "invalid_argument" });
+  assert.ok(canceled);
+  assert.equal(request.headers.get("Authorization"), `Bearer ${token}`);
+  for (const name of ["Cookie", "Cookie2", "Proxy-Authorization", "Host"])
+    assert.equal(request.headers.get(name), null);
+  assert.equal(native.headers.get("Authorization"), "caller");
+  assert.deepEqual(policy, { redirect: "error", credentials: "omit" });
+});
+
 test("construction is inert and rejects normalized/remote URLs", () => {
   assert.throws(() => new AlloyNode(config), { code: "invalid_argument" });
   let calls = 0;

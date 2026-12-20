@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "records/42",
+    "query": "region=a%2Fb&view=summary+only",
+    "body": "{\"fields\":[\"title\",\"available\"]}"
+  },
+  "record": { "id": "42", "title": "synthetic inventory", "available": true },
+  "status": {
+    "ok": 200,
+    "notModified": 304,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "upstreamRedirect": 502
+  },
+  "blockedPaths": ["../neighbor", "%2frecords", "%252frecords", "records%5c42"]
+}

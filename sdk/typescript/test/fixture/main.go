@@ -45,6 +45,25 @@ func run() error {
 
 	var streamCanceled, redirectHits, proxyHits, proxyCredentials atomic.Int32
 
+	httpCases, err := loadHTTPFixture()
+	if err != nil {
+		return err
+	}
+
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirectHits.Add(1)
+		w.WriteHeader(204)
+	}))
+	defer collector.Close()
+
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, collector.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirect.Close()
+
+	records := httptest.NewServer(httpCases.handler(collector.URL))
+	defer records.Close()
+
 	notes := native.NewServer(&native.Implementation{Name: "fixture-notes", Version: "1"}, nil)
 	native.AddTool(notes, &native.Tool{Name: "read_note"}, func(_ context.Context, _ *native.CallToolRequest, _ struct{}) (*native.CallToolResult, any, error) {
 		return &native.CallToolResult{Content: []native.Content{&native.TextContent{Text: "synthetic notebook"}}}, nil, nil
@@ -80,7 +99,7 @@ func run() error {
 	defer upstream.Close()
 
 	tokens := map[string]string{}
-	for _, name := range []string{"sender", "worker", "observer", "denied", "revoked", "control"} {
+	for _, name := range []string{"sender", "worker", "observer", "denied", "revoked", "go-revoked", "provider-only", "invalid", "control"} {
 		tokens[name] = rand.Text() + rand.Text()
 	}
 
@@ -95,7 +114,21 @@ func run() error {
 		return err
 	}
 
+	if err := os.Setenv("ALLOY_FIXTURE_ARCHIVE_KEY", "fixture-archive-only"); err != nil {
+		return err
+	}
+
 	auth := service.APIKey{Header: "Authorization", Source: service.Environment("ALLOY_FIXTURE_UPSTREAM_KEY")}
+
+	httpNames := []string{"fixture", "inventory-archive"}
+	if err := s.AddHTTP(httpNames[0], service.HTTP{BaseURL: records.URL + "/primary", Auth: auth}); err != nil {
+		return err
+	}
+
+	archiveAuth := service.APIKey{Header: "X-Api-Key", Source: service.Environment("ALLOY_FIXTURE_ARCHIVE_KEY")}
+	if err := s.AddHTTP(httpNames[1], service.HTTP{BaseURL: records.URL + "/archive", Auth: archiveAuth}); err != nil {
+		return err
+	}
 
 	if err := s.AddProvider("fixture", provider.Config{HTTP: service.HTTP{BaseURL: upstream.URL + "/provider", Auth: auth}}); err != nil {
 		return err
@@ -112,11 +145,13 @@ func run() error {
 	subjects := []string{"input.v1", "offline.v1", "release.v1", "poison.v1", "boundary.v1"}
 
 	clients := map[string]server.Client{
-		"sender":   {Token: tokens["sender"], Events: server.EventGrants{Publish: subjects}},
-		"worker":   {Token: tokens["worker"], Providers: []string{"fixture"}, MCP: []string{"notes"}, HarnessProfiles: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"output.v1"}, Subscribe: subjects}},
-		"observer": {Token: tokens["observer"], Events: server.EventGrants{Subscribe: []string{"output.v1"}}},
-		"denied":   {Token: tokens["denied"], HarnessProfiles: []string{"fixture"}},
-		"revoked":  {Token: tokens["revoked"], Providers: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"input.v1"}}},
+		"sender":        {Token: tokens["sender"], Events: server.EventGrants{Publish: subjects}},
+		"worker":        {Token: tokens["worker"], HTTP: httpNames, Providers: []string{"fixture"}, MCP: []string{"notes"}, HarnessProfiles: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"output.v1"}, Subscribe: subjects}},
+		"observer":      {Token: tokens["observer"], Events: server.EventGrants{Subscribe: []string{"output.v1"}}},
+		"denied":        {Token: tokens["denied"], HarnessProfiles: []string{"fixture"}},
+		"revoked":       {Token: tokens["revoked"], HTTP: httpNames, Providers: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"input.v1"}}},
+		"go-revoked":    {Token: tokens["go-revoked"], HTTP: httpNames},
+		"provider-only": {Token: tokens["provider-only"], Providers: httpNames[:1]},
 	}
 	for name, client := range clients {
 		if err := s.AddClient(name, client); err != nil {
@@ -141,12 +176,22 @@ func run() error {
 
 	defer func() { cancel(); <-done }()
 
-	sender, err := node.New(node.Config{Name: "go-sender", ServerURL: "http://" + s.Addr(), ClientToken: tokens["sender"]})
+	baseURL := "http://" + s.Addr()
+
+	if err := httpCases.checkGo(ctx, s, baseURL, httpNames, tokens, collector.URL, redirect.URL); err != nil {
+		return err
+	}
+
+	if redirectHits.Load() != 0 {
+		return errors.New("unexpected credential collector request during Go HTTP test")
+	}
+
+	sender, err := node.New(node.Config{Name: "go-sender", ServerURL: baseURL, ClientToken: tokens["sender"]})
 	if err != nil {
 		return err
 	}
 
-	observer, err := node.New(node.Config{Name: "go-observer", ServerURL: "http://" + s.Addr(), ClientToken: tokens["observer"]})
+	observer, err := node.New(node.Config{Name: "go-observer", ServerURL: baseURL, ClientToken: tokens["observer"]})
 	if err != nil {
 		return err
 	}
@@ -189,7 +234,9 @@ func run() error {
 
 		switch r.URL.Path {
 		case "/publish":
-			id, err := sender.Publish(r.Context(), r.URL.Query().Get("subject"), map[string]any{"text": "from Go", "n": 2})
+			id, err := sender.Publish(r.Context(), r.URL.Query().Get("subject"), map[string]any{
+				"text": "from Go", "service": r.URL.Query().Get("service"),
+			})
 			if err != nil {
 				http.Error(w, "fixture publication failed", 500)
 				return
@@ -216,7 +263,11 @@ func run() error {
 		case "/revoke":
 			result = map[string]any{"revoked": s.RevokeClient("revoked")}
 		case "/metrics":
-			result = map[string]any{"streamCanceled": streamCanceled.Load(), "redirectHits": redirectHits.Load(), "proxyHits": proxyHits.Load(), "proxyCredentials": proxyCredentials.Load()}
+			result = map[string]any{
+				"streamCanceled": streamCanceled.Load(), "redirectHits": redirectHits.Load(),
+				"httpHits": httpCases.hits.Load(), "httpStreamCanceled": httpCases.streamCanceled.Load(),
+				"proxyHits": proxyHits.Load(), "proxyCredentials": proxyCredentials.Load(),
+			}
 		default:
 			http.NotFound(w, r)
 			return
@@ -226,17 +277,6 @@ func run() error {
 		_ = json.NewEncoder(w).Encode(result)
 	}))
 	defer control.Close()
-
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		redirectHits.Add(1)
-		w.WriteHeader(204)
-	}))
-	defer collector.Close()
-
-	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, collector.URL, http.StatusTemporaryRedirect)
-	}))
-	defer redirect.Close()
 
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxyHits.Add(1)
@@ -249,7 +289,10 @@ func run() error {
 	}))
 	defer proxy.Close()
 
-	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"serverURL": "http://" + s.Addr(), "tokens": tokens, "controlURL": control.URL, "redirectURL": redirect.URL, "proxyURL": proxy.URL}); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"serverURL": baseURL, "tokens": tokens, "httpNames": httpNames, "controlURL": control.URL,
+		"collectorURL": collector.URL, "redirectURL": redirect.URL, "proxyURL": proxy.URL,
+	}); err != nil {
 		return err
 	}
 

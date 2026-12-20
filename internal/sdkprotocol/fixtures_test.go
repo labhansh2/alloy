@@ -26,6 +26,7 @@ func TestSharedSDKProtocolFixture(t *testing.T) {
 	actual := map[string]any{
 		"version": 1,
 		"routes": map[string]any{
+			"httpPrefix":           wire.HTTPPrefix,
 			"providerPrefix":       wire.ProviderPrefix,
 			"mcpPrefix":            wire.MCPPrefix,
 			"publicEndpointHeader": wire.MCPEndpointHeader,
@@ -42,6 +43,10 @@ func TestSharedSDKProtocolFixture(t *testing.T) {
 			"leaseMilliseconds": wire.LeaseDuration.Milliseconds(),
 		},
 		"examples": map[string]any{
+			"http": map[string]string{
+				"name": "records.v1", "accessPath": wire.HTTPAccessPath("records.v1"),
+				"basePath": wire.HTTPGatewayPath("records.v1") + "/",
+			},
 			"encodedPayload": string(encodedPayload),
 			"publish":        wire.PublishRequest{Subject: sub.Subject, Payload: payload, CorrelationID: "root-event", CausationID: "previous-event"},
 			"published":      wire.Published{ID: "accepted-event"},
