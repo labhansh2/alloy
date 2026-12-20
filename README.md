@@ -20,7 +20,7 @@
 
 ### connect from typescript
 
-The [TypeScript node SDK](sdk/typescript/README.md) is an experimental, unpublished client for Go servers. It resolves providers, MCP connections and harness profiles and exchanges events. We maintain shared operations across Go and TypeScript to [test the protocol across languages](sdk/protocol/README.md). Server features can evolve independently.
+The [TypeScript node SDK](sdk/typescript/README.md) is an experimental, unpublished client for Go servers. It resolves HTTP services, providers, MCP connections and harness profiles and exchanges events. We maintain shared operations across Go and TypeScript to [test the protocol across languages](sdk/protocol/README.md). Server features can evolve independently.
 
 ### experimental cli
 

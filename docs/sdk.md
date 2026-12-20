@@ -88,7 +88,7 @@ Use `writer.baseURL`, `writer.token` and `writer.fetch` when configuring the pro
 
 ### Choosing another connection
 
-- **HTTP:** in Go, `n.HTTP(ctx, name)` returns a base URL and a client that attaches the Alloy token under that path. This is useful for an API with no dedicated Alloy adapter.
+- **HTTP:** `n.HTTP(ctx, name)` in Go and [`node.http(name, { signal })`](../sdk/typescript/README.md#general-http-services) in TypeScript resolve a base URL and authenticated native client for the named HTTP service. For example, a record lookup uses `connection.fetch(new URL("records/42", connection.baseURL), { signal })` in TypeScript. The server supplies the upstream authentication; changing the registered service behind the lookup needs no SDK update.
 - **MCP:** a client with a grant for `notes` can call `n.MCP(ctx, "notes")` and open a native session with `mcp.Connect`. The client owns session cleanup.
 - **Harness:** `n.HarnessProfile(ctx, "review")` resolves the native options and all referenced connections together. The embedded example above would need the additional registrations and grants before this call could succeed.
 
@@ -104,7 +104,7 @@ A harness profile groups native options and resource references. Resolving one m
 
 The Go server owns registration, policy, credential coordination and durable delivery. The experimental CLI composes supported registrations from a portable definition. Go applications can supply trusted runtime dependencies such as stores and authentication drivers directly.
 
-Go and TypeScript nodes use the same server for their shared operations, with language-specific cancellation and execution conventions. Named same-user discovery is available in Go; TypeScript requires explicit connection settings. For example, a Go handler can carry event lineage through its context; a TypeScript handler receives an explicit publisher bound to the delivery. [Protocol fixtures](../sdk/protocol/README.md) check interoperability across implementations. The private wire format can evolve independently of application payloads.
+Go and TypeScript nodes use the same server for their shared operations, with language-specific cancellation and execution conventions. Named same-user discovery and persistent handshake sessions are available in Go; TypeScript requires explicit connection settings and a trusted fetch. For example, a Go handler can carry event lineage through its context; a TypeScript handler receives an explicit publisher bound to the delivery. [Protocol fixtures](../sdk/protocol/README.md) check interoperability across implementations. The private wire format can evolve independently of application payloads.
 
 The [API reference](sdk-reference/README.md) describes the available surface in each language. For implementation examples, see [Go embedding](../server/README.md), [Go nodes](../node/README.md) and the [experimental TypeScript SDK](../sdk/typescript/README.md).
 
