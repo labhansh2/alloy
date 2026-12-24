@@ -170,6 +170,8 @@ test("construction is inert and rejects normalized/remote URLs", () => {
   };
   for (const serverURL of [
     base,
+    "https://example.org",
+    "https://127.0.0.1:1234/",
     "http://127.2.3.4:80/",
     "http://[::1]:1234",
     "http://[::ffff:127.0.0.1]:1234",
@@ -179,7 +181,14 @@ test("construction is inert and rejects normalized/remote URLs", () => {
   }
   for (const serverURL of [
     "http://localhost:1234",
-    "https://127.0.0.1:1234",
+    "https://example.org:0",
+    "https://example.org:",
+    "https://example.org:65536",
+    "https://example.org/./",
+    "https://u@example.org",
+    "https://example.org?",
+    "https://example.org#",
+    "https://example.org\\foo",
     "http://127.0.0.1",
     "http://127.1:1234",
     "http://2130706433:1234",
@@ -357,4 +366,19 @@ test("public MCP only accepts a validated HTTPS endpoint", async () => {
       }),
   });
   assert.equal((await n.publicMCP("notes")).url, "https://example.com/mcp");
+});
+
+test("remote MCP keeps the configured HTTPS origin and bearer", async () => {
+  const serverURL = "https://alloy.example.org:8443";
+  const n = new AlloyNode({
+    ...config,
+    serverURL,
+    fetch: async (request) => {
+      assert.equal(request.url, serverURL + "/v1/mcp/notes");
+      assert.equal(request.headers.get("authorization"), "Bearer " + token);
+      assert.equal(request.redirect, "error");
+      return new Response(null, { status: 204 });
+    },
+  });
+  assert.equal((await n.mcp("notes")).url, serverURL + "/v1/mcp/notes/http");
 });
