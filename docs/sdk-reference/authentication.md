@@ -3,7 +3,8 @@
 Import `alloy/service`. Choose one `Auth` value for each resource. The server validates the selection, coordinates setup and supplies credentials to the gateway. [Client grants](server.md#registration-and-grants) decide which Alloy clients can use the resource.
 
 - **API key or fixed bearer:** [APIKey](#api-keys) with managed storage or an explicit environment variable.
-- **Browser login:** [OAuth](#oauth) for HTTP and providers; [MCP authorization](mcp.md#declarative-mcp-authorization) for MCP.
+- **MCP over HTTP:** omit `Auth` for [native negotiation](mcp.md#native-negotiation) or select an explicit [MCP authorization mode](mcp.md#declarative-mcp-authorization). Stdio commands reject `Auth`.
+- **Browser login:** [OAuth](#oauth) for HTTP services and providers.
 - **Shared setup:** [Use](#optional-named-sharing-and-adapter-policy) a compatible named profile.
 - **Custom exchange or signing:** inject a [trusted Go driver](#trusted-driver-dependency).
 - **Public upstream:** select `NoAuth{}`. This still requires Alloy access.

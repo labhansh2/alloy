@@ -13,7 +13,8 @@ import (
 // Registration grants no access and never launches a subprocess.
 type Config struct {
 	URL string
-	// Auth selects shared declarative authentication.
+	// Auth defaults to NativeAuthorization for URL and must be nil for Command.
+	// Native negotiation requires a named server or an injected credential store.
 	// Use Authorization for MCP resource discovery, never generic service.OAuth.
 	Auth service.Auth
 

@@ -71,6 +71,10 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 			return errors.New("HTTP MCP does not accept stdio settings")
 		}
 
+		if config.Auth == nil {
+			config.Auth = mcp.NativeAuthorization{}
+		}
+
 		runtime, authID, err = s.compileAuthLocked("mcp/"+name, config.URL, config.Auth, service.Policy{Methods: []string{"api_key", "mcp_oauth", "mcp_native", "none", "custom"}})
 		if err != nil {
 			return err

@@ -1,91 +1,162 @@
 # Native MCP connections
 
-Register a Streamable HTTP endpoint or a trusted stdio command in Go and let authorized clients use its tools, prompts and resources through their ordinary MCP SDK. The server holds upstream credentials. The client authenticates to Alloy with its own token. A grant covers the **entire connection**, including tools added later.
-
-## Run a stdio server from Go
-
-Try the [self-contained example](../examples/stdio-mcp/main.go) from the repository root:
-
-```sh
-go run ./examples/stdio-mcp
-```
-
-It starts a loopback Alloy server, registers its own executable with `--stdio` and calls a tool through a normal node. Expect `hello from stdio`. No additional server, account or bridge is required.
-
-For an installed stdio command, supply `Command` instead of `URL`. For example, to run the GitHub MCP server:
-
-```go
-// Imports: "alloy/mcp", "alloy/service". Set GITHUB_TOKEN on the server.
-if err := srv.AddMCP("github", mcp.Config{
-    Command: "github-mcp-server",
-    Args:    []string{"stdio"},
-    Env: map[string]service.Source{
-        "GITHUB_PERSONAL_ACCESS_TOKEN": service.Environment("GITHUB_TOKEN"),
-    },
-    MaxSessions: 4,
-}); err != nil {
-    return err
-}
-```
-
-Grant `MCP: []string{"github"}` to a client. The node calls `n.MCP(ctx, "github")` and opens the [native session](#native-go-client) as usual. Each authorized initialization starts a separate process on the **server machine**. A filesystem or browser tool sees that machine's resources. Close sessions promptly.
-
-Use trusted executables and arguments. `Command` is an absolute path or a name on the server's trusted `PATH`. `Cwd` optionally sets an absolute working directory. Bind each required variable explicitly, including `PATH` if a launcher needs it. A missing binding or launch failure fails initialization. Diagnostics on stderr are discarded; test the command separately with the intended environment. See [limits and lifecycle](../docs/sdk-reference/mcp.md#limits).
-
-The CLI and `server.json` still register HTTP endpoints only. For stdio in those workflows, run a bridge such as [Supergateway](https://github.com/supercorp-ai/supergateway) and register its Streamable HTTP endpoint. The bridge owns the subprocess lifecycle and must be treated as trusted infrastructure.
-
-## Choose upstream authentication
-
-For HTTP upstreams, set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#experimental-cli-server-definition), a URL-only MCP resource selects native negotiation.
-
-- **Negotiate:** `mcp.NativeAuthorization{}` allows an initial `initialize` request to determine whether the server is public or requires OAuth setup. A challenge never starts a browser or replays the request.
-- **Require OAuth:** use [mcp.Authorization](#register-an-oauth-protected-mcp-endpoint) for discovery, issuer approval and tokens bound to the exact resource. A generic HTTP OAuth declaration cannot substitute for MCP authorization.
-- **Use a fixed key:** set `service.APIKey` with the header the endpoint expects, as shown below.
-- **Skip negotiation for a public endpoint:** select `service.NoAuth{}`. Clients still need an Alloy grant.
-
-See [MCP authorization](../docs/sdk-reference/mcp.md#declarative-mcp-authorization) for named profiles, protected fields and trusted Go drivers.
+Register a remote MCP endpoint with `URL` or launch a local program with `Command`. In both cases, a node resolves the connection by name and uses a native MCP client over Streamable HTTP. The Alloy server owns upstream credentials and runs any subprocesses.
 
 ## Server registration
 
-Inside a Go server setup function (`srv := server.New()`):
+Here's a Go server that gives one application access to Notion. The examples use `alloy/server`, `alloy/mcp` and, for explicit credentials, `alloy/service`.
 
 ```go
-// Imports: "alloy/mcp", "alloy/service", "alloy/server", "os".
-if err := srv.AddMCP("notes-work", mcp.Config{
-    URL:  "https://your-approved-mcp.example/mcp",
-    Auth: service.APIKey{Header: "Authorization", Source: service.Environment("NOTES_MCP_TOKEN")},
-}); err != nil {
-    return err
-}
-if err := srv.AddClient("research-app", server.Client{
-    Token: os.Getenv("ALLOY_CLIENT_TOKEN"),
-    MCP:   []string{"notes-work"},
-}); err != nil {
-    return err
-}
-return srv.Run(ctx)
-```
+func run(ctx context.Context, clientToken string) error {
+    srv := server.New(server.WithName("home"))
 
-Replace the example URL with the approved HTTPS endpoint or a literal-loopback HTTP URL. The upstream operator owns its deployment. Provision `NOTES_MCP_TOKEN` in the server environment and use a separate random [Alloy client token](../docs/sdk-reference/server.md#client-permissions) for the application. Keep both out of source files and command arguments.
+    if err := srv.AddMCP("notion", mcp.Config{
+        URL: "https://mcp.notion.com/mcp",
+    }); err != nil {
+        return err
+    }
 
-## Register an OAuth-protected MCP endpoint
+    if err := srv.AddClient("research-app", server.Client{
+        Token: clientToken,
+        MCP:   []string{"notion"},
+    }); err != nil {
+        return err
+    }
 
-Use the same gateway registration for OAuth. The SDK owns OAuth login, storage, and refresh; the application supplies settings, not protocol code:
-
-```go
-// Imports: "alloy/server", "alloy/mcp".
-srv := server.New(server.WithName("home"))
-config := mcp.Config{URL: "https://mcp.example.com/tools", Auth: mcp.Authorization{}}
-if err := srv.AddMCP("notes-work", config); err != nil {
-    return err
+    return srv.Run(ctx)
 }
 ```
 
-Grant `"notes-work"` separately with `server.Client.MCP`. Run `srv.LoginAuth(ctx, service.LoginOptions{}, "mcp/notes-work")` explicitly to authorize; startup inspects local state. Requests can reuse or renew saved credentials without opening a browser. Use a separate profile/record for each resource and account.
+`AddMCP` registers the connection. `AddClient` grants access to **all its tools**, including future additions. Give the app a separate random [Alloy client token](../docs/sdk-reference/server.md#client-permissions). To also grant the [GitHub command below](#run-a-stdio-server-from-go), register it before `AddClient` and set `MCP: []string{"notion", "github"}`.
 
-For an external or ambiguous issuer, set `Issuer` to the approved URL advertised by the upstream. If dynamic registration is unavailable, supply a registered public `ClientID` and its exact loopback `RedirectURL`. Add the scopes required by the service. See [OAuth fields and restrictions](../docs/sdk-reference/mcp.md#upstream-oauth) for metadata overrides, introspection and account continuity.
+The URL-only form negotiates authentication. For a protected endpoint like Notion, plan an [explicit login](#inspect-and-authorize-a-connection) before using its tools.
 
-The [alpha example](../examples/alpha/README.md#notion-hosted-mcp) configures Notion using this same API. See [OAuth mechanics](../docs/server.md#upstream-mcp-oauth) and the [API reference](../docs/sdk-reference/mcp.md#upstream-oauth) for credential and trust boundaries.
+## Choose upstream authentication
+
+Use these `mcp.Config` examples as alternatives in `srv.AddMCP(name, cfg)`. Replace `.example` URLs with your own endpoints. Use HTTPS, or HTTP on a literal loopback address for a local service.
+
+### Let the endpoint negotiate
+
+```go
+cfg := mcp.Config{URL: "https://mcp.notion.com/mcp"}
+```
+
+Omitting `Auth` selects `mcp.NativeAuthorization{}`, just like a URL-only [JSON definition](../docs/server.md#experimental-cli-server-definition). Alloy permits an initial `initialize` request while the endpoint's requirements are unknown. A valid result establishes public access. A `401` requires OAuth setup, even if earlier calls succeeded. Alloy never starts a browser or replays the challenged call automatically.
+
+Native negotiation and OAuth save state. Use `server.WithName("home")` as above or [inject a credential store](../docs/sdk-reference/credentials.md) for `mcp/<name>`.
+
+### Connect to a known public server
+
+```go
+cfg := mcp.Config{
+    URL:  "http://127.0.0.1:8080/mcp",
+    Auth: service.NoAuth{},
+}
+```
+
+This skips upstream negotiation and needs no credential store. The client still needs an Alloy grant.
+
+### Send a bearer token or API key
+
+```go
+cfg := mcp.Config{
+    URL: "https://notes.example/mcp",
+    Auth: service.APIKey{
+        Header: "Authorization",
+        Source: service.Environment("NOTES_MCP_TOKEN"),
+    },
+}
+```
+
+Set `NOTES_MCP_TOKEN` on the Alloy server. `Authorization` sends `Bearer <token>`. For a service expecting a raw key, change `Header` to its header name, such as `X-API-Key`. To store the key through explicit setup instead, use `Source: service.Managed()` with a named server or injected store.
+
+### Register an OAuth-protected MCP endpoint
+
+Use `Auth: mcp.Authorization{}` to require OAuth from the start. If the service advertises a separate issuer and requires a pre-registered public client, supply those settings together:
+
+```go
+cfg := mcp.Config{
+    URL: "https://notes.example/mcp",
+    Auth: mcp.Authorization{
+        Issuer:      "https://login.example",
+        ClientID:    "registered-public-client-id",
+        RedirectURL: "http://127.0.0.1:8765/oauth/callback",
+        Scopes:      []string{"notes.read"},
+    },
+}
+```
+
+Approve only an issuer advertised by the endpoint. Match the registered redirect URL exactly. Omit `ClientID` and `RedirectURL` together for dynamic registration. The [Notion example](../examples/alpha/README.md#notion-hosted-mcp) also uses introspection and account identity fields. See the [OAuth reference](../docs/sdk-reference/mcp.md#upstream-oauth) for restrictions.
+
+### Inspect and authorize a connection
+
+After registration, use the resource ID `mcp/notion` for setup and the shorter name `notion` in client grants and node lookups.
+
+```go
+status, err := srv.AuthStatus(ctx, "mcp/notion")
+if err != nil {
+    return err
+}
+fmt.Println(status.State)
+```
+
+Inspection reads local state. `unknown` means negotiation hasn't established the endpoint's requirements yet. If you know OAuth is required or see `setup_required`, run this from an explicit setup action:
+
+```go
+if err := srv.LoginAuth(ctx, service.LoginOptions{}, "mcp/notion"); err != nil {
+    return err
+}
+```
+
+An external issuer or a missing client registration may require [additional configuration](../docs/sdk-reference/mcp.md#setup-errors). Once authorized, ordinary requests can renew saved credentials without prompting.
+
+## Run a stdio server from Go
+
+For a self-contained demo, run `go run ./examples/stdio-mcp` from the repository root. The [example](../examples/stdio-mcp/main.go) starts its own child, calls a tool through a node and prints `hello from stdio`.
+
+For an installed program that speaks MCP on stdin and stdout, the minimal configuration is:
+
+```go
+cfg := mcp.Config{Command: "/opt/tools/notes-mcp"}
+```
+
+For a command that needs arguments, a working directory and a token, configure each on the server:
+
+```go
+if err := srv.AddMCP("github", mcp.Config{
+    Command: "github-mcp-server",
+    Args:    []string{"stdio"},
+    Cwd:     "/srv/workspace",
+    Env: map[string]service.Source{
+        "GITHUB_PERSONAL_ACCESS_TOKEN": service.Environment("GITHUB_TOKEN"),
+    },
+}); err != nil {
+    return err
+}
+```
+
+- **Executable:** install it on the Alloy host. Use an absolute path or a name on its trusted `PATH`. Arguments go directly to the executable. `Cwd` defaults to the server's working directory; supply an existing absolute directory to override it.
+- **Environment:** the child receives `GITHUB_PERSONAL_ACCESS_TOKEN` from the server's `GITHUB_TOKEN` at launch. Bind other variables explicitly, including `PATH` if a launcher needs it. Leave HTTP `Auth` unset.
+- **Lifetime:** each authorized initialization starts one child under the server's OS account. Its filesystem and network access are those of the host. Use trusted commands. Closing the session, expiry, revocation and shutdown stop the child.
+
+The CLI and `server.json` accept HTTP endpoints only. To use stdio there, run a trusted bridge such as [Supergateway](https://github.com/supercorp-ai/supergateway) and register its Streamable HTTP endpoint.
+
+## Limit requests and sessions
+
+Both transports accept the same five limits. For example, cap an expensive stdio program at four processes across all clients while allowing concurrent requests within a session:
+
+```go
+cfg := mcp.Config{
+    Command:               "/opt/tools/notes-mcp",
+    MaxSessions:           4,
+    SessionTTL:            time.Hour,
+    MaxConcurrentRequests: 16,
+    Timeout:               2 * time.Minute,
+    MaxRequestBytes:       2 << 20, // 2 MiB
+}
+```
+
+`SessionTTL` runs from creation, even during active use. `Timeout` bounds one exchange, including an SSE stream. Each open stream occupies a request slot, so leave room for callbacks and cancellation. Defaults are 30 minutes per session, 5 minutes per exchange, 64 concurrent exchanges, 1 MiB per upload and 16 stdio or 1,024 HTTP sessions. See [limits and lifecycle](../docs/sdk-reference/mcp.md#limits).
 
 ## Public HTTPS access
 
@@ -97,7 +168,7 @@ With a configured `*node.Node` and caller context, no `n.Run()` is needed:
 
 ```go
 // Import "alloy/mcp".
-connection, err := n.MCP(ctx, "notes-work")
+connection, err := n.MCP(ctx, "notion")
 if err != nil {
     return err
 }
@@ -119,8 +190,8 @@ For another native application, supply `connection.URL()` as its MCP Streamable 
 
 ## Troubleshooting
 
-- **Resolution succeeds but initialization fails:** check upstream availability and run explicit login when required. Resolution checks only the Alloy grant.
+- **Resolution succeeds but initialization fails:** resolution checks only the Alloy grant. For HTTP, check availability and login status. For stdio, check `Cwd` and environment bindings. Run the command separately to see diagnostics; Alloy discards child stderr.
 - **A previously valid session returns 404:** open a new session. Mappings expire and do not survive a server restart.
-- **A stream cannot start:** close unused sessions and streams, then check [capacity and timeout settings](../docs/sdk-reference/mcp.md#limits). Revocation prevents new exchanges; an admitted stream can continue.
+- **A stream cannot start:** close unused sessions and streams, then check [capacity and timeout settings](../docs/sdk-reference/mcp.md#limits). Excess requests or sessions return `503`. Revocation stops stdio sessions; admitted HTTP upstream streams can finish.
 
 See [session handling](../docs/server.md#native-mcp-connection-gateway) for how Alloy binds session IDs to clients.
