@@ -79,7 +79,7 @@ The prompt asks to find General Notes and read its metadata without modifying an
 
 The same `AddMCP(name, mcp.Config{...})` registration accepts an existing Streamable HTTP endpoint on Vercel, another HTTPS host, or a server-local loopback HTTP service. Alloy forwards to that endpoint; it does not deploy it or assume ownership of its process. Select `Auth` explicitly, register the connection before `LoginAuth`/`Run`, and grant its name through the client's `MCP` list. Fixed bearer credentials use `service.APIKey{Header: "Authorization", Source: service.Environment("MCP_TOKEN")}`; public upstreams use `service.NoAuth{}`. See [remote registration and native client examples](../../mcp/README.md).
 
-This does not add stdio subprocess support or automatically implement every remote service's OAuth flow. Other compatible services can use `mcp.Authorization` on `mcp.Config.Auth`, or inject a trusted `service.Driver` for unsupported authentication mechanisms. The default Alloy listener stays on loopback regardless of the upstream address.
+For a local subprocess in Go, use the [stdio declaration](../../mcp/README.md#run-a-stdio-server-from-go). Other compatible services can use `mcp.Authorization` on `mcp.Config.Auth`, or inject a trusted `service.Driver` for unsupported authentication mechanisms. The default Alloy listener stays on loopback regardless of the upstream address.
 
 SDK tests use mock OAuth/MCP servers and cover gateway behavior and Notion authentication; the alpha node test verifies tool discovery without invoking a tool.
 

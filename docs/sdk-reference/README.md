@@ -11,7 +11,7 @@ The [SDK guide](../sdk.md) explains how the parts fit together. For setup and ex
 
 - **[HTTP service](service.md)** — `AddHTTP` → `Client.HTTP` → `Node.HTTP`. Use the authenticated `http.Client` under the returned base URL.
 - **[Inference provider](providers.md)** — `AddProvider` → `Client.Providers` → `Node.Provider`. Use a native SDK adapter or configure its endpoint and token yourself.
-- **[Streamable HTTP MCP](mcp.md)** — `AddMCP` → `Client.MCP` → `Node.MCP`. Open a native session with `mcp.Connect`.
+- **[HTTP and stdio MCP](mcp.md)** — `AddMCP` → `Client.MCP` → `Node.MCP`. Open a native session with `mcp.Connect`.
 - **[Harness profile](harness.md)** — `AddHarnessProfile` → `Client.HarnessProfiles` → `Node.HarnessProfile`. Grant each dependency as well. The caller starts the harness.
 
 Resolution returns Alloy settings. The server rechecks access on each exchange and applies upstream credentials itself. See [request processing](../server.md#shared-http-gateway) for routing, capacity and streaming.

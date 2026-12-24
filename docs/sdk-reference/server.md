@@ -81,7 +81,7 @@ type ConnectedNode struct {
 }
 ```
 
-`RevokeClient` returns whether a binding existed and denies new authenticated operations, not already admitted work or existing idle handshake sessions.
+`RevokeClient` returns whether a binding existed and denies new authenticated operations. It signals the client’s stdio subprocesses to stop asynchronously. Other admitted work and existing handshake sessions may continue.
 
 `ConnectedNodes` snapshots observed live handshakes, not all SDK consumers, registered definitions, or running processes. Names are descriptive metadata.
 
