@@ -23,7 +23,7 @@ type Config struct {
 Set exactly one of `URL` and `Command`. Mixing transports fails registration. Both expose Streamable HTTP to nodes under the same client grants.
 
 - `URL`: fixed HTTPS or literal-loopback HTTP endpoint, without userinfo/query/fragment. Registration does not host its process or grant access.
-- `Auth`: required for HTTP in Go and rejected with `Command`. Choose a [mode](#declarative-mcp-authorization) below. A named profile must resolve to a compatible method.
+- `Auth`: defaults to `mcp.NativeAuthorization{}` for HTTP and is rejected with `Command`. Choose a [mode](#declarative-mcp-authorization) below. A named profile must resolve to a compatible method.
 - `Command`: executable resolved at registration with `exec.LookPath`. The resolved path must be absolute. Go embedding only. Stdio registrations have no HTTP auth profile or login step.
 - `Args`: passed directly, without a shell. `Cwd` defaults to the server working directory; an explicit path must be absolute. Arguments and paths cannot contain NUL.
 - `Env`: child variable names mapped to `service.Environment` references. Both names must match `[a-zA-Z_][a-zA-Z0-9_]*`. Values are read on each launch. Unset variables fail initialization. No ambient environment is copied; Go may supply OS-required variables such as Windows `SYSTEMROOT`. Registration snapshots arguments and bindings. Leave `Args`, `Env` and `Cwd` unset for HTTP.
@@ -60,7 +60,7 @@ func Connect(ctx context.Context, connection Connection) (*native.ClientSession,
 
 ## Declarative MCP authorization
 
-- **Negotiate:** `mcp.NativeAuthorization{}` selects `mcp_native`. CLI JSON selects this mode when an MCP resource omits auth.
+- **Negotiate:** omitting HTTP auth in Go or JSON selects `mcp_native`, equivalent to `mcp.NativeAuthorization{}`. In Go, configure `server.WithName` or inject a credential store for `mcp/<name>` to persist the negotiation state.
 - **Require OAuth:** `mcp.Authorization{}` selects `mcp_oauth`. Use the [fields below](#upstream-oauth) to configure issuer approval or registration. Generic `service.OAuth` is not accepted for MCP.
 - **Supply a key:** use `service.APIKey` with an explicit header. Session, negotiation, method, name, parameter and resumption fields are reserved, including for [named applications](authentication.md#optional-named-sharing-and-adapter-policy).
 - **Require no upstream credential:** `service.NoAuth{}` skips negotiation and retains Alloy authorization.

@@ -36,7 +36,17 @@ The CLI and `server.json` still register HTTP endpoints only. For stdio in those
 
 ## Choose upstream authentication
 
-For HTTP upstreams, set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#experimental-cli-server-definition), a URL-only MCP resource selects native negotiation.
+For HTTP upstreams, a URL alone selects native negotiation in Go and in a [JSON definition](../docs/server.md#experimental-cli-server-definition):
+
+```go
+// Imports: "alloy/server", "alloy/mcp".
+srv := server.New(server.WithName("home"))
+if err := srv.AddMCP("notion", mcp.Config{URL: "https://mcp.notion.com/mcp"}); err != nil {
+    return err
+}
+```
+
+Native negotiation saves its state, so use a named server or inject a credential store for `mcp/notion`. If the endpoint requires OAuth, run explicit setup with `srv.LoginAuth(ctx, service.LoginOptions{}, "mcp/notion")`. To choose a mode explicitly, set `mcp.Config.Auth`:
 
 - **Negotiate:** `mcp.NativeAuthorization{}` allows an initial `initialize` request to determine whether the server is public or requires OAuth setup. A challenge never starts a browser or replays the request.
 - **Require OAuth:** use [mcp.Authorization](#register-an-oauth-protected-mcp-endpoint) for discovery, issuer approval and tokens bound to the exact resource. A generic HTTP OAuth declaration cannot substitute for MCP authorization.

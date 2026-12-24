@@ -92,7 +92,7 @@ Each gateway exchange involves two authorities. The client presents its Alloy cr
 
 A public upstream still needs an Alloy grant. An explicit `none` declaration disables upstream setup and reports `not_required`. The gateway still strips caller credentials and enforces the endpoint and transport limits. Missing or corrupt credentials for a protected resource always fail closed.
 
-MCP also supports protocol negotiation. A URL-only JSON registration selects this mode. It starts in `unknown`, where only a single unambiguous `initialize` request can pass without credentials. A matching successful JSON or SSE result establishes public access. A 401 requires OAuth setup, including when the endpoint was previously public. The gateway never replays that operation or follows a challenge into a browser. See [MCP setup choices](../mcp/README.md#choose-upstream-authentication).
+URL-only MCP registrations in Go and JSON default to native negotiation. It starts in `unknown`, where only a single unambiguous `initialize` request can pass without credentials. A matching successful JSON or SSE result establishes public access. A 401 requires OAuth setup, including when the endpoint was previously public. The gateway never replays that operation or follows a challenge into a browser. See [MCP setup choices](../mcp/README.md#choose-upstream-authentication).
 
 ## Common service and setup lifecycle
 

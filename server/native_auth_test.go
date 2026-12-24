@@ -61,7 +61,28 @@ func TestMCPSetupPreservesSafeIssuerApprovalRequirement(t *testing.T) {
 	}
 }
 
+func TestMCPDefaultAuthRequiresStorage(t *testing.T) {
+	srv := server.New()
+
+	cfg := mcp.Config{URL: "https://example.com/mcp"}
+	if err := srv.AddMCP("notes", cfg); err == nil {
+		t.Fatal("native negotiation accepted without storage")
+	}
+
+	cfg.Auth = service.NoAuth{}
+	if err := srv.AddMCP("notes", cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMCPNativeNegotiation(t *testing.T) {
+	t.Run("default", func(t *testing.T) { testMCPNativeNegotiation(t, nil) })
+	t.Run("explicit", func(t *testing.T) { testMCPNativeNegotiation(t, mcp.NativeAuthorization{}) })
+}
+
+func testMCPNativeNegotiation(t *testing.T, auth service.Auth) {
+	t.Helper()
+
 	for _, transport := range []string{"json", "sse"} {
 		t.Run(transport, func(t *testing.T) {
 			store := &authMemoryStore{}
@@ -122,7 +143,7 @@ func TestMCPNativeNegotiation(t *testing.T) {
 			defer upstream.Close()
 
 			srv := server.New(server.WithCredentialStore("mcp/native", store))
-			if err := srv.AddMCP("native", mcp.Config{URL: upstream.URL + "/mcp", Auth: mcp.NativeAuthorization{}}); err != nil {
+			if err := srv.AddMCP("native", mcp.Config{URL: upstream.URL + "/mcp", Auth: auth}); err != nil {
 				t.Fatal(err)
 			}
 
