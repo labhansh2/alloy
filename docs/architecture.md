@@ -16,6 +16,7 @@ flowchart TB
         Access -->|Exchange| Gateway["Shared HTTP gateway"]
         Access -->|Publish or consume| Events["Event broker"]
         Events <--> DB[("SQLite")]
+        Gateway -->|stdio session| Child["Server-owned MCP process"]
         Gateway --> Auth["Upstream authentication"]
         Auth <--> Source["Managed record or explicit source"]
     end
@@ -30,7 +31,7 @@ The server checks the client's grant for the named resource. A harness profile a
 
 ### Make a native request
 
-Each exchange checks access again. The [gateway](server.md#server-request-processing) applies the resource's capacity and upload limits, prepares the request and invokes the configured authentication adapter. General HTTP and provider registrations route beneath a fixed base URL. MCP registrations use one exact endpoint and keep their own session rules. One engine handles outbound HTTP and streams the response.
+Each exchange checks access again. The [gateway](server.md#server-request-processing) applies the resource's capacity and upload limits, prepares the request and invokes the configured authentication adapter. General HTTP and provider registrations route beneath a fixed base URL. MCP registrations expose one exact endpoint. For stdio, the MCP gateway starts a server-side child per authorized session and relays JSON-RPC over pipes. One engine handles outbound HTTP and streams the response.
 
 ### Coordinate work
 

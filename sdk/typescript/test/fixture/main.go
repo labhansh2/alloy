@@ -34,6 +34,15 @@ func main() {
 }
 
 func run() error {
+	notes := native.NewServer(&native.Implementation{Name: "fixture-notes", Version: "1"}, nil)
+	native.AddTool(notes, &native.Tool{Name: "read_note"}, func(_ context.Context, _ *native.CallToolRequest, _ struct{}) (*native.CallToolResult, any, error) {
+		return &native.CallToolResult{Content: []native.Content{&native.TextContent{Text: "synthetic notebook"}}}, nil, nil
+	})
+
+	if len(os.Args) == 2 && os.Args[1] == "--stdio" {
+		return notes.Run(context.Background(), &native.StdioTransport{})
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -63,11 +72,6 @@ func run() error {
 
 	records := httptest.NewServer(httpCases.handler(collector.URL))
 	defer records.Close()
-
-	notes := native.NewServer(&native.Implementation{Name: "fixture-notes", Version: "1"}, nil)
-	native.AddTool(notes, &native.Tool{Name: "read_note"}, func(_ context.Context, _ *native.CallToolRequest, _ struct{}) (*native.CallToolResult, any, error) {
-		return &native.CallToolResult{Content: []native.Content{&native.TextContent{Text: "synthetic notebook"}}}, nil, nil
-	})
 
 	mcpHandler := native.NewStreamableHTTPHandler(func(*http.Request) *native.Server { return notes }, &native.StreamableHTTPOptions{JSONResponse: true})
 
@@ -138,6 +142,15 @@ func run() error {
 		return err
 	}
 
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	if err := s.AddMCP("local-notes", amcp.Config{Command: exe, Args: []string{"--stdio"}}); err != nil {
+		return err
+	}
+
 	if err := s.AddHarnessProfile("fixture", harness.Profile{Provider: "fixture", MCP: []string{"notes"}, Codex: &harness.CodexOptions{Model: "fixture-model", SandboxMode: "read-only"}}); err != nil {
 		return err
 	}
@@ -146,7 +159,7 @@ func run() error {
 
 	clients := map[string]server.Client{
 		"sender":        {Token: tokens["sender"], Events: server.EventGrants{Publish: subjects}},
-		"worker":        {Token: tokens["worker"], HTTP: httpNames, Providers: []string{"fixture"}, MCP: []string{"notes"}, HarnessProfiles: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"output.v1"}, Subscribe: subjects}},
+		"worker":        {Token: tokens["worker"], HTTP: httpNames, Providers: []string{"fixture"}, MCP: []string{"notes", "local-notes"}, HarnessProfiles: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"output.v1"}, Subscribe: subjects}},
 		"observer":      {Token: tokens["observer"], Events: server.EventGrants{Subscribe: []string{"output.v1"}}},
 		"denied":        {Token: tokens["denied"], HarnessProfiles: []string{"fixture"}},
 		"revoked":       {Token: tokens["revoked"], HTTP: httpNames, Providers: []string{"fixture"}, Events: server.EventGrants{Publish: []string{"input.v1"}}},

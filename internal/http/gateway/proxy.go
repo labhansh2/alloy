@@ -23,12 +23,17 @@ type Gateway struct{ *engine }
 // Exact serves one registered URL with protocol-owned session metadata.
 type Exact struct{ *engine }
 
+// Admission reserves protocol state for a bounded incoming exchange.
+type Admission interface {
+	Admit() (status int, message string)
+	Release()
+}
+
 // Session is scoped to one authorized exchange. Admit runs after request
 // capacity is acquired and before reading the body. A nonzero status rejects
 // admission. Release runs on every exit following successful admission.
 type Session interface {
-	Admit() (status int, message string)
-	Release()
+	Admission
 	RequestHeaders() http.Header
 	FilterResponse(*http.Response) error
 }
@@ -36,15 +41,21 @@ type Session interface {
 var discardLog = log.New(io.Discard, "", 0)
 
 type engine struct {
+	*Limits
 	target    *url.URL
 	transport *http.Transport
 	outbound  upstream.ResponseTransport
 	observe   func(*http.Response) error
-	timeout   time.Duration
-	maxBytes  int64
-	slots     chan struct{}
-	protocol  string
 	failure   string
+}
+
+// Limits applies the same upload, concurrency and deadline policy to network
+// forwarding and local protocol handlers.
+type Limits struct {
+	timeout  time.Duration
+	maxBytes int64
+	slots    chan struct{}
+	protocol string
 }
 
 func New(config Config) (*Gateway, error) {
@@ -62,8 +73,6 @@ func New(config Config) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	g.protocol = "HTTP"
 
 	g.failure = "upstream HTTP request failed"
 	if config.ObserveResponse != nil {
@@ -100,8 +109,29 @@ func newEngine(base string, timeout time.Duration, maxBytes int64, capacity int,
 		return nil, err
 	}
 
-	if !upstream.SafePath(u.Path) || auth.auth == nil || timeout < 0 || maxBytes < 0 {
+	if !upstream.SafePath(u.Path) || auth.auth == nil {
 		return nil, errors.New("invalid HTTP path, authentication, or limits")
+	}
+
+	limits, err := NewLimits("HTTP", timeout, maxBytes, capacity)
+	if err != nil {
+		return nil, err
+	}
+
+	transport := upstream.Transport(limits.timeout)
+	auth.base = transport
+
+	return &engine{
+		Limits:    limits,
+		target:    u,
+		transport: transport,
+		outbound:  upstream.ResponseTransport{Base: auth, ForwardTrailers: auth.protected == nil},
+	}, nil
+}
+
+func NewLimits(protocol string, timeout time.Duration, maxBytes int64, capacity int) (*Limits, error) {
+	if timeout < 0 || maxBytes < 0 {
+		return nil, errors.New("invalid HTTP limits")
 	}
 
 	if capacity < 1 || capacity > MaxConcurrentRequests {
@@ -116,17 +146,7 @@ func newEngine(base string, timeout time.Duration, maxBytes int64, capacity int,
 		maxBytes = 1 << 20
 	}
 
-	transport := upstream.Transport(timeout)
-	auth.base = transport
-
-	return &engine{
-		target:    u,
-		slots:     make(chan struct{}, capacity),
-		transport: transport,
-		timeout:   timeout,
-		maxBytes:  maxBytes,
-		outbound:  upstream.ResponseTransport{Base: auth, ForwardTrailers: auth.protected == nil},
-	}, nil
+	return &Limits{protocol: protocol, timeout: timeout, maxBytes: maxBytes, slots: make(chan struct{}, capacity)}, nil
 }
 
 func (g *engine) Close() { g.transport.CloseIdleConnections() }
@@ -137,19 +157,24 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	g.serve(w, r, nil)
+	g.serve(w, r, nil, func(w http.ResponseWriter, r *http.Request) { g.forward(w, r, nil) })
 }
 
 func (g *Exact) Serve(w http.ResponseWriter, r *http.Request, session Session) {
+	g.Limits.ServeExact(w, r, session, func(w http.ResponseWriter, r *http.Request) { g.forward(w, r, session) })
+}
+
+// ServeExact validates a fixed route before admitting the request and reading its body.
+func (g *Limits) ServeExact(w http.ResponseWriter, r *http.Request, session Admission, next http.HandlerFunc) {
 	if session == nil || r.Method == http.MethodConnect || r.Header.Get("Upgrade") != "" || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		http.Error(w, "unsupported "+g.protocol+" transport request", http.StatusBadRequest)
 		return
 	}
 
-	g.serve(w, r, session)
+	g.serve(w, r, session, next)
 }
 
-func (g *engine) serve(w http.ResponseWriter, r *http.Request, session Session) {
+func (g *Limits) serve(w http.ResponseWriter, r *http.Request, session Admission, next http.HandlerFunc) {
 	select {
 	case g.slots <- struct{}{}:
 		defer func() { <-g.slots }()
@@ -195,6 +220,10 @@ func (g *engine) serve(w http.ResponseWriter, r *http.Request, session Session) 
 	r.TransferEncoding = nil
 	r.ContentLength = int64(len(body))
 
+	next(w, r)
+}
+
+func (g *engine) forward(w http.ResponseWriter, r *http.Request, session Session) {
 	proxy := httputil.ReverseProxy{
 		Rewrite: func(p *httputil.ProxyRequest) {
 			if session != nil {

@@ -1,6 +1,6 @@
-# Streamable HTTP MCP
+# MCP connections
 
-Import `alloy/mcp`. Register a fixed upstream endpoint with `srv.AddMCP`, grant its name in `server.Client.MCP`, then resolve it with `n.MCP`. Each grant covers the connection, including future tools added upstream. See the [usage guide](../../mcp/README.md) and [session rules](../server.md#native-mcp-connection-gateway).
+Import `alloy/mcp`. Register a fixed HTTP endpoint or a trusted stdio executable with `srv.AddMCP`, grant its name in `server.Client.MCP`, then resolve it with `n.MCP`. Each grant covers the connection, including future tools added upstream. See the [usage guide](../../mcp/README.md) and [session rules](../server.md#native-mcp-connection-gateway).
 
 ## Config
 
@@ -8,6 +8,10 @@ Import `alloy/mcp`. Register a fixed upstream endpoint with `srv.AddMCP`, grant 
 type Config struct {
     URL                   string
     Auth                  service.Auth
+    Command               string
+    Args                  []string
+    Env                   map[string]service.Source
+    Cwd                   string
     Timeout               time.Duration
     MaxRequestBytes       int64
     MaxConcurrentRequests int
@@ -16,18 +20,29 @@ type Config struct {
 }
 ```
 
+Set exactly one of `URL` and `Command`. Mixing transports fails registration. Both expose Streamable HTTP to nodes under the same client grants.
+
 - `URL`: fixed HTTPS or literal-loopback HTTP endpoint, without userinfo/query/fragment. Registration does not host its process or grant access.
-- `Auth`: required in Go. Choose a [mode](#declarative-mcp-authorization) below. A named profile must resolve to a compatible method.
+- `Auth`: required for HTTP in Go and rejected with `Command`. Choose a [mode](#declarative-mcp-authorization) below. A named profile must resolve to a compatible method.
+- `Command`: executable resolved at registration with `exec.LookPath`. The resolved path must be absolute. Go embedding only. Stdio registrations have no HTTP auth profile or login step.
+- `Args`: passed directly, without a shell. `Cwd` defaults to the server working directory; an explicit path must be absolute. Arguments and paths cannot contain NUL.
+- `Env`: child variable names mapped to `service.Environment` references. Both names must match `[a-zA-Z_][a-zA-Z0-9_]*`. Values are read on each launch. Unset variables fail initialization. No ambient environment is copied; Go may supply OS-required variables such as Windows `SYSTEMROOT`. Registration snapshots arguments and bindings. Leave `Args`, `Env` and `Cwd` unset for HTTP.
 
 ### Limits
 
 - `Timeout`: entire exchange including SSE; zero selects five minutes.
 - `MaxRequestBytes`: buffered upload maximum; zero selects 1 MiB.
 - `MaxConcurrentRequests`: includes streams; zero selects 64; values above 1024 fail validation. Excess requests receive 503 independently of session limits.
-- `MaxSessions`: mappings across clients; zero selects 1024. Sessionless admissions also temporarily reserve capacity.
+- `MaxSessions`: mappings across clients; zero selects 1024 for HTTP or 16 for stdio. Sessionless admissions also temporarily reserve capacity.
 - `SessionTTL`: lifetime from creation, not idle time; zero selects 30 minutes. Expired sessions return 404 and require native reinitialization.
 
-Negative limits fail validation. Streamable HTTP JSON/SSE is supported; stdio bridging, legacy HTTP+SSE, downstream OAuth, and browser-origin access are not.
+Negative limits fail validation. Legacy HTTP+SSE, downstream OAuth and browser-origin access are unsupported.
+
+### Stdio lifecycle
+
+A valid authorized `initialize` reserves a child slot and starts one process per session. The bridge supports stateful Streamable HTTP negotiation, one JSON-RPC message per POST and streamed replies. Clients probing `server/discover` must support fallback to `initialize`. No batching or SSE replay. The SDK limits child frames to 16 MiB. Leave enough concurrent exchanges for standalone streams, callbacks and cancellation.
+
+The lifetime starts at launch and is capped by the client credential expiry. DELETE, expiry, revocation, failed initialization and server shutdown initiate cleanup. The bridge closes the pipes, allows 500 ms for exit, then kills an unresponsive child. On Unix it also cleans up the process group. Elsewhere only the direct child is managed. A crash invalidates the session; clients must initialize again. No automatic replay. See [execution trust](../security.md#native-connection-boundaries).
 
 ## Connection
 

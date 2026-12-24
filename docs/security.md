@@ -18,7 +18,7 @@ Registration and YAML validation read metadata; they are not code approval, depe
 
 Go servers can register operator-provisioned Alloy bearer tokens with separate HTTP, provider, MCP, harness-profile, and exact-subject event grants. Tokens are hashed in the in-memory client registry. Reuse across servers is unsafe; keep tokens out of repositories, URLs, shell arguments, and logs. Sharing an upstream auth profile does not share Alloy grants.
 
-Each new authorized request checks its applicable grants, expiry, and revocation. `RevokeClient` blocks subsequent admissions; it does not cancel already admitted calls/streams or terminate an idle handshake session. A token without expiry lasts until revocation/process exit. Persistent enrollment and automatic client-credential renewal are not implemented.
+Each new authorized request checks its applicable grants, expiry, and revocation. `RevokeClient` blocks subsequent admissions; it signals owned stdio sessions to stop. Other admitted calls and idle handshake sessions can continue. A token without expiry lasts until revocation/process exit. Persistent enrollment and automatic client-credential renewal are not implemented.
 
 ### Same-user access
 
@@ -51,9 +51,11 @@ Forwarding the port exposes the entire router, including unauthenticated `/healt
 Prefer gateway-backed native connection settings over exporting upstream secrets. Upstream credentials and Alloy client credentials are different authorities; resolved connection settings currently retain the client's existing Alloy grants rather than minting narrower per-resource credentials.
 
 - **HTTP and provider grants** independently cover supported HTTP operations beneath a configured upstream base URL. They do not enforce model, operation, spending, or budget limits.
-- **MCP grants** cover the whole configured connection, including new upstream tools/features. There is no per-tool filtering. Gateway session IDs are bound to the scoped client or shared local domain. Anyone with the local credential and a local session ID can use or terminate that session even without a node header. A matching label cannot open a scoped session; revocation checks on new exchanges do not cancel already admitted streams.
+- **MCP grants** cover the whole configured connection, including new upstream tools/features. There is no per-tool filtering. Gateway session IDs are bound to the scoped client or shared local domain. Anyone with the local credential and a local session ID can use or terminate that session even without a node header. A matching label cannot open a scoped session; revocation ends stdio sessions but admitted HTTP upstream streams may finish.
 - **Profiles** compose dependencies; resolving one neither grants those dependencies nor executes a harness.
 - **Destinations** are operator-approved. Caller URLs, redirects, headers, and targets must not turn the gateway into an arbitrary credential-injecting proxy. Native response bodies are not secret-scrubbed.
+
+**Stdio execution:** Registering a command in Go authorizes execution as the server OS account. A client with the connection grant can trigger it and exercise all its tools. Trust the executable, its dependencies, the working directory and the path used for resolution. Use an isolated account or sandbox for sensitive hosts. A clean environment and separate processes do not isolate files, network access or OS credentials. Bind only necessary variables. Keep secrets out of arguments. Treat tool output as potentially sensitive; a child can disclose its environment through protocol messages.
 
 Narrower controls require real protocol-aware enforcement or a restricted upstream/account, not a read-only prompt or a claim that transparent forwarding is inherently narrow. Exact forwarding and compatibility behavior belongs in the server's [provider](server.md#native-http-gateway-behavior) and [MCP](server.md#native-mcp-connection-gateway) sections.
 

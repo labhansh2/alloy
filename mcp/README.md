@@ -1,10 +1,42 @@
 # Native MCP connections
 
-Register an existing Streamable HTTP endpoint and let authorized clients use its tools, prompts and resources through their ordinary MCP SDK. The server holds upstream credentials. The client authenticates to Alloy with its own token. A grant covers the **entire connection**, including tools added later.
+Register a Streamable HTTP endpoint or a trusted stdio command in Go and let authorized clients use its tools, prompts and resources through their ordinary MCP SDK. The server holds upstream credentials. The client authenticates to Alloy with its own token. A grant covers the **entire connection**, including tools added later.
+
+## Run a stdio server from Go
+
+Try the [self-contained example](../examples/stdio-mcp/main.go) from the repository root:
+
+```sh
+go run ./examples/stdio-mcp
+```
+
+It starts a loopback Alloy server, registers its own executable with `--stdio` and calls a tool through a normal node. Expect `hello from stdio`. No additional server, account or bridge is required.
+
+For an installed stdio command, supply `Command` instead of `URL`. For example, to run the GitHub MCP server:
+
+```go
+// Imports: "alloy/mcp", "alloy/service". Set GITHUB_TOKEN on the server.
+if err := srv.AddMCP("github", mcp.Config{
+    Command: "github-mcp-server",
+    Args:    []string{"stdio"},
+    Env: map[string]service.Source{
+        "GITHUB_PERSONAL_ACCESS_TOKEN": service.Environment("GITHUB_TOKEN"),
+    },
+    MaxSessions: 4,
+}); err != nil {
+    return err
+}
+```
+
+Grant `MCP: []string{"github"}` to a client. The node calls `n.MCP(ctx, "github")` and opens the [native session](#native-go-client) as usual. Each authorized initialization starts a separate process on the **server machine**. A filesystem or browser tool sees that machine's resources. Close sessions promptly.
+
+Use trusted executables and arguments. `Command` is an absolute path or a name on the server's trusted `PATH`. `Cwd` optionally sets an absolute working directory. Bind each required variable explicitly, including `PATH` if a launcher needs it. A missing binding or launch failure fails initialization. Diagnostics on stderr are discarded; test the command separately with the intended environment. See [limits and lifecycle](../docs/sdk-reference/mcp.md#limits).
+
+The CLI and `server.json` still register HTTP endpoints only. For stdio in those workflows, run a bridge such as [Supergateway](https://github.com/supercorp-ai/supergateway) and register its Streamable HTTP endpoint. The bridge owns the subprocess lifecycle and must be treated as trusted infrastructure.
 
 ## Choose upstream authentication
 
-Set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#experimental-cli-server-definition), a URL-only MCP resource selects native negotiation.
+For HTTP upstreams, set `mcp.Config.Auth` in Go. In a [JSON definition](../docs/server.md#experimental-cli-server-definition), a URL-only MCP resource selects native negotiation.
 
 - **Negotiate:** `mcp.NativeAuthorization{}` allows an initial `initialize` request to determine whether the server is public or requires OAuth setup. A challenge never starts a browser or replays the request.
 - **Require OAuth:** use [mcp.Authorization](#register-an-oauth-protected-mcp-endpoint) for discovery, issuer approval and tokens bound to the exact resource. A generic HTTP OAuth declaration cannot substitute for MCP authorization.

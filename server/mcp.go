@@ -5,14 +5,14 @@ import (
 	"net/http"
 
 	mcpproxy "alloy/internal/mcp/proxy"
-	"alloy/internal/wire"
-
+	"alloy/internal/mcp/stdio"
 	"alloy/internal/nodesession"
+	"alloy/internal/wire"
 	"alloy/mcp"
 	"alloy/service"
 )
 
-// AddMCP registers one native Streamable HTTP upstream before Run. This does
+// AddMCP registers a Streamable HTTP endpoint or stdio command before Run. This does
 // not grant access or inspect its catalog. No processes or login flows start.
 func (s *Server) AddMCP(name string, config mcp.Config) error {
 	if err := nodesession.ValidateName(name); err != nil || name == "." || name == ".." {
@@ -30,21 +30,58 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 		return errors.New("MCP connection already registered")
 	}
 
-	runtime, authID, err := s.compileAuthLocked("mcp/"+name, config.URL, config.Auth, service.Policy{Methods: []string{"api_key", "mcp_oauth", "mcp_native", "none", "custom"}})
-	if err != nil {
-		return err
+	if (config.Command == "") == (config.URL == "") {
+		return errors.New("MCP requires exactly one URL or Command")
 	}
 
-	gateway, err := mcpproxy.New(mcpproxy.Config{
-		URL:                   config.URL,
-		Auth:                  runtime.driver.Authenticate,
-		ObserveResponse:       runtime.observeMCP,
+	settings := mcpproxy.Config{
 		Timeout:               config.Timeout,
 		MaxRequestBytes:       config.MaxRequestBytes,
 		MaxConcurrentRequests: config.MaxConcurrentRequests,
 		MaxSessions:           config.MaxSessions,
 		SessionTTL:            config.SessionTTL,
-	})
+	}
+
+	var (
+		runtime *authRuntime
+		authID  string
+		err     error
+	)
+
+	if config.Command != "" {
+		if config.Auth != nil {
+			return errors.New("stdio MCP does not accept HTTP authentication")
+		}
+
+		env := make(map[string]string, len(config.Env))
+		for key, source := range config.Env {
+			if source.Type != "environment" {
+				return errors.New("stdio MCP requires explicit environment sources")
+			}
+
+			env[key] = source.Env
+		}
+
+		settings.Command, err = stdio.Compile(config.Command, config.Args, config.Cwd, env)
+		if err != nil {
+			return err
+		}
+	} else {
+		if config.Args != nil || config.Env != nil || config.Cwd != "" {
+			return errors.New("HTTP MCP does not accept stdio settings")
+		}
+
+		runtime, authID, err = s.compileAuthLocked("mcp/"+name, config.URL, config.Auth, service.Policy{Methods: []string{"api_key", "mcp_oauth", "mcp_native", "none", "custom"}})
+		if err != nil {
+			return err
+		}
+
+		settings.URL = config.URL
+		settings.Auth = runtime.driver.Authenticate
+		settings.ObserveResponse = runtime.observeMCP
+	}
+
+	gateway, err := mcpproxy.New(settings)
 	if err != nil {
 		return err
 	}
@@ -54,7 +91,9 @@ func (s *Server) AddMCP(name string, config mcp.Config) error {
 	}
 
 	s.mcps[name] = gateway
-	s.commitAuthLocked(authID, "mcp/"+name, runtime)
+	if runtime != nil {
+		s.commitAuthLocked(authID, "mcp/"+name, runtime)
+	}
 
 	return nil
 }
@@ -90,5 +129,5 @@ func (s *Server) mcpHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gateway.ServeHTTP(w, r, client.sessionOwner())
+	gateway.ServeHTTP(w, r, mcpproxy.Owner{Key: client.sessionOwner(), Revoked: client.revoked, ExpiresAt: client.expiresAt})
 }

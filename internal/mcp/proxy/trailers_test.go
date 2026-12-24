@@ -17,7 +17,7 @@ func TestUpstreamTrailersAreNotForwarded(t *testing.T) {
 		w.Header().Set("X-Secret", "upstream-secret")
 	}, nil)
 
-	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.ServeHTTP(w, r, "alice") }))
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.ServeHTTP(w, r, Owner{Key: "alice"}) }))
 	defer local.Close()
 
 	response, err := http.Get(local.URL)

@@ -43,11 +43,13 @@ func TestRemoteNode(t *testing.T) {
 	defer upstream.Close()
 
 	srv := server.New()
+	bindStdio(t, srv, stdioConfig(t))
+
 	if err := srv.AddMCP("notes", mcp.Config{URL: upstream.URL, Auth: service.NoAuth{}}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := srv.AddClient("reader", server.Client{Token: clientToken, MCP: []string{"notes"}}); err != nil {
+	if err := srv.AddClient("http-reader", server.Client{Token: strings.Repeat("r", 48), MCP: []string{"notes"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -65,7 +67,7 @@ func TestRemoteNode(t *testing.T) {
 	roots.AddCert(proxy.Certificate())
 	x509.SetFallbackRoots(roots)
 
-	n, err := node.New(node.Config{Name: "reader", ServerURL: proxy.URL, ClientToken: clientToken})
+	n, err := node.New(node.Config{Name: "http-reader", ServerURL: proxy.URL, ClientToken: strings.Repeat("r", 48)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +77,16 @@ func TestRemoteNode(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
+
+	session, err := mcp.Connect(ctx, childConnection(t, proxy.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	if tools, err := session.ListTools(ctx, nil); err != nil || len(tools.Tools) != 1 {
+		t.Fatalf("remote stdio: %v", err)
+	}
 
 	var denied *node.AccessError
 	if _, err := n.MCP(ctx, "private"); !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {

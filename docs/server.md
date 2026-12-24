@@ -183,7 +183,7 @@ Successful setup also checks configured operations. A candidate managed key must
 
 ### Native MCP connection gateway
 
-MCP uses the same distinction between Alloy authority and upstream authority, but a separate protocol adapter. Native POST/GET/DELETE target one exact Streamable HTTP endpoint; Alloy does not catalog tools, merge catalogs, or dispatch tool methods itself. Upstream servers execute tools, and clients retain native MCP behavior within the supported transport.
+MCP uses the same distinction between Alloy authority and upstream authority, but a separate protocol adapter. Nodes use POST/GET/DELETE at one Streamable HTTP endpoint for both HTTP and stdio registrations; Alloy does not catalog tools, merge catalogs, or dispatch tool methods itself. Upstream servers execute tools, and clients retain native MCP behavior within the supported transport.
 
 ```mermaid
 flowchart LR
@@ -191,12 +191,18 @@ flowchart LR
     Hosted[Hosted consumer] -->|Published HTTPS URL and Alloy credential| Proxy[Operator HTTPS proxy]
     Proxy --> Gateway
     Gateway --> Access[Check connection grant and client-bound session]
-    Access --> Auth[Map session ID and apply upstream auth]
+    Access -->|stdio| Child[One process per session]
+    Child -->|JSON-RPC over pipes| Gateway
+    Access -->|HTTP| Auth[Map session ID and apply upstream auth]
     Auth --> Upstream[Fixed MCP upstream]
     Upstream -->|Native JSON / SSE responses| Gateway
 ```
 
 For hosted MCP, configure a node with the trusted HTTPS origin and a dedicated token granting only the required MCP connection. Resolve it with `MCP` and pass the endpoint and token to the hosted consumer. It receives all grants on that token.
+
+For a [stdio command](../mcp/README.md#run-a-stdio-server-from-go), Alloy launches a child on the server only after grant checks and a valid initialization request. A random session ID binds the process to its client. The bridge routes replies by JSON-RPC ID and delivers server requests and notifications over an open GET stream or active POST. The default limit is 16 sessions per registration, including pending starts. Termination, revocation, expiry and shutdown stop the child. See [stdio lifecycle](sdk-reference/mcp.md#stdio-lifecycle).
+
+For HTTP upstreams:
 
 - **Messages:** preserve JSON-RPC bodies, request IDs, protocol negotiation headers, JSON/SSE, SSE IDs/`Last-Event-ID`, and native `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` headers. Arbitrary caller headers, credentials, cookies, forwarding identity, queries, and trailers are not forwarded. After authentication, the gateway checks that the exact destination, HTTP method, and protected headers (including any translated session ID) are unchanged. Adding, deleting, or replacing protected metadata fails with 502 before upstream contact. Native resource/elicitation URLs are not rewritten or automatically brokered.
 - **Sessions:** replace upstream IDs with random gateway IDs bound to client and connection. Unknown, foreign, expired, or invalidated sessions return 404. An upstream ID change fails closed; successful DELETE/upstream 404 removes the mapping. Sessionless upstreams remain sessionless. Mappings are in memory and disappear on restart; expiry does not issue upstream DELETE.
@@ -204,7 +210,7 @@ For hosted MCP, configure a node with the trusted HTTPS origin and a dedicated t
 - **Response metadata and failures:** suppress upstream informational responses and all response trailers. Allow only supported final transport headers, with session IDs translated as above. Reject redirects/upgrades, queries, and invalid session headers. Upstream 401 becomes sanitized 502; other supported native errors pass through.
 - **Admission:** defaults are five-minute exchanges, 1 MiB buffered uploads, 64 concurrent exchanges, 1024 session mappings, and 30-minute mapping lifetime from creation. Sessionless traffic also reserves capacity while admitted. Full capacity returns 503 without retries; expiry requires native reinitialization, not gateway replay.
 
-Per-tool grants, content filtering, output-size caps, fairness/rate/spending quotas, stdio ownership/bridging, legacy HTTP+SSE, browser access, and downstream OAuth are not implemented. Tests cover native Go SDK JSON/SSE, stateful/sessionless exchanges, protocol versions `2025-11-25` and `2026-07-28`, and gateway isolation/cancellation/limits—not every native feature or harness. See [MCP settings](sdk-reference/mcp.md) and [native usage](../mcp/README.md).
+Per-tool grants, content filtering, output-size caps, fairness/rate/spending quotas, legacy HTTP+SSE, browser access, and downstream OAuth are not implemented. Tests cover native Go SDK JSON/SSE, stateful/sessionless exchanges, protocol versions `2025-11-25` and `2026-07-28`, and gateway isolation/cancellation/limits—not every native feature or harness. See [MCP settings](sdk-reference/mcp.md) and [native usage](../mcp/README.md).
 
 ### Upstream MCP OAuth
 
@@ -264,7 +270,7 @@ The server leases deliveries and records acknowledgments/failures; unfinished le
 
 - `server/` resolves grants, binds authentication profiles and coordinates setup. `auth_binding.go` validates every consumer before reuse; `auth_methods.go` constructs the driver. `http_connection.go` registers HTTP and provider connections and keeps per-resource evidence.
 - `internal/http/gateway` runs one exchange engine. `internal/http` supplies outbound transports, shared request preparation, key and OAuth/OIDC mechanics and probes. `internal/provider/presets` supplies provider defaults and policy, including OpenAI SIWC.
-- `internal/mcp/proxy` owns MCP method and metadata policy, session admission and translation. `internal/mcp/auth` owns discovery, resource-bound authorization and native negotiation.
+- `internal/mcp/proxy` owns MCP method and metadata policy, session admission and translation. `internal/mcp/stdio` owns process execution and bidirectional message routing. `internal/mcp/auth` owns discovery, resource-bound authorization and native negotiation.
 - `credentials` exposes locked records. `internal/credentialstore` provides encrypted persistence. `internal/events` coordinates deliveries, `internal/nodesession` handles the optional handshake and `internal/wire` defines the private protocol. Dependency checks live in `internal/architecture`.
 
 ## Proposed capabilities

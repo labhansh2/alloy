@@ -104,25 +104,30 @@ check(redir.status === 502, "provider upstream redirect was followed");
 await redir.body.cancel();
 pass("native OpenAI SDK, credential separation, errors and redirects");
 
-const m = await worker.mcp("notes");
-const client = new Client({ name: "typescript-conformance", version: "1" });
-await client.connect(
-  new StreamableHTTPClientTransport(new URL(m.url), { fetch: m.fetch }),
-);
-try {
-  const tools = await client.listTools();
-  check(
-    tools.tools.some((t) => t.name === "read_note"),
-    "native MCP catalog missing",
-  );
-  const note = await client.callTool({ name: "read_note", arguments: {} });
-  check(
-    !note.isError && note.content[0].text === "synthetic notebook",
-    "native MCP tool result changed",
-  );
-} finally {
-  await client.close();
+for (const name of ["notes", "local-notes"]) {
+  const m = await worker.mcp(name);
+  const client = new Client({ name: "typescript-conformance", version: "1" });
+  const transport = new StreamableHTTPClientTransport(new URL(m.url), {
+    fetch: m.fetch,
+  });
+  await client.connect(transport);
+  try {
+    const tools = await client.listTools();
+    check(
+      tools.tools.some((t) => t.name === "read_note"),
+      "native MCP catalog missing",
+    );
+    const note = await client.callTool({ name: "read_note", arguments: {} });
+    check(
+      !note.isError && note.content[0].text === "synthetic notebook",
+      "native MCP tool result changed",
+    );
+  } finally {
+    if (name === "local-notes") await transport.terminateSession();
+    await client.close();
+  }
 }
+const m = await worker.mcp("notes");
 const profile = await worker.harnessProfile("fixture");
 check(
   profile.profile.codex.model === "fixture-model" &&
@@ -138,7 +143,10 @@ await rejects(() => denied.provider("fixture"), "forbidden", 403);
 await rejects(() => denied.mcp("notes"), "forbidden", 403);
 await rejects(() => denied.subscribe("stolen", "input.v1"), "forbidden", 403);
 await rejects(() => worker.publish("private.v1", null), "forbidden", 403);
-pass("native MCP SDK, profiles and independent dependency/subject grants");
+await rejects(() => denied.mcp("local-notes"), "forbidden", 403);
+pass(
+  "native MCP SDK with HTTP and stdio upstreams, profiles and independent dependency/subject grants",
+);
 
 const [primary, archive] = settings.httpNames;
 const beforeHTTP = (await control("/metrics")).httpHits;
