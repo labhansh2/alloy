@@ -2,7 +2,7 @@
 
 Import `alloy/server`. A server owns registrations, client grants, credential coordination and durable events. Methods are safe for concurrent use. Do not copy a server.
 
-Configure the server before calling `Run`. Register named auth profiles first, resources second, then harness profiles and clients. Set any event storage and tunnel options before startup. Finish [setup](#explicit-authentication) before calling `Run`, or start it after the server is running. `Run` rejects startup during an active login on the same server instance.
+Configure the server before calling `Run`. Register named auth profiles first, resources second, then harness profiles and clients. Set any event storage and listener options before startup. Finish [setup](#explicit-authentication) before calling `Run`, or start it after the server is running. `Run` rejects startup during an active login on the same server instance.
 
 ## Construction and lifecycle
 
@@ -87,7 +87,7 @@ type ConnectedNode struct {
 
 ### Same-user access
 
-`WithAccess(SameUser())` opts into full resource access for any process that can read the private binding. Use it with a case-sensitive `WithName` of 1–63 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. `Run` rejects an absent or invalid discovery name, a zero or repeated `Access` policy, a conflicting name reservation, or a configured public tunnel. `EnableTunnel` rejects a server already configured for same-user access.
+`WithAccess(SameUser())` opts into full resource access for any process that can read the private binding. Use it with a case-sensitive `WithName` of 1–63 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. `Run` rejects an absent or invalid discovery name, a zero or repeated `Access` policy, a conflicting name reservation, or a non-loopback listener.
 
 At startup `Run` exclusively reserves the name in the private Alloy root (`ALLOY_HOME`, default `~/.alloy`). It generates a fresh random resource bearer and publishes a private, loopback-only binding before signaling readiness. A [node using `ServerName`](node.md#configuration-and-construction) resolves that binding without CLI configuration or explicit credentials. Recreate the node and its native clients after restart. The runtime credential and generation rotate; stable credentials and events still follow the configured storage namespace or event path.
 
@@ -96,17 +96,20 @@ At startup `Run` exclusively reserves the name in the private Alloy root (`ALLOY
 ## Running the server
 
 ```go
+func WithListenAddr(address string) Option
 func (s *Server) Run(ctx context.Context) error
 func (s *Server) Ready() <-chan struct{}
 func (s *Server) Addr() string
 func (s *Server) LocalGeneration() string
 ```
 
-`Run` binds `127.0.0.1` on an available port and blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
+`WithListenAddr` sets the HTTP listener (default `127.0.0.1:0`). `Run` requires a literal IP and numeric port (0–65535); bracket IPv6 addresses and omit zone identifiers. Port zero selects an available port. The last option wins. `Addr` returns the actual bound address. A wildcard bind such as `0.0.0.0:8080` can expose every route; restrict inbound traffic to a trusted TLS proxy. See [remote access](../../server/README.md#remote-access).
+
+`Run` blocks until cancellation/failure. Capabilities can remain unavailable pending setup without blocking unrelated capabilities. Caller cancellation normally returns nil; startup/serving/shutdown failures are returned. An instance runs once, even after failed startup; repeat calls return `ErrAlreadyRun`.
 
 Before binding, `Run` makes a best-effort scan for nonfatal auth warnings without renewing or contacting upstreams. The scan shares one 100 ms budget across all profiles, shortened by the `Run` context. If another instance's setup holds a credential lock, the scan stops when its budget expires and does not report a timed-out profile as unavailable. Warnings can omit profiles; use [`AuthStatus`](#explicit-authentication) with your own deadline to inspect specific resources. The scan is synchronous: [custom inspectors](authentication.md#trusted-driver-dependency) must return promptly when their context ends.
 
-`Ready` closes after local serving is prepared and any same-user binding has been published. It stays closed after shutdown and stays open if local startup fails before that point. Tunnel startup is independent. Observe `Run`'s result/context as well. `Addr` is empty before readiness. `LocalGeneration` is empty until same-user readiness and for servers without same-user access; it returns the non-secret generation of this instance. Both retain their last values after shutdown and do not indicate liveness.
+`Ready` closes after local serving is prepared and any same-user binding has been published. It stays closed after shutdown and stays open if local startup fails before that point. Observe `Run`'s result/context as well. `Addr` is empty before readiness. `LocalGeneration` is empty until same-user readiness and for servers without same-user access; it returns the non-secret generation of this instance. Both retain their last values after shutdown and do not indicate liveness.
 
 On shutdown the server withdraws its resource binding, stops serving and closes its owned resources before releasing the name. If the process exits without cleanup, discovery rejects the abandoned binding and the next successful reservation removes it. The CLI publishes a separate control record for its own live generation. Embedded servers have no CLI control listener.
 
@@ -156,16 +159,3 @@ Unversioned stores with subscriptions block opening until the operator [attribut
 ### Event logging
 
 `SetEventLogger` requires a nonnil logger and at least one exact subject, before `Run` and outside login. It logs accepted IDs/subjects, never payloads, best-effort after commit. The caller owns the destination; this is not an acknowledgment journal. See [event coordination](../server.md#event-coordination-and-storage) and [node delivery semantics](node.md#durable-events).
-
-## Public MCP exposure
-
-```go
-func (s *Server) EnableTunnel(open tunnel.Opener) error
-func (s *Server) TunnelReady() <-chan struct{}
-func (s *Server) TunnelURL() string
-func (s *Server) PublicMCPURL(name string) (string, error)
-```
-
-Configure a nonnil opener before `Run`/outside login. It starts only during `Run`, after startup auth handling, and requires at least one MCP registration. Only MCP access/native routes are published; HTTP/provider/event/health/session routes remain local.
-
-`TunnelReady` closes on a validated HTTPS origin; it stays open when disabled or startup fails. Observe `Run`/context as well. `TunnelURL` and registered `PublicMCPURL` retain last values after shutdown, not proof of liveness. Local `Ready`/`Addr` retain their separate meanings. Tunnel failure stops the server; cancellation closes its owned session. See [tunnel API](tunnel.md).

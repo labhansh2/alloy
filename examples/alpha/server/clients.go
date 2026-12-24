@@ -43,8 +43,19 @@ func addClients(srv *server.Server, hasAPIKey bool) error {
 			return errors.New("ALLOY_MCP_API_TOKEN requires server-side OPENAI_API_KEY")
 		}
 
+		hostedToken := os.Getenv("ALLOY_HOSTED_MCP_TOKEN")
+		if hostedToken == "" {
+			return errors.New("ALLOY_MCP_API_TOKEN requires a separate ALLOY_HOSTED_MCP_TOKEN")
+		}
+
 		if err := srv.AddClient("mcp-call-api-node", server.Client{
-			Token: apiToken, Providers: []string{"openai-api"}, MCP: []string{"notion"},
+			Token: apiToken, Providers: []string{"openai-api"},
+		}); err != nil {
+			return err
+		}
+
+		if err := srv.AddClient("hosted-notion", server.Client{
+			Token: hostedToken, MCP: []string{"notion"},
 		}); err != nil {
 			return err
 		}

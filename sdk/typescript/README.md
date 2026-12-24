@@ -2,7 +2,7 @@
 
 An **experimental, unpublished** ESM client for consuming a Go Alloy server. We maintain this client alongside Go to check [shared protocol behavior](../protocol/README.md) across languages. Server embedding stays in Go. It has no runtime dependencies or Node/Bun/Deno imports. The core uses Web `Request`/`Response`, `URL`, `Headers`, streams, `TextEncoder`/`TextDecoder`, timers and `AbortSignal.any`. Runtime-specific filesystem discovery, CLI bindings and harness/process execution are not part of this package.
 
-Implemented: HTTP, provider and MCP (local and public) connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
+Implemented: HTTP, provider and MCP connection resolution, harness profiles, durable event publishing and subscription handlers. Construction performs no network/filesystem I/O and starts no background session or process. No server implementation, login flow, grants/credential issuance, automatic retries/reconnection or browser access is added.
 
 Start a server with the [Go SDK](../../server/README.md) and supply the client with an explicit URL and scoped token. Same-user discovery by server name is a Go node feature. The experimental CLI can also compose supported resources from [`server.json`](../../docs/server.md#experimental-cli-server-definition); the TypeScript package does not author or configure servers.
 
@@ -28,7 +28,7 @@ const node = new AlloyNode({
 });
 ```
 
-Configure the Go server with `AddHTTP`, `AddProvider`, `AddMCP` or `AddHarnessProfile` and use `AddClient` to grant access separately. `clientToken` is an Alloy credential, not a provider key; supply 32–4096 printable non-whitespace ASCII characters. Generate tokens randomly, use distinct tokens per client/server and provision them through protected configuration; the SDK does not issue them. Display names are not identity. URLs must use a literal loopback IP and explicit port, or the exact `host.docker.internal` container exception. Remote IPs, `localhost`, user credentials, paths, queries and fragments are rejected.
+Configure the Go server with `AddHTTP`, `AddProvider`, `AddMCP` or `AddHarnessProfile` and use `AddClient` to grant access separately. `clientToken` is an Alloy credential, not a provider key; supply 32–4096 printable non-whitespace ASCII characters. Generate tokens randomly, use distinct tokens per client/server and provision them through protected configuration; the SDK does not issue them. Display names are not identity. Set `serverURL` to a trusted HTTPS origin such as `https://alloy.example.com`. HTTP requires a literal loopback IP or exact `host.docker.internal` with an explicit port. Omit credentials, non-root paths, queries and fragments.
 
 ### Choose the transport explicitly
 
@@ -97,7 +97,7 @@ try {
 }
 ```
 
-`connection.fetch` sends the token only to the exact configured MCP endpoint. There is no total client timeout cutting off SSE; native clients/callers own cancellation and stream/session cleanup. `node.publicMCP(name)` resolves the existing MCP-only tunnel's HTTPS endpoint, when explicitly enabled and ready. Public tunnel/native hosted-model execution is not exercised by the local integration suite.
+`connection.fetch` sends the token only to the exact configured MCP endpoint. There is no total client timeout cutting off SSE; native clients/callers own cancellation and stream/session cleanup.
 
 `node.harnessProfile(name, {signal})` returns `{profile, provider, mcp}`, where `mcp` is a `ReadonlyMap<string, MCPConnection>`. Resolution checks the profile and every dependency in one request. It neither probes upstream readiness nor starts a harness. Connection-wide MCP grants include write tools and future tools; a read-only prompt is not authorization. The [Codex relay](../../examples/alpha/events.md#run-the-codexopencode-event-relay) resolves a profile and runs the native Codex SDK in its own JavaScript process without a Go launcher. That example is Node-specific; the core is not.
 

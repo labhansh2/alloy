@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,9 +37,8 @@ type Config struct {
 	ServerName string
 	// Name is descriptive metadata, not proof of identity or a unique registration.
 	Name string
-	// ServerURL is an HTTP base URL with a literal loopback IP and explicit port,
-	// or Docker's host.docker.internal alias for a container reaching its host.
-	// Other remote URLs and hostnames are not supported.
+	// ServerURL is an HTTPS origin, or HTTP on a literal loopback IP or
+	// host.docker.internal with an explicit port.
 	ServerURL string
 	// ClientToken is a protected Alloy credential, never an upstream API key.
 	// Empty permits only an anonymous handshake, not provider, MCP, or event access.
@@ -64,6 +65,13 @@ type Node struct {
 	started   bool
 }
 
+// Match the original authority before URL parsers can normalize paths or escapes.
+var serverOrigin = regexp.MustCompile(`^https?://(\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9._-]+)(:[0-9]+)?/?$`)
+
+// A numeric final label can be interpreted as a noncanonical IPv4 address
+// by URL parsers in native clients. Require a parsed IP in that case.
+var numericHostSuffix = regexp.MustCompile(`(?i)(^|\.)([0-9]+|0x[0-9a-f]*)\.?$`)
+
 // New validates configuration without starting processes or making connections.
 func New(config Config) (*Node, error) {
 	if config.ServerName != "" {
@@ -89,18 +97,20 @@ func New(config Config) (*Node, error) {
 	}
 
 	u, err := url.Parse(config.ServerURL)
-	if err != nil {
+	if err != nil || !serverOrigin.MatchString(config.ServerURL) {
 		return nil, errors.New("invalid Alloy server URL")
 	}
 
-	ip := net.ParseIP(u.Hostname())
-	containerHost := u.Hostname() == "host.docker.internal"
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	local := host == "host.docker.internal" || ip.IsLoopback()
 
 	port, portErr := strconv.Atoi(u.Port())
-	if u.Scheme != "http" || (!containerHost && (ip == nil || !ip.IsLoopback())) ||
-		portErr != nil || port < 1 || port > 65535 || u.User != nil ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("server URL must be an HTTP loopback IP or host.docker.internal with an explicit port and no credentials, path, query, or fragment")
+	if (ip == nil && numericHostSuffix.MatchString(host)) ||
+		(u.Host[0] == '[' && (ip == nil || !strings.Contains(host, ":"))) ||
+		(u.Port() != "" && (portErr != nil || port < 1 || port > 65535)) ||
+		(u.Scheme == "http" && (!local || u.Port() == "")) {
+		return nil, errors.New("expected an HTTPS server origin or local HTTP with an explicit port")
 	}
 
 	for _, c := range config.ClientToken {
@@ -111,7 +121,13 @@ func New(config Config) (*Node, error) {
 
 	u.Path = ""
 	baseURL := u.String()
+
 	u.Path = wire.NodeSessionPath
+	if u.Scheme == "https" {
+		u.Scheme = "wss"
+	} else {
+		u.Scheme = "ws"
+	}
 
 	return &Node{name: config.Name, endpoint: u.String(), serverURL: baseURL, token: config.ClientToken, ready: make(chan struct{})}, nil
 }
@@ -163,7 +179,7 @@ func (n *Node) Run(ctx context.Context) error {
 }
 
 func (n *Node) run(ctx context.Context) error {
-	// Do not route local connections through environment-configured proxies or
+	// Do not route connections through environment-configured proxies or
 	// follow redirects to a host outside the explicitly selected server.
 	client := upstream.Client(0)
 

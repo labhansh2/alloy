@@ -1,0 +1,110 @@
+package node_test
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"alloy/mcp"
+	"alloy/node"
+	"alloy/server"
+	"alloy/service"
+)
+
+func TestRemoteNode(t *testing.T) {
+	// Isolate the test CA: fallback roots are process-wide and can only be set once.
+	if os.Getenv("ALLOY_TEST_TLS_CHILD") != "1" {
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRemoteNode$")
+
+		cmd.Env = append(os.Environ(), "ALLOY_TEST_TLS_CHILD=1", "GODEBUG=x509usefallbackroots=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+
+		return
+	}
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "event: message\ndata: {}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+
+	srv := server.New()
+	if err := srv.AddMCP("notes", mcp.Config{URL: upstream.URL, Auth: service.NoAuth{}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := srv.AddClient("reader", server.Client{Token: clientToken, MCP: []string{"notes"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	start(t, srv.Run, srv.Ready())
+
+	target, err := url.Parse("http://" + srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+	defer proxy.Close()
+
+	roots := x509.NewCertPool()
+	roots.AddCert(proxy.Certificate())
+	x509.SetFallbackRoots(roots)
+
+	n, err := node.New(node.Config{Name: "reader", ServerURL: proxy.URL, ClientToken: clientToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stop := start(t, n.Run, n.Ready())
+	defer stop()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var denied *node.AccessError
+	if _, err := n.MCP(ctx, "private"); !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
+		t.Fatal("unexpected access")
+	}
+
+	c, err := n.MCP(ctx, "notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c.URL() != proxy.URL+"/v1/mcp/notes/http" {
+		t.Fatal("MCP origin changed")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", c.URL(), strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"test"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Accept", "text/event-stream")
+
+	resp, err := c.HTTPClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	b := make([]byte, 6)
+	if _, err := io.ReadFull(resp.Body, b); err != nil || string(b) != "event:" {
+		t.Fatalf("stream: %s %v", resp.Status, err)
+	}
+}

@@ -113,8 +113,22 @@ The [upgrade](../docs/sdk-reference/server.md#legacy-event-recovery) keeps produ
 
 ## Run and stop
 
-`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. After readiness, pass `"http://" + srv.Addr()` to scoped clients. If same-user access is enabled, the private resource binding is available at readiness. On graceful shutdown the server withdraws it before closing resources and releases its name last. A stale record after a crash does not resolve. After either kind of restart, create a fresh node and discard any old resolved native clients. See [lifecycle guarantees](../docs/sdk-reference/server.md#running-the-server).
+`Run` blocks until cancellation or failure. When starting it in a goroutine, monitor its result alongside `srv.Ready()` and cancellation. For the default loopback listener, after readiness pass `"http://" + srv.Addr()` to scoped clients. If same-user access is enabled, the private resource binding is available at readiness. On graceful shutdown the server withdraws it before closing resources and releases its name last. A stale record after a crash does not resolve. After either kind of restart, create a fresh node and discard any old resolved native clients. See [lifecycle guarantees](../docs/sdk-reference/server.md#running-the-server).
 
-An optional [MCP tunnel](../tunnel/README.md) has separate readiness and requires scoped access. Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.
+Cancel the context and wait for `Run` to return before exiting. Construct a fresh server for a restart.
 
 See the [Alpha server](../examples/alpha/README.md#run) for a runnable setup and the [server reference](../docs/sdk-reference/server.md) for lifecycle and grant contracts.
+
+## Remote access
+
+For an operator-managed reverse proxy or tunnel on the same machine, choose a predictable loopback port:
+
+```go
+srv := server.New(server.WithListenAddr("127.0.0.1:8080"))
+```
+
+Register scoped clients before `Run`. Keep `SameUser()` servers private. To serve a container or cloud host behind a load balancer, bind a private IP or explicitly use `0.0.0.0:8080`. Restrict that HTTP port to the trusted proxy and secure the network between them.
+
+Terminate TLS at the proxy. Forward the original paths and authorization headers, support WebSocket upgrades and allow streaming responses without buffering. Forwarding the port makes **all routes** reachable unless the proxy filters them. See [security boundaries](../docs/security.md#remote-access) and the [external ngrok example](../examples/alpha/inference.md#publish-mcp-through-ngrok).
+
+Give remote nodes the trusted HTTPS origin, for example `https://alloy.example.com`, and their own scoped token. The same `MCP`, `Provider` and `HTTP` methods resolve against that origin. `Ready` only covers Alloy startup; the operator starts, monitors and stops the proxy separately.

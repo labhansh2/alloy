@@ -51,7 +51,7 @@ Delivery is at least once. Handle duplicates and keep side effects idempotent: p
 
 ## Deployment boundary
 
-The default server listens on loopback. An embedded application's `Run` owns the lifetime of its opt-in same-user binding. The binding is local resource authority; only a CLI-managed daemon has the separate CLI control listener. A Go server can explicitly publish [authenticated MCP routes](sdk-reference/server.md#public-mcp-exposure) through an HTTPS tunnel. Other routes remain local. [Same-user access](sdk-reference/server.md#same-user-access) cannot coexist with a public tunnel.
+The default server listens on loopback. An embedded application's `Run` owns the lifetime of its opt-in same-user binding. The binding is local resource authority; only a CLI-managed daemon has the separate CLI control listener. For remote access, the operator routes HTTPS and WebSocket upgrades to the same HTTP listener. [Same-user access](sdk-reference/server.md#same-user-access) requires loopback. See [network boundaries](security.md#network-and-transport).
 
 ## Proposed communication and discovery
 

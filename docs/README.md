@@ -9,7 +9,7 @@ Choose a starting point:
 
 ## Integration guides
 
-[HTTP and authentication](../service/README.md) · [Providers](../provider/README.md) · [MCP](../mcp/README.md) · [Harness profiles](../harness/README.md) · [Credential storage](../credentials/README.md) · [Tunnels](../tunnel/README.md)
+[HTTP and authentication](../service/README.md) · [Providers](../provider/README.md) · [MCP](../mcp/README.md) · [Harness profiles](../harness/README.md) · [Credential storage](../credentials/README.md)
 
 ## Design and history
 

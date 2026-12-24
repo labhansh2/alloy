@@ -5,7 +5,6 @@ export const wire = Object.freeze({
   httpPrefix: "/alloy/http/",
   providerPrefix: "/alloy/providers/",
   mcpPrefix: "/v1/mcp/",
-  publicEndpointHeader: "Alloy-MCP-Endpoint",
   profilePrefix: "/v1/harness/profiles/",
   publishPath: "/v1/events",
   subscribePath: "/v1/events/subscriptions",
@@ -65,39 +64,33 @@ function loopback(host: string): boolean {
 export function serverURL(value: string): string {
   // Validate the original spelling: WHATWG URL would normalize 127.1, octal IPs,
   // dot segments and missing/default ports before we could reject them.
-  const match = /^http:\/\/(\[[^\]]+\]|[^:/?#]+):(\d+)(\/?)$/.exec(value);
+  const match =
+    /^(https?):\/\/(\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9._-]+)(?::(\d+))?\/?$/.exec(
+      value,
+    );
   if (
     !match ||
     match[0] !== value ||
-    !loopback(match[1]!) ||
-    Number(match[2]) < 1 ||
-    Number(match[2]) > 65535
+    (match[1] === "http" && (!loopback(match[2]!) || !match[3])) ||
+    (match[3] !== undefined &&
+      (Number(match[3]) < 1 || Number(match[3]) > 65535))
   ) {
     invalid(
-      "Server URL requires an HTTP loopback IP or host.docker.internal, explicit port and no credentials, path, query or fragment",
+      "Expected an HTTPS server origin or local HTTP with an explicit port",
     );
   }
   try {
-    return new URL(value).origin;
+    const url = new URL(value);
+    // Reject shorthand and octal IPv4 authorities normalized by WHATWG.
+    if (
+      !match[2]!.startsWith("[") &&
+      url.hostname !== match[2]!.toLowerCase()
+    ) {
+      invalid("Invalid Alloy server hostname");
+    }
+    return url.origin;
   } catch {
     return invalid("Invalid Alloy server URL");
-  }
-}
-
-export function publicEndpoint(value: string | null): string {
-  if (!value || value.includes("?") || value.includes("#")) protocol();
-  try {
-    const url = new URL(value);
-    if (
-      url.protocol !== "https:" ||
-      !url.hostname ||
-      url.username ||
-      url.password
-    )
-      protocol();
-    return url.href;
-  } catch {
-    return protocol();
   }
 }
 

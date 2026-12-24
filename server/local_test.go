@@ -20,7 +20,6 @@ import (
 	"alloy/node"
 	"alloy/provider"
 	"alloy/service"
-	"alloy/tunnel"
 )
 
 func TestLocalAccessIsExplicitAndFull(t *testing.T) {
@@ -166,27 +165,6 @@ func TestLocalEventOwnersDoNotCollapse(t *testing.T) {
 			t.Fatal("local node event owner lost")
 		}
 	}
-}
-
-func TestLocalAuthorityCannotBeTunneled(t *testing.T) {
-	open := func(context.Context, string) (tunnel.Session, error) {
-		t.Fatal("opener called during configuration")
-		return nil, nil
-	}
-
-	first := New(WithName("work"), WithAccess(SameUser()))
-
-	if err := first.EnableTunnel(open); err == nil {
-		t.Fatal("local authority exposed through tunnel")
-	}
-
-	second := New(WithName("work"))
-	if err := second.EnableTunnel(open); err != nil {
-		t.Fatal(err)
-	}
-
-	WithAccess(SameUser())(second)
-	requireStartupFailure(t, second, "same-user access cannot be combined with a public tunnel")
 }
 
 func TestNamedServerDoesNotPublishByDefault(t *testing.T) {

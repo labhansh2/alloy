@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -22,13 +23,12 @@ import (
 	"alloy/internal/nodesession"
 
 	"alloy/service"
-	"alloy/tunnel"
 )
 
 // ErrAlreadyRun means Run has already been called on this instance.
 var ErrAlreadyRun = errors.New("alloy server instance has already run")
 
-// Server is one local Alloy server instance. Construct it with New.
+// Server is one Alloy server instance. Construct it with New.
 // Its methods are safe to call concurrently; a Server must not be copied.
 // An instance can run only once, even if startup fails.
 type Server struct {
@@ -36,6 +36,7 @@ type Server struct {
 	started          bool
 	loggingIn        bool
 	addr             string
+	listenAddr       string
 	ready            chan struct{}
 	alias            string
 	namespace        string
@@ -49,9 +50,6 @@ type Server struct {
 	clients          map[[32]byte]principal
 	mcps             map[string]*mcpproxy.Gateway
 	httpConnections  map[string]*httpConnection
-	tunnel           tunnel.Opener
-	tunnelURL        string
-	tunnelReady      chan struct{}
 	eventPath        string
 	events           *events.Runtime
 	eventLogger      *slog.Logger
@@ -68,7 +66,7 @@ type Server struct {
 // New creates an instance without opening sockets, starting goroutines, reading
 // credentials, or writing files. Call Run to start it.
 func New(options ...Option) *Server {
-	s := &Server{ready: make(chan struct{}), tunnelReady: make(chan struct{})}
+	s := &Server{listenAddr: "127.0.0.1:0", ready: make(chan struct{})}
 	for _, option := range options {
 		option(s)
 	}
@@ -78,6 +76,13 @@ func New(options ...Option) *Server {
 	}
 
 	return s
+}
+
+// WithListenAddr selects the HTTP listener. Supply a literal IP and port;
+// port zero chooses an available port. Run rejects non-loopback SameUser
+// bindings. Protect remote traffic with a trusted TLS proxy.
+func WithListenAddr(address string) Option {
+	return func(s *Server) { s.listenAddr = address }
 }
 
 // Addr returns the bound local address, or an empty string before startup.
@@ -96,16 +101,15 @@ func (s *Server) Ready() <-chan struct{} {
 	return s.ready
 }
 
-// Run starts the local loopback server on an available port and blocks until
-// ctx is canceled or serving fails. EnableTunnel can additionally publish the
-// MCP-only surface through HTTPS. Cancellation is a normal stop and returns nil.
+// Run starts the configured HTTP listener and blocks until
+// ctx is canceled or serving fails. Cancellation is a normal stop and returns nil.
 // Startup and serving errors are returned to the caller. Run shuts down its
 // listener, ends pending delivery requests, and closes the event store before
 // returning. With same-user access it withdraws discovery before shutdown and
 // holds the name until cleanup completes.
 //
 // The server exposes only explicitly registered native connections to clients
-// with matching grants. Anonymous local sessions remain handshake-only; names
+// with matching grants. Anonymous sessions remain handshake-only; names
 // alone are not authenticated identities. There are no administrative endpoints.
 func (s *Server) Run(ctx context.Context) error {
 	return s.run(ctx, (&net.ListenConfig{}).Listen)
@@ -125,7 +129,6 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 	}
 
 	s.started = true
-	missingMCP := s.tunnel != nil && len(s.mcps) == 0
 
 	s.mu.Unlock()
 
@@ -164,17 +167,16 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 		return errors.New("invalid or repeated access policy")
 	}
 
-	if s.sameUser && s.tunnel != nil {
-		return errors.New("same-user access cannot be combined with a public tunnel")
+	address, err := netip.ParseAddrPort(s.listenAddr)
+	if err != nil || address.Addr().Zone() != "" {
+		return errors.New("listen address requires a literal IP and port")
 	}
 
-	if missingMCP {
-		return errors.New("an MCP tunnel requires at least one registered MCP connection")
+	if s.sameUser && !address.Addr().IsLoopback() {
+		return errors.New("same-user access requires a loopback listener")
 	}
 
 	if s.sameUser {
-		var err error
-
 		local, err = s.reserveLocal()
 		if err != nil {
 			return err
@@ -204,7 +206,7 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 		return nil
 	}
 
-	listener, err = listen(ctx, "tcp", "127.0.0.1:0")
+	listener, err = listen(ctx, "tcp", address.String())
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -232,7 +234,7 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 	return s.serve(ctx, listener, local)
 }
 
-func (s *Server) serveLocal(ctx context.Context, listener net.Listener, local *publication) (result error) {
+func (s *Server) serve(ctx context.Context, listener net.Listener, local *publication) (result error) {
 	if ctx.Err() != nil {
 		return nil
 	}

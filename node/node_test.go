@@ -30,7 +30,17 @@ func TestConfigValidation(t *testing.T) {
 		{Name: "node", ServerURL: "http://127.0.0.1"},
 		{Name: "node", ServerURL: "http://127.0.0.1:0"},
 		{Name: "node", ServerURL: "http://127.0.0.1:65536"},
-		{Name: "node", ServerURL: "https://127.0.0.1:8080"},
+		{Name: "node", ServerURL: "https://"},
+		{Name: "node", ServerURL: "https://127.1"},
+		{Name: "node", ServerURL: "https://[127.0.0.1]"},
+		{Name: "node", ServerURL: "https://example.org:"},
+		{Name: "node", ServerURL: "https://example.org:65536"},
+		{Name: "node", ServerURL: "https://example.org:0"},
+		{Name: "node", ServerURL: "https://example.org#"},
+		{Name: "node", ServerURL: "https://example.org?"},
+		{Name: "node", ServerURL: "https://example.org/path"},
+		{Name: "node", ServerURL: "https://u@example.org"},
+		{Name: "node", ServerURL: "https://example.org/%2e"},
 		{Name: "node", ServerURL: "http://user:secret@127.0.0.1:8080"},
 		{Name: "node", ServerURL: "http://127.0.0.1:8080/path"},
 		{Name: "node", ServerURL: "http://127.0.0.1:8080?token=secret"},
@@ -45,7 +55,7 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatalf("container host gateway URL rejected: %v", err)
 	}
 
-	for _, address := range []string{"http://127.0.0.1:8080", "http://[::1]:8080/"} {
+	for _, address := range []string{"http://127.0.0.1:8080", "http://[::1]:8080/", "https://example.org", "https://127.0.0.1:8080/"} {
 		if _, err := node.New(node.Config{Name: "watcher-1.test", ServerURL: address}); err != nil {
 			t.Errorf("valid config rejected: %v", err)
 		}

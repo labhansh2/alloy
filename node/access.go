@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"time"
 
 	upstream "alloy/internal/http"
@@ -35,7 +34,6 @@ func (e *AccessError) Error() string {
 type accessRequest struct {
 	resource string
 	path     string
-	query    url.Values
 	success  int
 }
 
@@ -54,10 +52,6 @@ func (n *Node) access(ctx context.Context, request accessRequest) (*http.Respons
 	}
 
 	r.Header.Set("Authorization", "Bearer "+n.token)
-
-	if len(request.query) > 0 {
-		r.URL.RawQuery = request.query.Encode()
-	}
 
 	client := upstream.Client(accessTimeout)
 	// Return redirect responses without following them so every unexpected
