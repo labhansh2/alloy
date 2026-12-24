@@ -1,5 +1,5 @@
-// Package proxy forwards native Streamable HTTP exchanges without decoding
-// MCP messages. The server must authorize each exchange before invoking it.
+// Package proxy serves authorized MCP exchanges. Session ownership and
+// capacity are shared by the HTTP forwarder and stdio bridge.
 package proxy
 
 import (
@@ -12,13 +12,23 @@ import (
 
 	httpgateway "alloy/internal/http/gateway"
 	mcpheaders "alloy/internal/mcp"
+	"alloy/internal/mcp/stdio"
 )
 
 const DefaultConcurrentRequests = 64
 
 const sessionHeader = mcpheaders.SessionHeader
 
+// Owner snapshots the grant lifetime at request admission.
+type Owner struct {
+	Key       string
+	Revoked   <-chan struct{}
+	ExpiresAt time.Time
+}
+
 type session struct {
+	process  *stdio.Session
+	version  string
 	owner    string
 	upstream string
 	expires  time.Time
@@ -29,6 +39,10 @@ type Gateway struct {
 	sessions    map[string]session
 	pending     int
 	engine      *httpgateway.Exact
+	command     *stdio.Command
+	limits      *httpgateway.Limits
+	stopped     chan struct{}
+	children    sync.WaitGroup
 	maxSessions int
 	sessionTTL  time.Duration
 }
@@ -48,10 +62,27 @@ func New(config Config) (*Gateway, error) {
 
 	if config.MaxSessions == 0 {
 		config.MaxSessions = 1024
+		if config.Command != nil {
+			config.MaxSessions = 16
+		}
 	}
 
 	if config.SessionTTL == 0 {
 		config.SessionTTL = 30 * time.Minute
+	}
+
+	g := &Gateway{sessions: make(map[string]session), maxSessions: config.MaxSessions, sessionTTL: config.SessionTTL}
+	if config.Command != nil {
+		limits, err := httpgateway.NewLimits("MCP", config.Timeout, config.MaxRequestBytes, config.MaxConcurrentRequests)
+		if err != nil {
+			return nil, err
+		}
+
+		g.command = config.Command
+		g.limits = limits
+		g.stopped = make(chan struct{})
+
+		return g, nil
 	}
 
 	engine, err := httpgateway.NewExact(httpgateway.ExactConfig{
@@ -68,35 +99,54 @@ func New(config Config) (*Gateway, error) {
 		return nil, err
 	}
 
-	return &Gateway{
-		engine:      engine,
-		sessions:    make(map[string]session),
-		maxSessions: config.MaxSessions,
-		sessionTTL:  config.SessionTTL,
-	}, nil
+	g.engine = engine
+
+	return g, nil
 }
 
 func (g *Gateway) Close() {
-	g.engine.Close()
+	if g.engine != nil {
+		g.engine.Close()
+	}
+
 	g.mu.Lock()
+
+	if g.stopped != nil {
+		select {
+		case <-g.stopped:
+		default:
+			close(g.stopped)
+		}
+	}
+
 	clear(g.sessions)
 	g.mu.Unlock()
+	g.children.Wait()
 }
 
 // ServeHTTP binds session routing to the authenticated client, never its node name.
-func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner string) {
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request, owner Owner) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet && r.Method != http.MethodDelete {
 		http.Error(w, "unsupported MCP transport request", http.StatusBadRequest)
 		return
 	}
 
-	g.engine.Serve(w, r, &exchangeSession{gateway: g, owner: owner, method: r.Method, header: r.Header})
+	x := &exchangeSession{gateway: g, owner: owner, method: r.Method, header: r.Header}
+	if g.command != nil {
+		g.limits.ServeExact(w, r, x, x.serveStdio)
+		return
+	}
+
+	g.engine.Serve(w, r, x)
 }
 
 type exchangeSession struct {
-	gateway                       *Gateway
-	owner, method, id, upstreamID string
-	header                        http.Header
+	gateway    *Gateway
+	owner      Owner
+	method, id string
+	bound      session
+	reserved   bool
+	header     http.Header
 }
 
 func (x *exchangeSession) Admit() (int, string) {
@@ -107,18 +157,19 @@ func (x *exchangeSession) Admit() (int, string) {
 
 	x.id = x.header.Get(sessionHeader)
 
-	upstreamID, status := x.gateway.admit(x.id, x.owner)
+	bound, status := x.gateway.admit(x.id, x.owner.Key)
 	if status != 0 {
 		return status, "MCP session unavailable"
 	}
 
-	x.upstreamID = upstreamID
+	x.bound = bound
+	x.reserved = x.id == ""
 
 	return 0, ""
 }
 
 func (x *exchangeSession) Release() {
-	if x.id == "" {
+	if x.reserved {
 		g := x.gateway
 		g.mu.Lock()
 		g.pending--
@@ -135,15 +186,15 @@ func (x *exchangeSession) RequestHeaders() http.Header {
 		}
 	}
 
-	if x.upstreamID != "" {
-		out.Set(sessionHeader, x.upstreamID)
+	if x.bound.upstream != "" {
+		out.Set(sessionHeader, x.bound.upstream)
 	}
 
 	return out
 }
 
 func (x *exchangeSession) FilterResponse(response *http.Response) error {
-	g, id, upstreamID := x.gateway, x.id, x.upstreamID
+	g, id, upstreamID := x.gateway, x.id, x.bound.upstream
 
 	if response.StatusCode == http.StatusUnauthorized {
 		return errors.New("upstream MCP authentication required")
@@ -177,7 +228,7 @@ func (x *exchangeSession) FilterResponse(response *http.Response) error {
 		localID := hex.EncodeToString(random[:])
 
 		g.mu.Lock()
-		g.sessions[localID] = session{x.owner, upstreamIDs[0], time.Now().Add(g.sessionTTL)}
+		g.sessions[localID] = session{owner: x.owner.Key, upstream: upstreamIDs[0], expires: time.Now().Add(g.sessionTTL)}
 		g.mu.Unlock()
 		response.Header.Set(sessionHeader, localID)
 	}
@@ -195,33 +246,34 @@ func (x *exchangeSession) FilterResponse(response *http.Response) error {
 	return nil
 }
 
-func (g *Gateway) admit(id, owner string) (string, int) {
+func (g *Gateway) admit(id, owner string) (session, int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	now := time.Now()
 	for key, value := range g.sessions {
-		if !now.Before(value.expires) {
+		// A stdio session holds capacity until its watcher reaps the child.
+		if value.process == nil && !now.Before(value.expires) {
 			delete(g.sessions, key)
 		}
 	}
 
 	if id != "" {
 		s, ok := g.sessions[id]
-		if !ok || s.owner != owner {
-			return "", http.StatusNotFound
+		if !ok || s.owner != owner || !now.Before(s.expires) {
+			return session{}, http.StatusNotFound
 		}
 
-		return s.upstream, 0
+		return s, 0
 	}
 
 	if len(g.sessions)+g.pending >= g.maxSessions {
-		return "", http.StatusServiceUnavailable
+		return session{}, http.StatusServiceUnavailable
 	}
 
 	g.pending++
 
-	return "", 0
+	return session{}, 0
 }
 
 func (g *Gateway) remove(id string) {

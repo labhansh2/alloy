@@ -407,14 +407,15 @@ func (l *acceptingListener) Accept() (net.Conn, error) {
 }
 
 func (s *Server) closeGateways() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
+	// Run freezes registration. Never hold the server lock while reaping children.
 	for _, connection := range s.httpConnections {
 		connection.gateway.Close()
 	}
 
+	var closing sync.WaitGroup
 	for _, gateway := range s.mcps {
-		gateway.Close()
+		closing.Go(gateway.Close)
 	}
+
+	closing.Wait()
 }

@@ -43,7 +43,7 @@ func exchange(g *Gateway, owner, method, id, body string) *httptest.ResponseReco
 	}
 
 	w := httptest.NewRecorder()
-	g.ServeHTTP(w, r, owner)
+	g.ServeHTTP(w, r, Owner{Key: owner})
 
 	return w
 }
@@ -98,7 +98,7 @@ func TestSessionIsolationAndNativeForwarding(t *testing.T) {
 	r.Header.Set("Forwarded", "for=client")
 
 	w := httptest.NewRecorder()
-	g.ServeHTTP(w, r, "alice")
+	g.ServeHTTP(w, r, Owner{Key: "alice"})
 
 	id := w.Header().Get(sessionHeader)
 	if w.Code != 200 || id == "" || id == "upstream-session" || w.Body.String() != message {
@@ -204,7 +204,7 @@ func TestTransportLimitsAndSanitizedFailures(t *testing.T) {
 
 	for _, target := range []string{"/gateway?token=secret", "/gateway?"} {
 		w := httptest.NewRecorder()
-		g.ServeHTTP(w, httptest.NewRequest("POST", target, nil), "alice")
+		g.ServeHTTP(w, httptest.NewRequest("POST", target, nil), Owner{Key: "alice"})
 
 		if w.Code != 400 {
 			t.Fatal("query accepted")
@@ -236,7 +236,7 @@ func TestStreamingConcurrencyAndCancellation(t *testing.T) {
 		<-r.Context().Done()
 	}, func(c *Config) { c.MaxConcurrentRequests = 1 })
 
-	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.ServeHTTP(w, r, "alice") }))
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { g.ServeHTTP(w, r, Owner{Key: "alice"}) }))
 	defer local.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -317,7 +317,7 @@ func TestSessionHeadersAndResumption(t *testing.T) {
 		r := httptest.NewRequest("GET", "/gateway", nil)
 		r.Header[sessionHeader] = ids
 		w := httptest.NewRecorder()
-		g.ServeHTTP(w, r, "alice")
+		g.ServeHTTP(w, r, Owner{Key: "alice"})
 
 		if w.Code != 400 {
 			t.Fatal("invalid session header accepted")
@@ -333,7 +333,7 @@ func TestSessionHeadersAndResumption(t *testing.T) {
 	r.Header.Set("Last-Event-Id", "native-event-42")
 
 	w := httptest.NewRecorder()
-	g.ServeHTTP(w, r, "alice")
+	g.ServeHTTP(w, r, Owner{Key: "alice"})
 
 	if w.Code != 502 || w.Header().Get(sessionHeader) != "" {
 		t.Fatal("upstream session mutation did not fail closed")

@@ -45,6 +45,7 @@ func (c Client) GoString() string {
 type principal struct {
 	name      string
 	domain    string
+	revoked   chan struct{}
 	expiresAt time.Time
 	grants    clientGrants
 }
@@ -172,6 +173,7 @@ func (s *Server) AddClient(name string, config Client) error {
 	s.clients[digest] = principal{
 		name:      name,
 		domain:    scopedDomain,
+		revoked:   make(chan struct{}),
 		expiresAt: config.ExpiresAt,
 		grants: clientGrants{
 			providers:       providerGrants,
@@ -187,8 +189,8 @@ func (s *Server) AddClient(name string, config Client) error {
 }
 
 // RevokeClient prevents new authenticated sessions and resource or event requests.
-// It does not undo or cancel requests already admitted, or disconnect the
-// handshake-only session, which grants no resource or event access.
+// Owned stdio sessions are stopped. Other already admitted work and
+// handshake-only sessions are not canceled.
 func (s *Server) RevokeClient(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,6 +198,8 @@ func (s *Server) RevokeClient(name string) bool {
 	for digest, client := range s.clients {
 		if client.name == name {
 			delete(s.clients, digest)
+			close(client.revoked)
+
 			return true
 		}
 	}

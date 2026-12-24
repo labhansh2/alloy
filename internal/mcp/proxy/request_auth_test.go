@@ -81,7 +81,7 @@ func TestAuthenticationPreservesMCPRequestMetadata(t *testing.T) {
 				}
 
 				w := httptest.NewRecorder()
-				g.ServeHTTP(w, r, "alice")
+				g.ServeHTTP(w, r, Owner{Key: "alice"})
 
 				if w.Code != http.StatusBadGateway || w.Body.String() != "MCP upstream request failed\n" || calls.Load() != before {
 					t.Fatalf("mutation was not rejected before transport: status %d, upstream calls %d", w.Code, calls.Load()-before)
