@@ -23,13 +23,12 @@ import (
 	"alloy/internal/nodesession"
 
 	"alloy/service"
-	"alloy/tunnel"
 )
 
 // ErrAlreadyRun means Run has already been called on this instance.
 var ErrAlreadyRun = errors.New("alloy server instance has already run")
 
-// Server is one local Alloy server instance. Construct it with New.
+// Server is one Alloy server instance. Construct it with New.
 // Its methods are safe to call concurrently; a Server must not be copied.
 // An instance can run only once, even if startup fails.
 type Server struct {
@@ -51,9 +50,6 @@ type Server struct {
 	clients          map[[32]byte]principal
 	mcps             map[string]*mcpproxy.Gateway
 	httpConnections  map[string]*httpConnection
-	tunnel           tunnel.Opener
-	tunnelURL        string
-	tunnelReady      chan struct{}
 	eventPath        string
 	events           *events.Runtime
 	eventLogger      *slog.Logger
@@ -70,7 +66,7 @@ type Server struct {
 // New creates an instance without opening sockets, starting goroutines, reading
 // credentials, or writing files. Call Run to start it.
 func New(options ...Option) *Server {
-	s := &Server{listenAddr: "127.0.0.1:0", ready: make(chan struct{}), tunnelReady: make(chan struct{})}
+	s := &Server{listenAddr: "127.0.0.1:0", ready: make(chan struct{})}
 	for _, option := range options {
 		option(s)
 	}
@@ -106,15 +102,14 @@ func (s *Server) Ready() <-chan struct{} {
 }
 
 // Run starts the configured HTTP listener and blocks until
-// ctx is canceled or serving fails. EnableTunnel can additionally publish the
-// MCP-only surface through HTTPS. Cancellation is a normal stop and returns nil.
+// ctx is canceled or serving fails. Cancellation is a normal stop and returns nil.
 // Startup and serving errors are returned to the caller. Run shuts down its
 // listener, ends pending delivery requests, and closes the event store before
 // returning. With same-user access it withdraws discovery before shutdown and
 // holds the name until cleanup completes.
 //
 // The server exposes only explicitly registered native connections to clients
-// with matching grants. Anonymous local sessions remain handshake-only; names
+// with matching grants. Anonymous sessions remain handshake-only; names
 // alone are not authenticated identities. There are no administrative endpoints.
 func (s *Server) Run(ctx context.Context) error {
 	return s.run(ctx, (&net.ListenConfig{}).Listen)
@@ -134,7 +129,6 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 	}
 
 	s.started = true
-	missingMCP := s.tunnel != nil && len(s.mcps) == 0
 
 	s.mu.Unlock()
 
@@ -182,17 +176,7 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 		return errors.New("same-user access requires a loopback listener")
 	}
 
-	if s.sameUser && s.tunnel != nil {
-		return errors.New("same-user access cannot be combined with a public tunnel")
-	}
-
-	if missingMCP {
-		return errors.New("an MCP tunnel requires at least one registered MCP connection")
-	}
-
 	if s.sameUser {
-		var err error
-
 		local, err = s.reserveLocal()
 		if err != nil {
 			return err
@@ -250,7 +234,7 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 	return s.serve(ctx, listener, local)
 }
 
-func (s *Server) serveLocal(ctx context.Context, listener net.Listener, local *publication) (result error) {
+func (s *Server) serve(ctx context.Context, listener net.Listener, local *publication) (result error) {
 	if ctx.Err() != nil {
 		return nil
 	}

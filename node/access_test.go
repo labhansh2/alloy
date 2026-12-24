@@ -21,10 +21,8 @@ type accessTarget struct {
 	kind    string
 	name    string
 	path    string
-	query   string
 	success int
 	body    string
-	header  [2]string
 	call    func(context.Context, *node.Node, string) error
 }
 
@@ -48,14 +46,6 @@ func accessTargets() []accessTarget {
 			kind: "MCP", name: "notes", path: "/v1/mcp/notes", success: http.StatusNoContent,
 			call: func(ctx context.Context, n *node.Node, name string) error {
 				_, err := n.MCP(ctx, name)
-				return err
-			},
-		},
-		{
-			kind: "public MCP", name: "notes", path: "/v1/mcp/notes", query: "public=true", success: http.StatusNoContent,
-			header: [2]string{"Alloy-MCP-Endpoint", "https://tunnel.example.com/mcp"},
-			call: func(ctx context.Context, n *node.Node, name string) error {
-				_, err := n.PublicMCP(ctx, name)
 				return err
 			},
 		},
@@ -89,16 +79,12 @@ func TestAccessResolutionSuccess(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hits.Add(1)
 
-				if r.Method != http.MethodGet || r.URL.Path != target.path || r.URL.RawQuery != target.query {
+				if r.Method != http.MethodGet || r.URL.Path != target.path || r.URL.RawQuery != "" {
 					t.Errorf("unexpected access request: %s %s", r.Method, r.URL)
 				}
 
 				if r.Header.Get("Authorization") != "Bearer "+clientToken {
 					t.Error("access request did not carry the client token")
-				}
-
-				if target.header[0] != "" {
-					w.Header().Set(target.header[0], target.header[1])
 				}
 
 				w.WriteHeader(target.success)

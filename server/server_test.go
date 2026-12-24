@@ -32,23 +32,28 @@ func TestListenAddress(t *testing.T) {
 		requireStartupFailure(t, New(WithName("work"), WithAccess(SameUser()), WithListenAddr(address)), "loopback listener")
 	}
 
-	// Reuse an OS-assigned port to exercise an explicit fixed binding.
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Check the bind target without exposing a port on external interfaces.
+	for _, address := range []string{"0.0.0.0:8080", "[::]:8080", "127.0.0.1:8080"} {
+		srv := New(WithListenAddr(address))
 
-	addr := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
+		err := srv.run(t.Context(), func(_ context.Context, network, target string) (net.Listener, error) {
+			if network != "tcp" || target != address {
+				t.Errorf("listen %s %s, want tcp %s", network, target, address)
+			}
+
+			return nil, net.ErrClosed
+		})
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("expected listener error, got %v", err)
+		}
 	}
 
 	localTestHome(t)
 
-	srv := New(WithListenAddr(addr), WithName("work"), WithAccess(SameUser()))
+	srv := New(WithListenAddr("127.0.0.1:0"), WithName("work"), WithAccess(SameUser()))
 	startServer(t, srv)
 
-	if srv.Addr() != addr || srv.LocalGeneration() == "" {
+	if srv.LocalGeneration() == "" {
 		t.Fatal("configured loopback listener was not published")
 	}
 }

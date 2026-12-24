@@ -7,13 +7,7 @@ import {
   MCPConnection,
 } from "./connections.js";
 import { parseProfile, type HarnessConnection } from "./profiles.js";
-import {
-  publicEndpoint,
-  resourceName,
-  serverURL,
-  validName,
-  wire,
-} from "./protocol.js";
+import { resourceName, serverURL, validName, wire } from "./protocol.js";
 import {
   discard,
   readJSON,
@@ -112,31 +106,6 @@ export class AlloyNode {
       options,
     );
     return this.#mcp(name);
-  }
-
-  async publicMCP(
-    name: string,
-    options?: RequestOptions,
-  ): Promise<MCPConnection> {
-    resourceName(name);
-    const endpoint = await this.#transport.request(
-      wire.mcpPrefix + name + "?public=true",
-      undefined,
-      204,
-      async (response) => {
-        const endpoint = publicEndpoint(
-          response.headers.get(wire.publicEndpointHeader),
-        );
-        await discard(response);
-        return endpoint;
-      },
-      options,
-    );
-    return new MCPConnection(
-      endpoint,
-      this.#transport.token,
-      this.#transport.fetcher,
-    );
   }
 
   async harnessProfile(

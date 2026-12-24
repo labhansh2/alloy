@@ -18,7 +18,7 @@ type Access struct{ sameUser bool }
 func SameUser() Access { return Access{sameUser: true} }
 
 // WithAccess configures one explicit access policy in New. SameUser requires a
-// discovery name set with WithName and excludes public tunnels. Run reports
+// discovery name set with WithName and a loopback listener. Run reports
 // invalid or repeated policies.
 func WithAccess(policy Access) Option {
 	return func(s *Server) {

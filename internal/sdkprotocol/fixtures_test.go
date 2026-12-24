@@ -26,15 +26,14 @@ func TestSharedSDKProtocolFixture(t *testing.T) {
 	actual := map[string]any{
 		"version": 1,
 		"routes": map[string]any{
-			"httpPrefix":           wire.HTTPPrefix,
-			"providerPrefix":       wire.ProviderPrefix,
-			"mcpPrefix":            wire.MCPPrefix,
-			"publicEndpointHeader": wire.MCPEndpointHeader,
-			"profilePrefix":        wire.HarnessProfilePrefix,
-			"publishPath":          wire.PublishPath,
-			"subscribePath":        wire.SubscribePath,
-			"claimPath":            wire.ClaimPath,
-			"finishPath":           wire.FinishPath,
+			"httpPrefix":     wire.HTTPPrefix,
+			"providerPrefix": wire.ProviderPrefix,
+			"mcpPrefix":      wire.MCPPrefix,
+			"profilePrefix":  wire.HarnessProfilePrefix,
+			"publishPath":    wire.PublishPath,
+			"subscribePath":  wire.SubscribePath,
+			"claimPath":      wire.ClaimPath,
+			"finishPath":     wire.FinishPath,
 		},
 		"limits": map[string]any{
 			"maxPayloadBytes":   wire.MaxPayload,

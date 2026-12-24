@@ -4,7 +4,6 @@
     "httpPrefix": "/alloy/http/",
     "providerPrefix": "/alloy/providers/",
     "mcpPrefix": "/v1/mcp/",
-    "publicEndpointHeader": "Alloy-MCP-Endpoint",
     "profilePrefix": "/v1/harness/profiles/",
     "publishPath": "/v1/events",
     "subscribePath": "/v1/events/subscriptions",

@@ -1,4 +1,4 @@
-// Command mcp-call-api-node lets OpenAI's API execute MCP through Alloy's tunnel.
+// Command mcp-call-api-node lets OpenAI's API execute MCP through a trusted HTTPS proxy.
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -52,7 +53,19 @@ func run() error {
 		return err
 	}
 
-	notion, err := n.PublicMCP(ctx, "notion")
+	origin := os.Getenv("ALLOY_HOSTED_MCP_ORIGIN")
+
+	token := os.Getenv("ALLOY_HOSTED_MCP_TOKEN")
+	if !strings.HasPrefix(origin, "https://") || token == "" || token == os.Getenv("ALLOY_CLIENT_TOKEN") {
+		return errors.New("configure ALLOY_HOSTED_MCP_ORIGIN with HTTPS and a separate ALLOY_HOSTED_MCP_TOKEN")
+	}
+
+	hosted, err := node.New(node.Config{Name: "hosted-notion", ServerURL: origin, ClientToken: token})
+	if err != nil {
+		return err
+	}
+
+	notion, err := hosted.MCP(ctx, "notion")
 	if err != nil {
 		return err
 	}
@@ -85,7 +98,7 @@ func run() error {
 	}
 
 	if calls == 0 {
-		return errors.New("OpenAI returned no hosted MCP calls; tunnel execution was not verified")
+		return errors.New("OpenAI returned no hosted MCP calls")
 	}
 
 	fmt.Fprintf(os.Stderr, "Hosted MCP calls: %d\n", calls)

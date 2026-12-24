@@ -31,6 +31,8 @@ func TestConfigValidation(t *testing.T) {
 		{Name: "node", ServerURL: "http://127.0.0.1:0"},
 		{Name: "node", ServerURL: "http://127.0.0.1:65536"},
 		{Name: "node", ServerURL: "https://"},
+		{Name: "node", ServerURL: "https://127.1"},
+		{Name: "node", ServerURL: "https://[127.0.0.1]"},
 		{Name: "node", ServerURL: "https://example.org:"},
 		{Name: "node", ServerURL: "https://example.org:65536"},
 		{Name: "node", ServerURL: "https://example.org:0"},

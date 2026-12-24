@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,6 +68,10 @@ type Node struct {
 // Match the original authority before URL parsers can normalize paths or escapes.
 var serverOrigin = regexp.MustCompile(`^https?://(\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9._-]+)(:[0-9]+)?/?$`)
 
+// A numeric final label can be interpreted as a noncanonical IPv4 address
+// by URL parsers in native clients. Require a parsed IP in that case.
+var numericHostSuffix = regexp.MustCompile(`(?i)(^|\.)([0-9]+|0x[0-9a-f]*)\.?$`)
+
 // New validates configuration without starting processes or making connections.
 func New(config Config) (*Node, error) {
 	if config.ServerName != "" {
@@ -101,7 +106,8 @@ func New(config Config) (*Node, error) {
 	local := host == "host.docker.internal" || ip.IsLoopback()
 
 	port, portErr := strconv.Atoi(u.Port())
-	if (u.Host[0] == '[' && ip == nil) ||
+	if (ip == nil && numericHostSuffix.MatchString(host)) ||
+		(u.Host[0] == '[' && (ip == nil || !strings.Contains(host, ":"))) ||
 		(u.Port() != "" && (portErr != nil || port < 1 || port > 65535)) ||
 		(u.Scheme == "http" && (!local || u.Port() == "")) {
 		return nil, errors.New("expected an HTTPS server origin or local HTTP with an explicit port")

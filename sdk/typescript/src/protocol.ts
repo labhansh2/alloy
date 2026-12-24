@@ -5,7 +5,6 @@ export const wire = Object.freeze({
   httpPrefix: "/alloy/http/",
   providerPrefix: "/alloy/providers/",
   mcpPrefix: "/v1/mcp/",
-  publicEndpointHeader: "Alloy-MCP-Endpoint",
   profilePrefix: "/v1/harness/profiles/",
   publishPath: "/v1/events",
   subscribePath: "/v1/events/subscriptions",
@@ -81,26 +80,17 @@ export function serverURL(value: string): string {
     );
   }
   try {
-    return new URL(value).origin;
+    const url = new URL(value);
+    // Reject shorthand and octal IPv4 authorities normalized by WHATWG.
+    if (
+      !match[2]!.startsWith("[") &&
+      url.hostname !== match[2]!.toLowerCase()
+    ) {
+      invalid("Invalid Alloy server hostname");
+    }
+    return url.origin;
   } catch {
     return invalid("Invalid Alloy server URL");
-  }
-}
-
-export function publicEndpoint(value: string | null): string {
-  if (!value || value.includes("?") || value.includes("#")) protocol();
-  try {
-    const url = new URL(value);
-    if (
-      url.protocol !== "https:" ||
-      !url.hostname ||
-      url.username ||
-      url.password
-    )
-      protocol();
-    return url.href;
-  } catch {
-    return protocol();
   }
 }
 

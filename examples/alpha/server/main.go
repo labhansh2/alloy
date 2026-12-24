@@ -13,7 +13,6 @@ import (
 
 	"alloy/examples/alpha/internal/eventsetup"
 	"alloy/server"
-	"alloy/tunnel/ngrok"
 
 	"github.com/joho/godotenv"
 )
@@ -31,7 +30,6 @@ func run() error {
 
 	listen := flag.String("listen", "127.0.0.1:0", "HTTP listen IP and port")
 	login := flag.Bool("login", false, "set up Notion and OpenAI authentication, then exit")
-	tunnel := flag.Bool("tunnel", false, "publish authenticated MCP routes through ngrok while the server runs")
 
 	localEvents := flag.Bool("local-events", false, "run only the co-located event demo")
 
@@ -49,8 +47,8 @@ func run() error {
 	}
 
 	if *localEvents {
-		if *login || *tunnel {
-			return errors.New("-local-events cannot be combined with -login or -tunnel")
+		if *login {
+			return errors.New("-local-events cannot be combined with -login")
 		}
 
 		return runLocalEvents(ctx, srv)
@@ -63,12 +61,6 @@ func run() error {
 
 	if *login {
 		return srv.LoginAuth(ctx, service.LoginOptions{})
-	}
-
-	if *tunnel {
-		if err := srv.EnableTunnel(ngrok.Open); err != nil {
-			return err
-		}
 	}
 
 	if err := addClients(srv, apiKey != ""); err != nil {
