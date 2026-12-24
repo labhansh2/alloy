@@ -23,6 +23,36 @@ func TestNewDoesNotStartServer(t *testing.T) {
 	}
 }
 
+func TestListenAddress(t *testing.T) {
+	for _, address := range []string{"", ":8080", "localhost:8080", "127.0.0.1", "192.0.2.1:65536", "[::1%zone]:80"} {
+		requireStartupFailure(t, New(WithListenAddr(address)), "literal IP and port")
+	}
+
+	for _, address := range []string{"0.0.0.0:0", "[::]:0", "192.0.2.1:80"} {
+		requireStartupFailure(t, New(WithName("work"), WithAccess(SameUser()), WithListenAddr(address)), "loopback listener")
+	}
+
+	// Reuse an OS-assigned port to exercise an explicit fixed binding.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	addr := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	localTestHome(t)
+
+	srv := New(WithListenAddr(addr), WithName("work"), WithAccess(SameUser()))
+	startServer(t, srv)
+
+	if srv.Addr() != addr || srv.LocalGeneration() == "" {
+		t.Fatal("configured loopback listener was not published")
+	}
+}
+
 func TestRunServesLocallyAndStops(t *testing.T) {
 	srv := New()
 	startServer(t, srv)

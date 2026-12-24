@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -36,6 +37,7 @@ type Server struct {
 	started          bool
 	loggingIn        bool
 	addr             string
+	listenAddr       string
 	ready            chan struct{}
 	alias            string
 	namespace        string
@@ -68,7 +70,7 @@ type Server struct {
 // New creates an instance without opening sockets, starting goroutines, reading
 // credentials, or writing files. Call Run to start it.
 func New(options ...Option) *Server {
-	s := &Server{ready: make(chan struct{}), tunnelReady: make(chan struct{})}
+	s := &Server{listenAddr: "127.0.0.1:0", ready: make(chan struct{}), tunnelReady: make(chan struct{})}
 	for _, option := range options {
 		option(s)
 	}
@@ -78,6 +80,13 @@ func New(options ...Option) *Server {
 	}
 
 	return s
+}
+
+// WithListenAddr selects the HTTP listener. Supply a literal IP and port;
+// port zero chooses an available port. Run rejects non-loopback SameUser
+// bindings. Protect remote traffic with a trusted TLS proxy.
+func WithListenAddr(address string) Option {
+	return func(s *Server) { s.listenAddr = address }
 }
 
 // Addr returns the bound local address, or an empty string before startup.
@@ -96,7 +105,7 @@ func (s *Server) Ready() <-chan struct{} {
 	return s.ready
 }
 
-// Run starts the local loopback server on an available port and blocks until
+// Run starts the configured HTTP listener and blocks until
 // ctx is canceled or serving fails. EnableTunnel can additionally publish the
 // MCP-only surface through HTTPS. Cancellation is a normal stop and returns nil.
 // Startup and serving errors are returned to the caller. Run shuts down its
@@ -164,6 +173,15 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 		return errors.New("invalid or repeated access policy")
 	}
 
+	address, err := netip.ParseAddrPort(s.listenAddr)
+	if err != nil || address.Addr().Zone() != "" {
+		return errors.New("listen address requires a literal IP and port")
+	}
+
+	if s.sameUser && !address.Addr().IsLoopback() {
+		return errors.New("same-user access requires a loopback listener")
+	}
+
 	if s.sameUser && s.tunnel != nil {
 		return errors.New("same-user access cannot be combined with a public tunnel")
 	}
@@ -204,7 +222,7 @@ func (s *Server) run(ctx context.Context, listen func(context.Context, string, s
 		return nil
 	}
 
-	listener, err = listen(ctx, "tcp", "127.0.0.1:0")
+	listener, err = listen(ctx, "tcp", address.String())
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil

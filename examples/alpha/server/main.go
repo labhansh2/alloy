@@ -29,6 +29,7 @@ func run() error {
 		return err
 	}
 
+	listen := flag.String("listen", "127.0.0.1:0", "HTTP listen IP and port")
 	login := flag.Bool("login", false, "set up Notion and OpenAI authentication, then exit")
 	tunnel := flag.Bool("tunnel", false, "publish authenticated MCP routes through ngrok while the server runs")
 
@@ -39,7 +40,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := server.New(server.WithName("alpha"))
+	srv := server.New(server.WithName("alpha"), server.WithListenAddr(*listen))
 
 	if path := os.Getenv("ALLOY_EVENT_STORE_PATH"); path != "" {
 		if err := srv.SetEventStorePath(path); err != nil {
