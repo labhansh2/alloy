@@ -30,6 +30,12 @@
 - Keep Go primitives modular so future interfaces can build on them. Support procedural hooks and trusted runtime dependencies where useful without requiring every Go capability to have a JSON representation.
 - Test design decisions against real use cases. Start with a concrete workflow and check how easily it can evolve, reuse capabilities and operate within explicit permissions.
 
+### platform portability
+
+- Keep Windows cross-compilation in CI (`GOOS=windows GOARCH=amd64 go build ./...`) to catch build regressions. A successful build alone does not establish runtime compatibility.
+- Isolate OS-specific behavior within the package that owns it. Use Go build tags or platform-specific filenames where needed.
+- Introduce a platform abstraction only when there is a concrete second implementation to support.
+
 ### status and architectural policy
 
 - Alloy is in the research and implementation phase. Use `docs/README.md` for current guides and `docs/sdk-reference/` for shipped APIs.
