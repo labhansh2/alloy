@@ -7,7 +7,7 @@
 - [`internal/`](internal/): event contracts, event demo grants, and the Codex launcher shared by examples.
 - [`smoke/`](smoke/): a credential-free Linux container smoke run for the four standalone event nodes.
 
-The server supports `-login` for authentication setup, `-tunnel` for publishing MCP routes, and [`-local-events`](events.md#run-two-nodes-in-the-server-process) for the in-process event demo. Standalone nodes use `-server` or `ALLOY_SERVER_URL`. The examples share the repository's Go module.
+The server supports `-login` for authentication setup, `-listen` for the HTTP bind address, and [`-local-events`](events.md#run-two-nodes-in-the-server-process) for the in-process event demo. Standalone nodes use `-server` or `ALLOY_SERVER_URL`. The examples share the repository's Go module.
 
 ## How Alpha fits together
 
@@ -72,7 +72,7 @@ flowchart TB
     subgraph upstream["External services"]
         openai["OpenAI inference"]
         notion["Notion hosted MCP"]
-        ngrok["Optional ngrok HTTPS ingress<br/>MCP only"]
+        ngrok["Operator-managed HTTPS proxy"]
     end
 
     provider --> openai
@@ -101,7 +101,7 @@ Generate a random token (for example, `openssl rand -hex 32`) and set the same `
 
 For `mcp-call-codex-node`, generate a **second distinct token** and set it as `ALLOY_MCP_CALL_TOKEN` in `examples/alpha/server/.env` and `ALLOY_CLIENT_TOKEN` in `examples/alpha/nodes/mcp-call-codex-node/.env`. The server only registers this client when the optional token is set. The client can resolve the `codex-notes` profile and use the required provider and MCP connections; grants are connection-wide.
 
-For `mcp-call-api-node`, set a **third distinct Alloy token** as `ALLOY_MCP_API_TOKEN` in `server/.env` and `ALLOY_CLIENT_TOKEN` in `nodes/mcp-call-api-node/.env`. This client is granted only `openai-api` and `notion`. Keep `OPENAI_API_KEY` only in `server/.env`, never in either node's environment file.
+For `mcp-call-api-node`, set a **third distinct Alloy token** as `ALLOY_MCP_API_TOKEN` in `server/.env` and `ALLOY_CLIENT_TOKEN` in `nodes/mcp-call-api-node/.env`. This client receives only `openai-api`. Generate another distinct token for `ALLOY_HOSTED_MCP_TOKEN` in both files. It grants only `notion`. Set `ALLOY_HOSTED_MCP_ORIGIN` in the node file to the [external HTTPS origin](inference.md#publish-mcp-through-ngrok). Keep `OPENAI_API_KEY` only in `server/.env`, never in either node's environment file.
 
 All alpha programs load `.env` from their **working directory**, without overriding exported variables. The commands below run inside each example directory to use its own environment file. You can instead run from the repository root with exported variables or a root-local `.env`.
 

@@ -15,7 +15,7 @@ For a personal server, add `server.WithAccess(server.SameUser())` alongside `ser
 
 `Run` reserves the name, serves on loopback and publishes a protected binding before readiness. Shutdown withdraws it before closing the server; a crashed publisher's record is rejected and a successor can take over the name. Recreate nodes and native clients after any restart: the endpoint may change and the binding's credential always rotates.
 
-Trusted readers of the binding get full resource access. For a less-trusted worker, register a scoped client with `AddClient`, give it an explicit URL and token, and run it where it cannot read the binding or private state. Both modes can serve clients on the same server. Public MCP tunneling requires a server without same-user access. See [security boundaries](security.md#current-access-modes) for the trust model.
+Trusted readers of the binding get full resource access. For a less-trusted worker, register a scoped client with `AddClient`, give it an explicit URL and token, and run it where it cannot read the binding or private state. Both modes can serve clients on the same server. Keep same-user listeners private. See [security boundaries](security.md#current-access-modes) for the trust model.
 
 ## Experimental CLI server definition
 
@@ -82,7 +82,7 @@ The server resolves declarations in dependency order. A resource can refer to an
 
 Registration validates configuration offline. Startup inspects local credential availability and reports warnings. A missing login affects the resources that need it; unrelated connections and event delivery can still work. This allows the server to come up unattended. Invalid configuration and essential listener failures prevent startup.
 
-The server freezes registrations at startup. Local readiness means the listener is serving and, when same-user access is enabled, the protected binding has been published. A configured tunnel starts separately, so local readiness says nothing about public reachability. Tunnel failure stops the server. See [lifecycle guarantees](sdk-reference/server.md#running-the-server) and [tunnel exposure](security.md#public-mcp-ingress).
+The server freezes registrations at startup. Local readiness means the listener is serving and, when same-user access is enabled, the protected binding has been published. The operator manages [external reachability](security.md#network-and-transport) independently of the [server lifecycle](sdk-reference/server.md#running-the-server).
 
 ## Service connections and access
 
@@ -188,15 +188,15 @@ MCP uses the same distinction between Alloy authority and upstream authority, bu
 ```mermaid
 flowchart LR
     Local[Node / local harness] -->|Alloy URL and bearer credential| Gateway[Alloy MCP gateway]
-    Hosted[Hosted consumer] -->|Published HTTPS URL and Alloy credential| Tunnel[Explicit MCP-only tunnel]
-    Tunnel --> Gateway
+    Hosted[Hosted consumer] -->|Published HTTPS URL and Alloy credential| Proxy[Operator HTTPS proxy]
+    Proxy --> Gateway
     Gateway --> Access[Check connection grant and client-bound session]
     Access --> Auth[Map session ID and apply upstream auth]
     Auth --> Upstream[Fixed MCP upstream]
     Upstream -->|Native JSON / SSE responses| Gateway
 ```
 
-Hosted consumers receive a credential that is usable by their process/provider; this is explicit Alloy authority delivery, not upstream-secret delivery. A local node discovers published settings through `PublicMCP`; its ordinary MCP settings remain local.
+For hosted MCP, configure a node with the trusted HTTPS origin and a dedicated token granting only the required MCP connection. Resolve it with `MCP` and pass the endpoint and token to the hosted consumer. It receives all grants on that token.
 
 - **Messages:** preserve JSON-RPC bodies, request IDs, protocol negotiation headers, JSON/SSE, SSE IDs/`Last-Event-ID`, and native `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` headers. Arbitrary caller headers, credentials, cookies, forwarding identity, queries, and trailers are not forwarded. After authentication, the gateway checks that the exact destination, HTTP method, and protected headers (including any translated session ID) are unchanged. Adding, deleting, or replacing protected metadata fails with 502 before upstream contact. Native resource/elicitation URLs are not rewritten or automatically brokered.
 - **Sessions:** replace upstream IDs with random gateway IDs bound to client and connection. Unknown, foreign, expired, or invalidated sessions return 404. An upstream ID change fails closed; successful DELETE/upstream 404 removes the mapping. Sessionless upstreams remain sessionless. Mappings are in memory and disappear on restart; expiry does not issue upstream DELETE.

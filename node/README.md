@@ -50,7 +50,7 @@ Call `n.Provider(ctx, "router")`. For an OpenRouter registration, `openrouter.Cl
 
 ### MCP server
 
-Call `n.MCP(ctx, "notes-work")`, then `mcp.Connect(ctx, conn)` to open a native session. Close the session when finished. `n.PublicMCP` resolves the HTTPS endpoint of an explicitly enabled tunnel under the same grant. See the [Go MCP client](../mcp/README.md#native-go-client).
+Call `n.MCP(ctx, "notes-work")`, then `mcp.Connect(ctx, conn)` to open a native session. Close the session when finished. For a remote server, set `ServerURL` to its trusted HTTPS origin and use the same `n.MCP` call. See the [Go MCP client](../mcp/README.md#native-go-client).
 
 ### Harness profile
 

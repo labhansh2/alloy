@@ -39,7 +39,7 @@ func (c Connection) HTTPClient() *http.Client
 func Connect(ctx context.Context, connection Connection) (*native.ClientSession, error)
 ```
 
-`NewConnection` only packages settings; normal callers use `node.MCP`/`PublicMCP`. URL is the Alloy endpoint and token retains all existing Alloy grants, not upstream credentials. `HTTPClient` injects auth only at that exact endpoint, rejects redirects/environment proxies, and has no client-wide timeout cutting off SSE. Callers own deadlines, reconnection, and stream/session cleanup. `String()`/`GoString()` redact credentials.
+`NewConnection` only packages settings; normal callers use `node.MCP`. URL is the Alloy endpoint and token retains all existing Alloy grants, not upstream credentials. `HTTPClient` injects auth only at that exact endpoint, rejects redirects/environment proxies, and has no client-wide timeout cutting off SSE. Callers own deadlines, reconnection, and stream/session cleanup. `String()`/`GoString()` redact credentials.
 
 `Connect` constructs an ordinary `github.com/modelcontextprotocol/go-sdk/mcp` client/session with native default protocol negotiation, no standalone SSE listener, and no transport retries. Use the session's native tools/resources/prompts methods and close it when finished. For custom client capabilities, identity metadata, protocol selection, or options, construct a native client from the connection settings directly.
 

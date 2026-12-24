@@ -57,7 +57,7 @@ The [alpha example](../examples/alpha/README.md#notion-hosted-mcp) configures No
 
 ## Public HTTPS access
 
-For a hosted consumer, [enable an MCP tunnel](../tunnel/README.md) and use `n.PublicMCP(ctx, name)` to resolve the public endpoint. Issue a dedicated client token with minimal grants before handing settings to another service.
+For a hosted consumer, [configure an external HTTPS proxy](../server/README.md#remote-access). Create a node with that HTTPS origin and a dedicated MCP-only token. Call `n.MCP(ctx, name)` and share the resulting endpoint and token only with the intended consumer.
 
 ## Native Go client
 

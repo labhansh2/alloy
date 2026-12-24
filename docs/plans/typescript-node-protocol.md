@@ -24,7 +24,7 @@ The application owns payload types, response handling and retries. Go owns autho
 ### What already works
 
 - [Go wire declarations](../../internal/wire/) own routes, limits and messages. The [Go drift test](../../internal/sdkprotocol/fixtures_test.go) checks real values against [the shared snapshot](../../sdk/protocol/v1.json). TypeScript maintains a small [wire mapping](../../sdk/typescript/src/protocol.ts). The snapshot carries no version negotiation or stability promise.
-- [TypeScript](../../sdk/typescript/src/index.ts) already supports providers, local and public MCP, profiles and durable events. Its dependency-free core uses Web APIs. [Go nodes](../../node/README.md) also support named discovery, a persistent session and general HTTP.
+- [TypeScript](../../sdk/typescript/src/index.ts) already supports providers, MCP, profiles and durable events. Its dependency-free core uses Web APIs. [Go nodes](../../node/README.md) also support named discovery, a persistent session and general HTTP.
 - The [Go fixture](../../sdk/typescript/test/fixture/main.go) runs a real server and Go peers. The [same consumer](../../sdk/typescript/test/conformance.mjs) exercises native clients, grants, event lineage, cancellation, limits and revocation on Node, Bun and Deno in [CI](../../.github/workflows/ci.yml). The three runtimes check JavaScript portability. The independent Go client tests the language boundary.
 
 ### Where the boundaries fail
@@ -38,7 +38,7 @@ The application owns payload types, response handling and retries. Go owns autho
 1. **Classify each change.** A preset behind an existing operation should work with unchanged clients. A changed node contract requires review of both clients and shared tests. Go-only hooks, discovery and lifecycle have no automatic TypeScript counterpart.
 2. **Keep one policy owner.** Go registers resources, enforces grants on each request, applies upstream auth and owns delivery state. Clients validate data, constrain credential destinations, implement cancellation and expose native settings. Reuse existing routes and tests. No second schema, generator or language-specific server endpoint.
 3. **Compare observable behavior.** Check status, destination, payload meaning and event lineage. Compare exact bytes where limits require it. Ignore incidental header ordering and error wording. Document legitimate runtime differences, especially proxies, deadlines and abort handling.
-4. **Preserve authority.** Retain explicit endpoint validation, loopback/container restrictions, bounded control requests, browser-origin rejection, redaction and no automatic retries. A connection retains the client's existing grants. Avoid a new raw token getter for HTTP; Go's [service connection](../../service/connection.go) exposes a base URL and authenticated client. Native responses remain caller-owned.
+4. **Preserve authority.** Retain explicit endpoint validation, HTTP loopback/container restrictions, bounded control requests, browser-origin rejection, redaction and no automatic retries. A connection retains the client's existing grants. Avoid a new raw token getter for HTTP; Go's [service connection](../../service/connection.go) exposes a base URL and authenticated client. Native responses remain caller-owned.
 
 ## Delivery order and parallel work
 

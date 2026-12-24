@@ -14,7 +14,7 @@ One process starts Alloy, waits for its listener, registers the subscriber's dur
 
 The event nodes use the same alpha server as the provider and MCP nodes. Complete the [server authentication setup](README.md#authenticate-the-server) first; the event nodes themselves need only Alloy tokens. Generate two distinct Alloy tokens (for example, run `openssl rand -hex 32` twice). Use the `.env.example` files as templates: set `ALLOY_EVENT_PUBLISHER_TOKEN` and `ALLOY_EVENT_SUBSCRIBER_TOKEN` in `server/.env`, and put the matching token in each event node's own `.env` as `ALLOY_CLIENT_TOKEN`.
 
-Start the server (add `-tunnel` if you're also running the hosted MCP node):
+Start the server:
 
 ```sh
 cd examples/alpha/server
@@ -85,4 +85,4 @@ bash examples/alpha/smoke/run.sh
 
 The smoke run starts one fixture server and uses four separate node containers: Go publisher and subscriber on Alpine, the TypeScript Codex node with Node.js on Debian, and the Go OpenCode V2 node on Debian. It stops the subscriber after registration, publishes while it is offline, and checks that the restarted subscriber receives and acknowledges the same event. It then runs both native harnesses with `gpt-6-luna` against mock inference and a fixture Notion MCP server. It checks that both harnesses discover the Notion tool and that six alternating messages retain cross-language correlation and causation in the disposable SQLite store. Accepted IDs/subjects are matched against the JSONL log, which intentionally contains no payload, producer or lineage fields.
 
-The containers share the fixture server's loopback network namespace because the current SDK is loopback-only. They have separate filesystems and processes, no host port is published, and the runtime has no external network access. Image builds download dependencies. The smoke run uses disposable tokens and state and removes the containers on exit.
+The containers share the fixture server's loopback network namespace to keep fixture traffic local. They have separate filesystems and processes, no host port is published, and the runtime has no external network access. Image builds download dependencies. The smoke run uses disposable tokens and state and removes the containers on exit.

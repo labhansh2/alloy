@@ -22,7 +22,7 @@ Each new authorized request checks its applicable grants, expiry, and revocation
 
 ### Same-user access
 
-CLI-managed servers and Go servers configured with [`WithAccess(SameUser())`](sdk-reference/server.md#same-user-access) grant **full resource access** through a protected per-start bearer credential. Programs that can read the binding can exercise this authority even if they were also issued a scoped token. Node names distinguish inboxes within the shared local trust domain. Keep the credential private to that user and host. Same-user access cannot be combined with public MCP tunneling.
+CLI-managed servers and Go servers configured with [`WithAccess(SameUser())`](sdk-reference/server.md#same-user-access) grant **full resource access** through a protected per-start bearer credential. Programs that can read the binding can exercise this authority even if they were also issued a scoped token. Node names distinguish inboxes within the shared local trust domain. Keep the credential private to that user and host. Same-user access requires a loopback listener. Never forward that port externally.
 
 The Go resource server owns publication. Embedded servers have no CLI lifecycle-control listener. CLI-managed daemons use a separate control credential, bound to the same live generation, for lifecycle and management. The resource credential does not authorize control operations.
 
@@ -38,13 +38,13 @@ The default server is local and the SDK resource listener has no administrative 
 
 The experimental TypeScript client requires a trusted fetch transport. Its endpoint/redirect checks do not disable runtime/global proxies; callers must control routing before supplying real credentials. Explicit token/configuration values remain sensitive even when SDK instance serialization is redacted. See [TypeScript transport requirements](../sdk/typescript/README.md#choose-the-transport-explicitly).
 
-### Public MCP ingress
+### Remote access
 
-The tunnel forwards to a separate loopback listener containing only MCP access checks and MCP HTTP routes. Health, provider, event, and node handshake routes are not mounted there. All MCP exchanges retain existing token, grant, revocation, session-isolation, and transport-limit checks. Browser-origin requests remain unsupported.
+Use [a trusted HTTPS proxy](../server/README.md#remote-access) and dedicated scoped tokens. Anyone who terminates TLS can read requests, results and bearer credentials. Protect the HTTP hop to Alloy and disable request recording. Each credential keeps all of its grants over every route.
 
-TLS terminates at the tunnel provider, which is part of the trust boundary and can observe traffic and Alloy bearer credentials. The final hop from the local agent to Alloy is loopback HTTP. Alloy launches ngrok with request inspection disabled and suppresses raw process diagnostics, but does not claim to disable provider-side logging or override all existing agent policies. Upstream MCP bodies/results are not scrubbed. Treat public URLs as discoverable; the URL itself is not authorization.
+Forwarding the port exposes the entire router, including unauthenticated `/health` and anonymous handshake sessions. A proxy can restrict paths and impose connection limits. A hosted MCP client needs only the intended MCP gateway and, for SDK resolution, its access check. Give it a separate token limited to that connection.
 
-The same client grants apply on both listeners. See [publishing an endpoint](../tunnel/README.md).
+`Run` rejects non-loopback listeners with same-user access. Alloy cannot detect an external proxy forwarding a loopback port. Forwarding alone gives no resource grants, but a leaked local binding would then work remotely. Keep same-user servers private.
 
 ## Native connection boundaries
 

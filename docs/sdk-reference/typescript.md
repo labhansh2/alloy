@@ -19,7 +19,7 @@ interface RequestOptions {
 }
 ```
 
-`new AlloyNode(config)` validates without I/O. Supply an HTTP origin with a literal loopback address or `host.docker.internal` and an explicit port; token is required and must have 32–4096 printable non-whitespace ASCII characters.
+`new AlloyNode(config)` validates without I/O. Supply an HTTPS origin, or an HTTP origin with a literal loopback address or `host.docker.internal` and an explicit port; token is required and must have 32–4096 printable non-whitespace ASCII characters.
 
 ### AlloyNode methods
 
@@ -28,7 +28,6 @@ Each method accepts a final optional `RequestOptions` argument. Use `signal` for
 - `http(name): Promise<HTTPConnection>`
 - `provider(name): Promise<ProviderConnection>`
 - `mcp(name): Promise<MCPConnection>`
-- `publicMCP(name): Promise<MCPConnection>`
 - `harnessProfile(name): Promise<HarnessConnection>`
 - `publish(subject, payload: JSONValue): Promise<string>`
 - `subscribe<T = JSONValue>(name, subject): Promise<Subscription<T>>`

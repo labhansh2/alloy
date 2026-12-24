@@ -16,7 +16,7 @@ func New(config Config) (*Node, error)
 
 `New` validates settings without starting processes/connections. `Name` identifies the program in diagnostics. Use 1–128 ASCII letters, digits, dots, underscores or hyphens. The server authorizes the credential. Choose one binding mode:
 
-- `ServerURL` and an Alloy `ClientToken`: URL must be HTTP with a literal loopback IP and explicit port, or exact `host.docker.internal`; no userinfo, non-root path, query, or fragment. An empty token permits only an anonymous handshake, not capability/events access.
+- `ServerURL` and an Alloy `ClientToken`: use an HTTPS origin (WSS for `Run`), or HTTP with a literal loopback IP or exact `host.docker.internal` and an explicit port; no userinfo, non-root path, query, or fragment. An empty token permits only an anonymous handshake, not capability/events access.
 - `ServerName`: reads the same user's private resource binding under `ALLOY_HOME` (default `~/.alloy`), independently of CLI projects and `locations.json`. Use 1–63 ASCII letters, digits, hyphens or underscores, starting with a letter or digit. Names are case-sensitive; CLI creation has additional reservations. Must not be combined with URL/token. Discovery requires a live publication with an HTTP loopback IP and nonzero port; `host.docker.internal` is available only through explicit configuration. Lookup checks local files and locks without contacting the endpoint. Failure returns an error without trying another binding. The snapshot grants full local authority; recreate the node and native clients after restart. See [discovery filesystem requirements](../security.md#same-user-access).
 
 `Config`/`Node` `String()` and `GoString()` redact credentials; `ClientToken` is excluded from config JSON. Do not infer that unrelated application logs are safe.
@@ -27,7 +27,6 @@ func New(config Config) (*Node, error)
 func (n *Node) HTTP(ctx context.Context, name string) (service.Connection, error)
 func (n *Node) Provider(ctx context.Context, name string) (provider.Connection, error)
 func (n *Node) MCP(ctx context.Context, name string) (mcp.Connection, error)
-func (n *Node) PublicMCP(ctx context.Context, name string) (mcp.Connection, error)
 func (n *Node) HarnessProfile(ctx context.Context, name string) (harness.Connection, error)
 ```
 
@@ -35,7 +34,7 @@ These perform independent authenticated access checks without `Run`, using a fiv
 
 - [HTTP](service.md#node-connection): use the returned base URL and authenticated HTTP client.
 - [Provider](providers.md#connection): pass the connection to a vendor helper or configure the native SDK with the Alloy endpoint and token.
-- [MCP](mcp.md#connection): `MCP` returns local settings. `PublicMCP` discovers the ready HTTPS tunnel endpoint under the same grant. Open a session separately.
+- [MCP](mcp.md#connection): `MCP` resolves the endpoint on the configured server origin. Open a session separately.
 - [HarnessProfile](harness.md#resolved-connection): checks the profile and all provider/MCP dependencies. The caller owns process and workspace setup.
 
 ### Access errors
@@ -49,7 +48,7 @@ type AccessError struct {
 func (e *AccessError) Error() string
 ```
 
-- A server rejection returns `*node.AccessError`. Match it with `errors.As` to read `StatusCode`. Every unexpected status is a rejection, including a denial (for example 401 or 403), a redirect (3xx is never followed), and an unexpected success status: HTTP, provider and MCP access checks expect 204, while `HarnessProfile` expects 200. A public MCP endpoint must still be a valid HTTPS URL with no userinfo, query, or fragment, and a harness profile body must still be a valid profile within 64 KiB; response parsing failures are separate errors.
+- A server rejection returns `*node.AccessError`. Match it with `errors.As` to read `StatusCode`. Every unexpected status is a rejection, including a denial (for example 401 or 403), a redirect (3xx is never followed), and an unexpected success status: HTTP, provider and MCP access checks expect 204, while `HarnessProfile` expects 200. A harness profile body must still be a valid profile within 64 KiB; response parsing failures are separate errors.
 - Cancellation and caller deadlines wrap `ctx.Err()`: match them with `errors.Is(err, context.Canceled)` or `errors.Is(err, context.DeadlineExceeded)`. The five-second access limit is independent of the caller context; exceeding it returns an access request failure, not a context error.
 - Transport failures return an access request failure that is neither an `*AccessError` nor a wrapped context error.
 - Error messages contain only the resource label and status. Response bodies, tokens, and server details are omitted, so errors are safe to log.
