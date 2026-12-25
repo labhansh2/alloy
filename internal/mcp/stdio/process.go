@@ -4,6 +4,7 @@ package stdio
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,14 +60,11 @@ func (c *Command) Start(ctx context.Context) (*Session, error) {
 	cmd := exec.Command(c.path, c.args...)
 	cmd.Dir = c.cwd
 
-	cmd.Env = make([]string, 0, len(c.env))
-	for key, source := range c.env {
-		value, ok := os.LookupEnv(source)
-		if !ok {
-			return nil, errors.New("missing stdio environment binding")
-		}
+	var err error
 
-		cmd.Env = append(cmd.Env, key+"="+value)
+	cmd.Env, err = childEnvironment(c.env)
+	if err != nil {
+		return nil, err
 	}
 
 	prepare(cmd)
@@ -111,6 +109,67 @@ func (c *Command) Start(ctx context.Context) (*Session, error) {
 	go s.supervise(cmd)
 
 	return s, nil
+}
+
+func childEnvironment(bindings map[string]string) ([]string, error) {
+	values := make(map[string]string, len(bindings)+3)
+
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		values["HOME"] = home
+		if os.PathSeparator == '\\' {
+			values["USERPROFILE"] = home
+		}
+	}
+
+	if path := trustedPath(os.Getenv("PATH")); path != "" {
+		values["PATH"] = path
+	}
+
+	for key, source := range bindings {
+		value, ok := os.LookupEnv(source)
+		if !ok {
+			return nil, fmt.Errorf("missing stdio environment binding: child variable %q references unset server variable %q", key, source)
+		}
+
+		values[key] = value
+	}
+
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+
+	slices.Sort(keys)
+
+	env := make([]string, 0, len(values))
+	for _, key := range keys {
+		env = append(env, key+"="+values[key])
+	}
+
+	return env, nil
+}
+
+// trustedPath gives children the server's executable search path without
+// allowing empty or relative entries to resolve commands from the child Cwd.
+func trustedPath(path string) string {
+	seen := make(map[string]bool)
+	dirs := make([]string, 0)
+
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" || !filepath.IsAbs(dir) {
+			continue
+		}
+
+		dir = filepath.Clean(dir)
+		if seen[dir] {
+			continue
+		}
+
+		seen[dir] = true
+		dirs = append(dirs, dir)
+	}
+
+	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
 func (s *Session) supervise(cmd *exec.Cmd) {
