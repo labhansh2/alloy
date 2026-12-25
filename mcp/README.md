@@ -136,7 +136,7 @@ if err := srv.AddMCP("github", mcp.Config{
 ```
 
 - **Executable:** install it on the Alloy host. Use an absolute path or a name on its trusted `PATH`. Arguments go directly to the executable. `Cwd` defaults to the server's working directory; supply an existing absolute directory to override it.
-- **Environment:** the child receives `GITHUB_PERSONAL_ACCESS_TOKEN` from the server's `GITHUB_TOKEN` at launch. Bind other variables explicitly, including `PATH` if a launcher needs it. Leave HTTP `Auth` unset.
+- **Environment:** stdio children receive `HOME` for the server user (`USERPROFILE` too on Windows) and a `PATH` containing unique absolute entries from the server's `PATH`; empty and relative entries are excluded. The example maps `GITHUB_PERSONAL_ACCESS_TOKEN` from the server's `GITHUB_TOKEN` at launch. `Env` adds or overrides variables using explicit server environment references, so credentials and other ambient variables are not copied automatically. Leave HTTP `Auth` unset.
 - **Lifetime:** each authorized initialization starts one child under the server's OS account. Its filesystem and network access are those of the host. Use trusted commands. Closing the session, expiry, revocation and shutdown stop the child.
 
 The CLI and `server.json` accept HTTP endpoints only. To use stdio there, run a trusted bridge such as [Supergateway](https://github.com/supercorp-ai/supergateway) and register its Streamable HTTP endpoint.
@@ -190,7 +190,7 @@ For another native application, supply `connection.URL()` as its MCP Streamable 
 
 ## Troubleshooting
 
-- **Resolution succeeds but initialization fails:** resolution checks only the Alloy grant. For HTTP, check availability and login status. For stdio, check `Cwd` and environment bindings. Run the command separately to see diagnostics; Alloy discards child stderr.
+- **Resolution succeeds but initialization fails:** resolution checks only the Alloy grant. For HTTP, check availability and login status. For stdio, check `Cwd`, the built-in `HOME`/`USERPROFILE`/`PATH` baseline, and explicit environment bindings. An unset explicit source identifies both variable names in its error. Alloy discards child stderr because it may contain credentials; consult the command's documentation or run it separately with the intended environment to discover additional requirements.
 - **A previously valid session returns 404:** open a new session. Mappings expire and do not survive a server restart.
 - **A stream cannot start:** close unused sessions and streams, then check [capacity and timeout settings](../docs/sdk-reference/mcp.md#limits). Excess requests or sessions return `503`. Revocation stops stdio sessions; admitted HTTP upstream streams can finish.
 

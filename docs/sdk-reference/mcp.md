@@ -26,7 +26,7 @@ Set exactly one of `URL` and `Command`. Mixing transports fails registration. Bo
 - `Auth`: defaults to `mcp.NativeAuthorization{}` for HTTP and is rejected with `Command`. Choose a [mode](#declarative-mcp-authorization) below. A named profile must resolve to a compatible method.
 - `Command`: executable resolved at registration with `exec.LookPath`. The resolved path must be absolute. Go embedding only. Stdio registrations have no HTTP auth profile or login step.
 - `Args`: passed directly, without a shell. `Cwd` defaults to the server working directory; an explicit path must be absolute. Arguments and paths cannot contain NUL.
-- `Env`: child variable names mapped to `service.Environment` references. Both names must match `[a-zA-Z_][a-zA-Z0-9_]*`. Values are read on each launch. Unset variables fail initialization. No ambient environment is copied; Go may supply OS-required variables such as Windows `SYSTEMROOT`. Registration snapshots arguments and bindings. Leave `Args`, `Env` and `Cwd` unset for HTTP.
+- `Env`: child variable names mapped to `service.Environment` references. Both names must match `[a-zA-Z_][a-zA-Z0-9_]*`. Values are read on each launch. Unset sources fail initialization with the child and source variable names. Stdio children receive a minimal baseline: `HOME` from the server user's home directory, `USERPROFILE` there on Windows, and `PATH` made from unique absolute entries in the server's `PATH`. Empty and relative path entries are removed. Explicit bindings override baseline values. Other ambient variables are not copied; Go may supply OS-required variables such as Windows `SYSTEMROOT`. Registration snapshots arguments and bindings. Leave `Args`, `Env` and `Cwd` unset for HTTP.
 
 ### Limits
 
